@@ -213,6 +213,19 @@ sends ad-break events. The shared types and the protocol are in `src/config.ts`,
 - Run: `npm test`
 - Full check (format, typecheck, tests): `npm run check`
 
+## Disclaimer
+
+Twitch AdSwap is an independent project. It is not affiliated with, endorsed by or sponsored
+by Twitch Interactive, Inc. "Twitch" is a trademark of its owner and is used here only to
+say which website the script works with.
+
+The script only changes what your own browser requests and plays. It does not include,
+host or redistribute any Twitch content, and it does not bypass DRM or encryption.
+
+Use it at your own risk. Blocking ads may go against the Twitch Terms of Service, and Twitch
+may change its site at any time so that the script stops working. The software is provided
+"as is", without warranty of any kind (see the [license](LICENSE)).
+
 ## License
 
 [MIT](LICENSE)
