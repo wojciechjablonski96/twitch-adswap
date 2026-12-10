@@ -37,7 +37,8 @@ It works the same way as `pixeltris/TwitchAdSolutions` (vaft / video-swap).
 5. If every backup stream has ads too, AdSwap strips the ad segments. The ad isn't shown, but
    the video may stall for as long as the ad lasts.
 6. Backup streams are H.264 only. On 1440p and higher streams, which Twitch sends as HEVC, AdSwap
-   first reloads the player on the H.264 qualities, so it can play the backup stream.
+   first reloads the player on the H.264 qualities, so it can play the backup stream. Until the
+   reload is done, the ad segments are only stripped, so the screen does not go black.
 7. When the ad break ends after a backup stream was used, AdSwap reloads the player on the original
    stream. Without the reload, the player can get stuck on "channel offline" with only the audio playing.
 

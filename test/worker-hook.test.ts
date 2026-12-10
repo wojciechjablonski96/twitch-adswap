@@ -94,16 +94,22 @@ test('on an HEVC stream the player is reloaded on H.264 variants for the ad brea
     installWorkerHook(scope, config);
     assert.equal(await text(scope, USHER_URL), HEVC_MASTER);
 
-    // An ad on the HEVC variant: ask for a reload, and still swap in the backup meanwhile.
-    assert.equal(await text(scope, HEVC_MEDIA_URL), CLEAN_PLAYLIST);
-    assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-swapped']);
+    // An ad on the HEVC variant: ask for a reload, and only strip the ads meanwhile (no H.264 backup in an HEVC
+    // player), also on the refreshes before the reload lands.
+    for (let i = 0; i < 2; i++) {
+        const stripped = await text(scope, HEVC_MEDIA_URL);
+        assert.ok(!stripped.includes('https://ad.ts') && stripped.includes('https://live.ts'));
+    }
+    assert.equal(scope.twitch.gqlBodies.length, 0);
+    assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-stripped', 'ad-stripped']);
 
     // The reloaded player gets the H.264 master, and the ad break carries on (no second ad-start).
     const avcMaster = await text(scope, USHER_URL);
     assert.ok(!avcMaster.includes('hvc1'));
     assert.ok(avcMaster.includes(MAIN_MEDIA_URL + ' '));
     assert.equal(await text(scope, MAIN_MEDIA_URL + ' '.repeat(3)), CLEAN_PLAYLIST);
-    assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-swapped', 'ad-swapped']);
+    assert.deepEqual(scope.events.slice(-1), ['ad-swapped']);
+    assert.equal(scope.events.filter((e) => e === 'reload-player').length, 1);
 
     // After the break: reload once more, back on the original HEVC master.
     scope.twitch.mainHasAds = false;

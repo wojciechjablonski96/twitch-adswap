@@ -106,9 +106,14 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
 
         const wanted = info.variants.find((v) => v.url === url);
         // Backups are H.264: an HEVC player cannot decode them, so reload it on the H.264 variants first.
-        if (wanted && isHevc(wanted.codecs) && state.avcMaster && !state.useAvcMaster) {
-            state.useAvcMaster = true;
-            notify({ __adswap: 'reload-player', channel: info.channel });
+        if (wanted && isHevc(wanted.codecs) && state.avcMaster) {
+            if (!state.useAvcMaster) {
+                state.useAvcMaster = true;
+                notify({ __adswap: 'reload-player', channel: info.channel });
+            }
+            // Until the reload lands, splicing H.264 into the HEVC player would turn the video black: strip instead.
+            notify({ __adswap: 'ad-stripped', channel: info.channel });
+            return stripAds(text);
         }
 
         const clean = await findCleanPlaylist(info, wanted);
