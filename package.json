@@ -1,0 +1,35 @@
+{
+  "name": "twitch-adswap",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Userscript and uBlock Origin scriptlet that blocks Twitch stitched ads",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://github.com/wojciechjablonski96/twitch-adswap",
+  "bugs": {
+    "url": "https://github.com/wojciechjablonski96/twitch-adswap/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wojciechjablonski96/twitch-adswap.git"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "dev": "node scripts/dev.ts",
+    "typecheck": "tsc",
+    "test": "node --test test/*.test.ts",
+    "test:coverage": "node -e \"fs.mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-include=scripts/build.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info test/*.test.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run format:check && npm run typecheck && npm test"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "esbuild": "^0.28.2",
+    "prettier": "^3.10.2",
+    "typescript": "^7.0.2"
+  }
+}

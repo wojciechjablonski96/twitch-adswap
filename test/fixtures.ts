@@ -1,0 +1,107 @@
+// Fake Twitch playlists and a fake worker scope whose fetch simulates Twitch.
+
+import type { WorkerEvent } from '../src/messages.ts';
+import type { WorkerScope } from '../src/worker/hook.ts';
+
+export const USHER_URL = 'https://usher.ttvnw.net/api/channel/hls/somechannel.m3u8?sig=orig&token=orig';
+export const MAIN_MEDIA_URL = 'https://weaver/main1080.m3u8';
+
+export const MASTER =
+    '#EXTM3U\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080,FRAME-RATE=60.000,VIDEO="chunked"\n' +
+    'https://weaver/main1080.m3u8\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=852x480,FRAME-RATE=30.000,VIDEO="480p30"\n' +
+    'https://weaver/main480.m3u8\n';
+
+export const BACKUP_MASTER =
+    '#EXTM3U\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,FRAME-RATE=30.000,VIDEO="720p30"\n' +
+    'https://weaver/backup720.m3u8\n';
+
+export const AD_PLAYLIST =
+    '#EXTM3U\n' +
+    '#EXT-X-DATERANGE:CLASS="twitch-stitched-ad"\n' +
+    '#EXT-X-PROGRAM-DATE-TIME:a\n' +
+    '#EXTINF:2.000,Amazon\n' +
+    'https://ad.ts\n' +
+    '#EXT-X-PROGRAM-DATE-TIME:b\n' +
+    '#EXTINF:2.000,live\n' +
+    'https://live.ts\n' +
+    '#EXT-X-TWITCH-PREFETCH:https://ad2.ts';
+
+export const CLEAN_PLAYLIST = '#EXTM3U\n#EXTINF:2.000,live\nhttps://clean.ts';
+
+export interface FakeTwitch {
+    /** Whether the main stream / the backup stream currently carry ads. */
+    mainHasAds: boolean;
+    backupHasAds: boolean;
+    /** Whether GQL refuses to hand out backup tokens. */
+    gqlFails: boolean;
+    requests: string[];
+    gqlBodies: { variables: { playerType: string } }[];
+    gqlHeaders: Headers[];
+}
+
+export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
+    return async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        state.requests.push(url);
+        if (url.includes('gql.twitch.tv')) {
+            state.gqlBodies.push(JSON.parse(String(init?.body)));
+            state.gqlHeaders.push(new Headers(init?.headers));
+            if (state.gqlFails) return new Response('', { status: 500 });
+            return Response.json({ data: { streamPlaybackAccessToken: { value: 'v', signature: 's' } } });
+        }
+        if (url.includes('usher.ttvnw.net')) return new Response(url.includes('sig=s') ? BACKUP_MASTER : MASTER);
+        if (url.includes('main')) return new Response(state.mainHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
+        if (url.includes('backup720')) return new Response(state.backupHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
+        return new Response('', { status: 404 });
+    };
+}
+
+export interface FakeScope extends WorkerScope {
+    events: WorkerEvent['__adswap'][];
+    lastEvent?: WorkerEvent;
+    twitch: FakeTwitch;
+    /** Delivers a message to the listeners, as the page would. Returns true if it was swallowed. */
+    receive(data: unknown): boolean;
+}
+
+export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
+    const twitch: FakeTwitch = {
+        mainHasAds: true,
+        backupHasAds: false,
+        gqlFails: false,
+        requests: [],
+        gqlBodies: [],
+        gqlHeaders: [],
+        ...overrides,
+    };
+    const listeners: ((event: MessageEvent) => void)[] = [];
+    const scope: FakeScope = {
+        events: [],
+        twitch,
+        fetch: fakeTwitchFetch(twitch),
+        postMessage(message) {
+            scope.lastEvent = message as WorkerEvent;
+            scope.events.push((message as WorkerEvent).__adswap);
+        },
+        addEventListener(_type, listener) {
+            listeners.push(listener);
+        },
+        receive(data) {
+            let stopped = false;
+            const event = { data, stopImmediatePropagation: () => (stopped = true) } as unknown as MessageEvent;
+            for (const listener of listeners) {
+                listener(event);
+                if (stopped) break;
+            }
+            return stopped;
+        },
+    };
+    return scope;
+}
+
+export async function text(scope: WorkerScope, url: string): Promise<string> {
+    return (await scope.fetch(url)).text();
+}

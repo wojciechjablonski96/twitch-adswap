@@ -1,0 +1,165 @@
+<div align="center">
+
+# Twitch AdSwap
+
+**Blocks Twitch's stitched video ads, as a userscript or a uBlock Origin scriptlet.**
+
+[![CI](https://github.com/wojciechjablonski96/twitch-adswap/actions/workflows/ci.yml/badge.svg)](https://github.com/wojciechjablonski96/twitch-adswap/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wojciechjablonski96/twitch-adswap)](https://github.com/wojciechjablonski96/twitch-adswap/releases/latest)
+
+[![Quality gate](https://sonarqube.wojciechjablonski.com/api/project_badges/measure?project=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975&metric=alert_status&token=sqb_61795a98129a6a61051ab21d2c823f6fc03d358e)](https://sonarqube.wojciechjablonski.com/summary/new_code?id=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975)
+[![Coverage](https://sonarqube.wojciechjablonski.com/api/project_badges/measure?project=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975&metric=coverage&token=sqb_61795a98129a6a61051ab21d2c823f6fc03d358e)](https://sonarqube.wojciechjablonski.com/summary/new_code?id=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975)
+[![Reliability](https://sonarqube.wojciechjablonski.com/api/project_badges/measure?project=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975&metric=software_quality_reliability_rating&token=sqb_61795a98129a6a61051ab21d2c823f6fc03d358e)](https://sonarqube.wojciechjablonski.com/summary/new_code?id=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975)
+[![Security](https://sonarqube.wojciechjablonski.com/api/project_badges/measure?project=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975&metric=software_quality_security_rating&token=sqb_61795a98129a6a61051ab21d2c823f6fc03d358e)](https://sonarqube.wojciechjablonski.com/summary/new_code?id=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975)
+[![Maintainability](https://sonarqube.wojciechjablonski.com/api/project_badges/measure?project=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975&metric=software_quality_maintainability_rating&token=sqb_61795a98129a6a61051ab21d2c823f6fc03d358e)](https://sonarqube.wojciechjablonski.com/summary/new_code?id=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975)
+
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Node 24](https://img.shields.io/badge/Node-24-5FA04E?logo=nodedotjs&logoColor=white)
+![esbuild](https://img.shields.io/badge/esbuild-FFCF00?logo=esbuild&logoColor=black)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue)
+
+</div>
+
+It works the same way as `pixeltris/TwitchAdSolutions` (vaft / video-swap).
+
+## How it works
+
+1. The Twitch player downloads its HLS playlists inside a Web Worker. AdSwap replaces
+   `window.Worker`. When Twitch creates the player worker, AdSwap reads its source and puts a
+   `fetch` hook in front of it.
+2. The hook reads the master playlist (`usher.ttvnw.net/api/channel/hls/<channel>.m3u8`) and
+   records the available qualities.
+3. Every time the media playlist refreshes (about every 2 seconds), the hook looks for ad
+   markers (`stitched`, `twitch-stitched-ad`, ...).
+4. When it finds an ad, it asks GQL for a new `PlaybackAccessToken` with a different
+   `playerType` (`embed`, `popout`, `autoplay`, ...). That stream is often ad-free, and the
+   player gets its playlist instead of the original one.
+5. If every backup stream has ads too, AdSwap strips the ad segments. The ad isn't shown, but
+   the video may stall for as long as the ad lasts.
+
+The main thread also captures the headers the site sends to GQL (`Client-Integrity`,
+`X-Device-Id`, ...) and passes them to the worker, so Twitch accepts the backup requests.
+
+## Installation
+
+Pick one of the two options below, not both. Also turn off any other Twitch ad blocking script or
+extension, because they replace `Worker` too.
+
+### Option A: userscript
+
+1. Install **Violentmonkey** or **Tampermonkey**.
+2. Open
+   [`twitch-adswap.user.js` from the latest release](https://github.com/wojciechjablonski96/twitch-adswap/releases/latest/download/twitch-adswap.user.js).
+   The extension offers to install it, and it updates itself from new releases.
+3. Reload Twitch.
+
+### Option B: uBlock Origin
+
+1. Open the uBlock Origin dashboard → **Settings** → check **I am an advanced user** → click the
+   gear icon next to it.
+2. Set `userResourcesLocation` to:
+   ```
+   https://github.com/wojciechjablonski96/twitch-adswap/releases/latest/download/twitch-adswap-ublock.js
+   ```
+   If the setting already has a value, add the URL after it, separated by a space.
+3. In **My filters**, add:
+   ```
+   twitch.tv##+js(twitch-adswap.js)
+   ```
+4. Reload Twitch. If the scriptlet doesn't load, use **Purge all caches** and then **Update now**
+   in the **Filter lists** tab.
+
+The release URLs only work once the repository is public.
+
+## Configuration
+
+The defaults are in [`src/config.ts`](src/config.ts):
+
+| Option              | Meaning                                                  |
+| ------------------- | -------------------------------------------------------- |
+| `backupPlayers`     | Player types to try, in order                            |
+| `adMarkers`         | Strings that identify an ad in the playlist              |
+| `sendAuthorization` | Also use your login for the backup stream (default: off) |
+| `showBanner`        | Show a notice on the player during ad breaks             |
+| `debug`             | Write detailed logs to the console                       |
+
+To change them, edit the file and run `npm run build`; the scripts are written to `dist/`.
+
+## Limitations
+
+- Twitch changes these mechanisms often. If ads come back, first try reordering
+  `backupPlayers` or adding new markers.
+- The backup stream may have a lower quality, for example 720p instead of 1080p60.
+- There may be a short stutter when switching between the original and the backup stream.
+- VODs are not handled, but they usually don't have ads stitched into the stream.
+
+## Development
+
+You need Node 24 or later (see `.nvmrc`): it runs the TypeScript sources directly, without a compile step.
+
+```sh
+npm install
+npm run dev           # rebuild on every change and serve dist/ on http://127.0.0.1:8787
+npm run build         # write dist/twitch-adswap.user.js and dist/twitch-adswap-ublock.js
+npm test              # unit tests, simulated playlists and checks on the built files
+npm run typecheck     # tsc
+npm run format        # prettier
+npm run check         # format check + typecheck + tests, the same as CI
+```
+
+### Layout
+
+- `src/worker/` runs inside Twitch's player worker: playlist parsing, backup streams, the
+  `fetch` hook.
+- `src/page/` runs on the page: it replaces `Worker`, captures the GQL headers and shows the
+  banner.
+- `scripts/build.ts` bundles both with esbuild. The worker bundle is inlined into the page
+  bundle, which becomes the userscript (readable) and the uBlock Origin resource (minified).
+
+### Trying changes in the browser
+
+1. Run `npm run dev`.
+2. In Violentmonkey, open `http://127.0.0.1:8787/twitch-adswap.user.js` and install it. On the
+   install page, check **Track local file** so Violentmonkey picks up each rebuild.
+3. Disable the release version of the script while you test. The dev build is called
+   "Twitch AdSwap (dev)", has `debug` on and never updates itself.
+
+To test the uBlock Origin build instead:
+
+1. Run `npm run dev`.
+2. In uBlock Origin's advanced settings, set `userResourcesLocation` to the dev server,
+   replacing the release URL while you test:
+   ```
+   http://127.0.0.1:8787/twitch-adswap-ublock.js
+   ```
+3. In **My filters**, add `twitch.tv##+js(twitch-adswap.js)`, the same filter as the release.
+4. uBlock Origin caches the resource, so after each rebuild go to **Filter lists**, click
+   **Purge all caches** and then **Update now**, and reload Twitch.
+
+Violentmonkey picks up changes without that step, so it's quicker for day-to-day work. Use
+uBlock Origin to check the minified build before a release.
+
+### Releasing
+
+Every push to `main` and every pull request runs CI (format, typecheck, tests, build, SonarQube). If the version in
+`package.json` has no release yet, CI then creates the `v<version>` release with both scripts
+attached. Installed userscripts update from there.
+
+```sh
+npm version patch --no-git-tag-version   # or minor / major
+git commit -am "Release v$(node -p "require('./package.json').version")"
+git push
+```
+
+Pushes that don't change the version are checked but not released.
+
+### SonarQube
+
+CI sends every push to `main` and every pull request to the self-hosted SonarQube server, with
+test coverage. On a pull request the server posts its analysis and quality gate on the PR. The
+analysis needs the `SONAR_TOKEN` and `SONAR_HOST_URL` secrets and is skipped without them; the
+project settings are in [`sonar-project.properties`](sonar-project.properties).
+
+## License
+
+[MIT](LICENSE)

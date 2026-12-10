@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, test } from 'node:test';
+import { DEFAULT_CONFIG } from '../src/config.ts';
+import { captureGqlHeaders } from '../src/page/gql-headers.ts';
+import { hookWorkerConstructor, type WorkerHookOptions } from '../src/page/worker-hook.ts';
+import type { GqlHeaders, WorkerEvent } from '../src/messages.ts';
+
+const GQL_URL = 'https://gql.twitch.tv/gql';
+
+describe('captureGqlHeaders', () => {
+    function setup() {
+        const seen: string[] = [];
+        const changes: GqlHeaders[] = [];
+        const win = {
+            fetch: (async (input: RequestInfo | URL) => {
+                seen.push(String(input instanceof Request ? input.url : input));
+                return new Response('ok');
+            }) as typeof fetch,
+        };
+        const getHeaders = captureGqlHeaders(win, (headers) => changes.push(headers));
+        return { win, seen, changes, getHeaders };
+    }
+
+    test('records the GQL headers from init, whatever the input type', async () => {
+        const { win, seen, changes, getHeaders } = setup();
+        await win.fetch(GQL_URL, { headers: { 'Client-Integrity': 'a' } });
+        await win.fetch(new URL(GQL_URL), { headers: { 'X-Device-Id': 'b' } });
+        await win.fetch(GQL_URL, { headers: { 'X-Device-Id': 'b' } }); // unchanged: no callback
+
+        assert.deepEqual(getHeaders(), { 'Client-Integrity': 'a', 'X-Device-Id': 'b' });
+        assert.equal(changes.length, 2);
+        assert.equal(seen.length, 3);
+    });
+
+    test('reads the headers of a Request when init has none', async () => {
+        const { win, getHeaders } = setup();
+        await win.fetch(new Request(GQL_URL, { headers: { 'Client-Version': 'v1' } }));
+        assert.deepEqual(getHeaders(), { 'Client-Version': 'v1' });
+    });
+
+    test('ignores other URLs and never breaks the request', async () => {
+        const { win, seen, changes } = setup();
+        await win.fetch('https://example.com/', { headers: { 'Client-Integrity': 'x' } });
+        await win.fetch(GQL_URL, { headers: { 'bad header name': 'x' } });
+        assert.deepEqual(changes, []);
+        assert.equal(seen.length, 2);
+    });
+});
+
+class FakeWorker extends EventTarget {
+    static readonly created: FakeWorker[] = [];
+    readonly posted: unknown[] = [];
+    terminated = false;
+    failPost = false;
+
+    readonly url: string | URL;
+
+    constructor(url: string | URL) {
+        super();
+        this.url = url;
+        FakeWorker.created.push(this);
+    }
+
+    postMessage(message: unknown): void {
+        if (this.failPost) throw new Error('worker is gone');
+        this.posted.push(message);
+    }
+
+    terminate(): void {
+        this.terminated = true;
+    }
+
+    receive(data: unknown): boolean {
+        const event = new MessageEvent('message', { data });
+        let reachedTwitch = false;
+        this.addEventListener('message', () => (reachedTwitch = true));
+        this.dispatchEvent(event);
+        return reachedTwitch;
+    }
+}
+
+describe('hookWorkerConstructor', () => {
+    const TWITCH_BLOB = 'blob:https://www.twitch.tv/uuid';
+    let xhrFails = false;
+    let realXhr: unknown;
+
+    beforeEach(() => {
+        FakeWorker.created.length = 0;
+        xhrFails = false;
+        realXhr = (globalThis as Record<string, unknown>).XMLHttpRequest;
+        (globalThis as Record<string, unknown>).XMLHttpRequest = class {
+            responseText = '';
+            open() {}
+            send() {
+                if (xhrFails) throw new Error('blob revoked');
+                this.responseText = '/* twitch worker */';
+            }
+        };
+    });
+
+    afterEach(() => {
+        (globalThis as Record<string, unknown>).XMLHttpRequest = realXhr;
+    });
+
+    function setup(headers: GqlHeaders = {}) {
+        const events: WorkerEvent[] = [];
+        const logs: unknown[][] = [];
+        const win = { Worker: FakeWorker as unknown as typeof Worker };
+        const options: WorkerHookOptions = {
+            config: DEFAULT_CONFIG,
+            workerCode: '/* adswap */',
+            getHeaders: () => headers,
+            onEvent: (event) => events.push(event),
+            log: (...args: unknown[]) => logs.push(args),
+        };
+        const hook = hookWorkerConstructor(win, options);
+        return { win, hook, events, logs };
+    }
+
+    test("patches Twitch's player worker and filters our messages", async () => {
+        const { win, events, logs } = setup({ 'X-Device-Id': 'd' });
+        const worker = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+
+        const url = String(worker.url);
+        assert.ok(url.startsWith('blob:'));
+        const source = await (await fetch(url)).text();
+        assert.ok(source.endsWith('/* adswap */\n/* twitch worker */'));
+        assert.deepEqual(worker.posted, [{ __adswap: 'headers', headers: { 'X-Device-Id': 'd' } }]);
+        assert.equal(logs.length, 1);
+
+        assert.equal(worker.receive({ __adswap: 'ad-start', channel: 'c' }), false);
+        assert.equal(worker.receive({ other: 'twitch message' }), true);
+        assert.deepEqual(events, [{ __adswap: 'ad-start', channel: 'c' }]);
+    });
+
+    test('leaves other workers alone', () => {
+        const { win, hook } = setup({ 'X-Device-Id': 'd' });
+        const worker = new win.Worker('https://example.com/worker.js') as unknown as FakeWorker;
+        assert.equal(worker.url, 'https://example.com/worker.js');
+        hook.broadcastHeaders({ 'Client-Version': 'v' });
+        assert.deepEqual(worker.posted, []);
+    });
+
+    test('starts the worker unfiltered when its source cannot be read', (t) => {
+        t.mock.method(console, 'warn', () => {});
+        xhrFails = true;
+        const { win } = setup();
+        const worker = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        assert.equal(worker.url, TWITCH_BLOB);
+    });
+
+    test('broadcasts headers to live workers only', () => {
+        const { win, hook } = setup();
+        const live = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        const gone = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        const ended = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        assert.deepEqual(live.posted, []); // no headers captured yet
+
+        ended.terminate();
+        assert.equal(ended.terminated, true);
+        gone.failPost = true;
+
+        const message = { __adswap: 'headers', headers: { 'Client-Version': 'v' } };
+        hook.broadcastHeaders({ 'Client-Version': 'v' });
+        gone.failPost = false;
+        hook.broadcastHeaders({ 'Client-Version': 'v' });
+
+        assert.deepEqual(live.posted, [message, message]);
+        assert.deepEqual(gone.posted, []);
+        assert.deepEqual(ended.posted, []);
+    });
+
+    test('cannot be undone by reassigning Worker', () => {
+        const { win } = setup();
+        const hooked = win.Worker;
+        win.Worker = FakeWorker as unknown as typeof Worker;
+        assert.equal(win.Worker, hooked);
+        assert.notEqual(win.Worker, FakeWorker);
+    });
+});
