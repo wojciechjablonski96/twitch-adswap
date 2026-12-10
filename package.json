@@ -1,6 +1,6 @@
 {
   "name": "twitch-adswap",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Userscript and uBlock Origin scriptlet that blocks Twitch stitched ads",
   "license": "MIT",
