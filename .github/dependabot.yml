@@ -8,7 +8,8 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: deps
+      prefix: chore
+      include: scope
     groups:
       # One PR for all minor and patch updates; majors get a PR each.
       npm-minor-patch:

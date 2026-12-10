@@ -50,27 +50,29 @@ jobs:
           name: dist
           path: dist/
 
+  # release-please keeps a release PR open (version bump + CHANGELOG.md) from the conventional
+  # commits on main. Merging it tags the version and creates the GitHub release, and this job
+  # attaches the scripts built from that commit.
   release:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pull-requests: write
     concurrency: release
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - id: release
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+      - if: steps.release.outputs.release_created == 'true'
+        uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
-      - name: Create the release if the version is new
+      - name: Attach the scripts to the release
+        if: steps.release.outputs.release_created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          version="v$(node -p "require('./package.json').version")"
-          if gh release view "$version" > /dev/null 2>&1; then
-            echo "Release $version already exists, nothing to do."
-            exit 0
-          fi
-          gh release create "$version" dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js \
-            --title "$version" --target "$GITHUB_SHA" --generate-notes
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: gh release upload "$TAG" dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js

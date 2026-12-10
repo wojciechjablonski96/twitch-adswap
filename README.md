@@ -142,17 +142,21 @@ uBlock Origin to check the minified build before a release.
 
 ### Releasing
 
-Every push to `main` and every pull request runs CI (format, typecheck, tests, build, SonarQube). If the version in
-`package.json` has no release yet, CI then creates the `v<version>` release with both scripts
-attached. Installed userscripts update from there.
+Every push to `main` and every pull request runs CI (format, typecheck, tests, build, SonarQube).
+Releases are made with [release-please](https://github.com/googleapis/release-please-action),
+from [Conventional Commits](https://www.conventionalcommits.org/):
 
-```sh
-npm version patch --no-git-tag-version   # or minor / major
-git commit -am "Release v$(node -p "require('./package.json').version")"
-git push
-```
+- Give each pull request a conventional title and squash-merge it; the title becomes the commit
+  on `main`. `fix:` releases a patch, `feat:` a minor version, and `feat!:` or a
+  `BREAKING CHANGE:` footer a major one. `docs:`, `test:`, `ci:`, `chore:` and `refactor:`
+  don't release anything.
+- After each push to `main`, release-please opens or updates a "release" pull request that bumps
+  the version in `package.json` and adds the changes to [`CHANGELOG.md`](CHANGELOG.md).
+- Merging that pull request tags `v<version>` and creates the GitHub release; CI attaches both
+  scripts to it. Installed userscripts update from there.
 
-Pushes that don't change the version are checked but not released.
+Don't change the version in `package.json` by hand: release-please tracks it in
+[`.release-please-manifest.json`](.release-please-manifest.json).
 
 ### SonarQube
 
