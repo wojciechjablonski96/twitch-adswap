@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.3](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.0.2...v1.0.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* reload the player after a backup stream and on HEVC streams ([#12](https://github.com/wojciechjablonski96/twitch-adswap/issues/12)) ([2adaaf9](https://github.com/wojciechjablonski96/twitch-adswap/commit/2adaaf988c14b5c012b4a6f0c4a16a64cc36f409))
+
 ## [1.0.2](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.0.1...v1.0.2) (2026-12-10)
 
 
