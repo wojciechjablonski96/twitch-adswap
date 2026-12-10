@@ -3,7 +3,14 @@
 
 import type { Config } from '../config.ts';
 import type { Logger } from '../log.ts';
-import { CONFIG_GLOBAL, isAdSwapMessage, type GqlHeaders, type HeadersMessage, type WorkerEvent } from '../messages.ts';
+import {
+    CONFIG_GLOBAL,
+    isAdSwapMessage,
+    isWorkerEvent,
+    type GqlHeaders,
+    type HeadersMessage,
+    type WorkerEvent,
+} from '../messages.ts';
 
 export interface WorkerHookOptions {
     config: Config;
@@ -69,7 +76,7 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
             this.addEventListener('message', (event) => {
                 if (!isAdSwapMessage(event.data)) return;
                 event.stopImmediatePropagation();
-                onEvent(event.data as WorkerEvent);
+                if (isWorkerEvent(event.data)) onEvent(event.data);
             });
             const headers = getHeaders();
             if (Object.keys(headers).length) this.postMessage(headersMessage(headers));

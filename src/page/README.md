@@ -23,22 +23,25 @@ a banner on the player during ad breaks.
     player workers.
 - `gql-headers.ts`:
   - `captureGqlHeaders(win, onChange): () => GqlHeaders`: wraps `win.fetch` to record headers of requests to
-    `gql.twitch.tv/gql`; returns a getter for a copy of the captured headers.
+    `gql.twitch.tv/gql`; returns a getter for a copy of the captured headers. Headers are read from `init.headers`
+    when present, otherwise from the `Request` input; `onChange` is called only when a captured value changes.
   - `updateHeaders(target: GqlHeaders, headers: Headers): boolean`: copies `GQL_HEADER_NAMES` values into `target`;
     returns true if any value changed.
 - `banner.ts`:
   - `bannerText(event: WorkerEvent): string | null`: banner text per event; `null` for `ad-end`.
-  - `createBanner(doc: Document): (text: string | null) => void`: shows, updates or removes the notice.
+  - `createBanner(doc: Document): (text: string | null) => void`: shows, updates or removes the notice. If no player
+    element exists the text is not shown; if the player removed the notice, the next event creates a new one.
 
 ## Invariants
 
 - The entry point installs at most once per page (`__twitchAdSwapInstalled` flag) and only on `twitch.tv` hosts.
-- Only workers created from a Twitch `blob:` URL are patched. If the blob cannot be read, a warning is logged and the
-  original worker starts unpatched.
+- Only workers created from a Twitch `blob:` URL are patched. If the blob cannot be read or the patched source cannot
+  be turned into a blob URL, a warning is logged and the original worker starts unpatched.
 - The replacement `Worker` is installed with `Object.defineProperty(win, 'Worker', { configurable: false, ... })` and
   a no-op setter, so later code cannot restore the original constructor.
 - The worker `message` listener is registered in the constructor, before Twitch's listener, and stops propagation of
-  any message with a string `__adswap` field, so AdSwap events never reach Twitch code.
+  any message with a string `__adswap` field, so AdSwap events never reach Twitch code. Only messages accepted by
+  `isWorkerEvent` are passed to `onEvent`; other AdSwap messages are dropped.
 - Captured headers are sent to a new patched worker only if at least one is known, and broadcast to all live patched
   workers whenever they change. Workers whose `postMessage` throws, or that are terminated, are dropped from the set.
 - The `fetch` wrapper in `captureGqlHeaders` never throws into the site: header capture errors are swallowed and the
@@ -54,7 +57,7 @@ a banner on the player during ad breaks.
 - DOM: appends a styled `div` to `.video-player__container, .video-player` during ad breaks and removes it on
   `ad-end` (`banner.ts`).
 - Console: `console.info` on ad start/end, `console.warn` when a worker cannot be read, debug logs via
-  `createLogger('[AdSwap]', config.debug)`.
+  `createLogger('[AdSwap]', config.debug)` (`player worker hooked`).
 
 ## Verification
 

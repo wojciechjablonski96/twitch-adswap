@@ -25,6 +25,7 @@ configuration, the logger, and the message protocol between page and worker.
   - `type WorkerEvent`: `ad-start`, `ad-swapped` (with `playerType`), `ad-stripped`, `ad-end`, each with `channel`
     (worker to page).
   - `isAdSwapMessage(data: unknown): data is { __adswap: string }`.
+  - `isWorkerEvent(data: unknown): data is WorkerEvent`: an AdSwap message whose type is one of the four events.
 - Subdirectories:
   - [`page/`](./page/README.md): page-side hooks (`Worker` replacement, GQL header capture, banner).
   - [`worker/`](./worker/README.md): worker-side `fetch` hook, backup stream lookup, HLS playlist helpers.

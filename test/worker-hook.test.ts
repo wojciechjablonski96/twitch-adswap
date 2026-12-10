@@ -102,5 +102,10 @@ for (const [what, broken] of [
 
         assert.notEqual(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
         assert.deepEqual(scope.events, ['ad-start', 'ad-stripped']);
+
+        // The broken backups are dropped from the cache, so the next refresh asks for new tokens.
+        const tokens = scope.twitch.gqlBodies.length;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(scope.twitch.gqlBodies.length, 2 * tokens);
     });
 }
