@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DEFAULT_CONFIG, type Config } from '../src/config.ts';
+import { installWorkerHook } from '../src/worker/hook.ts';
+import { CLEAN_PLAYLIST, fakeScope, MAIN_MEDIA_URL, text, USHER_URL, type FakeTwitch } from './fixtures.ts';
+
+const config: Config = { ...DEFAULT_CONFIG, backupPlayers: DEFAULT_CONFIG.backupPlayers.slice(0, 2) };
+
+async function hooked(overrides: Partial<FakeTwitch> = {}) {
+    const scope = fakeScope(overrides);
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    return scope;
+}
+
+test('without ads the playlist passes through unchanged', async () => {
+    const scope = await hooked({ mainHasAds: false });
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.events, []);
+});
+
+test('with ads the clean backup stream is used', async () => {
+    const scope = await hooked();
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped']);
+    assert.deepEqual(scope.lastEvent, { __adswap: 'ad-swapped', channel: 'somechannel', playerType: 'embed' });
+
+    const backupUsher = scope.twitch.requests.find((url) => url.includes('sig=s'));
+    assert.ok(backupUsher?.startsWith('https://usher.ttvnw.net/api/channel/hls/somechannel.m3u8?'));
+});
+
+test('if the backup has ads too, ad segments are stripped', async () => {
+    const scope = await hooked({ backupHasAds: true });
+    const out = await text(scope, MAIN_MEDIA_URL);
+    assert.ok(!out.includes('https://ad.ts'));
+    assert.ok(out.includes('https://live.ts'));
+    assert.deepEqual(scope.events, ['ad-start', 'ad-stripped']);
+    // every configured player type was tried
+    assert.deepEqual(
+        scope.twitch.gqlBodies.map((body) => body.variables.playerType),
+        ['embed', 'popout'],
+    );
+});
+
+test('if GQL refuses backup tokens, ad segments are stripped', async () => {
+    const scope = await hooked({ gqlFails: true });
+    assert.ok(!(await text(scope, MAIN_MEDIA_URL)).includes('https://ad.ts'));
+    assert.deepEqual(scope.events, ['ad-start', 'ad-stripped']);
+});
+
+test('the end of an ad break is reported once', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    scope.twitch.mainHasAds = false;
+    await text(scope, MAIN_MEDIA_URL);
+    await text(scope, MAIN_MEDIA_URL);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end']);
+});
+
+test('backup tokens are reused within an ad break', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    await text(scope, MAIN_MEDIA_URL);
+    assert.equal(scope.twitch.gqlBodies.length, 1);
+});
+
+test('headers from the page are forwarded to GQL, without Authorization by default', async () => {
+    const scope = await hooked();
+    const swallowed = scope.receive({
+        __adswap: 'headers',
+        headers: { 'Client-Integrity': 'integrity', Authorization: 'OAuth secret' },
+    });
+    assert.equal(swallowed, true);
+    await text(scope, MAIN_MEDIA_URL);
+    const sent = scope.twitch.gqlHeaders[0]!;
+    assert.equal(sent.get('Client-Integrity'), 'integrity');
+    assert.equal(sent.get('Authorization'), null);
+});
+
+test("Twitch's own messages are not swallowed", async () => {
+    const scope = await hooked();
+    assert.equal(scope.receive({ type: 'twitch' }), false);
+});
+
+test('non-Twitch requests go to the original fetch', async () => {
+    const scope = await hooked();
+    const res = await scope.fetch('https://example.com/x');
+    assert.equal(res.status, 404);
+    assert.equal(scope.twitch.requests.at(-1), 'https://example.com/x');
+});

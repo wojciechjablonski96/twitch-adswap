@@ -6,12 +6,54 @@ on:
   pull_request:
 
 jobs:
-  test:
+  check:
     runs-on: ubuntu-latest
+    env:
+      # The scan is skipped until the SONAR_TOKEN secret is set.
+      # For a self-hosted server, also add SONAR_HOST_URL to the step's env.
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history for SonarQube blame data
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm run lint
-      - run: npm test
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run test:coverage
+      - run: npm run build
+      - name: SonarQube scan
+        if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@v5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  release:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Create the release if the version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if gh release view "$version" > /dev/null 2>&1; then
+            echo "Release $version already exists, nothing to do."
+            exit 0
+          fi
+          gh release create "$version" dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js \
+            --title "$version" --target "$GITHUB_SHA" --generate-notes

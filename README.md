@@ -29,16 +29,18 @@ extension, because they replace `Worker` too.
 ### Option A: userscript
 
 1. Install **Violentmonkey** or **Tampermonkey**.
-2. Create a new script and paste the contents of `twitch-adswap.user.js`.
+2. Open
+   [`twitch-adswap.user.js` from the latest release](https://github.com/wojciechjablonski96/twitch-adswap/releases/latest/download/twitch-adswap.user.js).
+   The extension offers to install it, and it updates itself from new releases.
 3. Reload Twitch.
 
 ### Option B: uBlock Origin
 
 1. Open the uBlock Origin dashboard → **Settings** → check **I am an advanced user** → click the
    gear icon next to it.
-2. Set `userResourcesLocation` to the raw URL of `dist/twitch-adswap-ublock.js`, for example:
+2. Set `userResourcesLocation` to:
    ```
-   https://raw.githubusercontent.com/wojciechjablonski96/twitch-adswap/main/dist/twitch-adswap-ublock.js
+   https://github.com/wojciechjablonski96/twitch-adswap/releases/latest/download/twitch-adswap-ublock.js
    ```
    If the setting already has a value, add the URL after it, separated by a space.
 3. In **My filters**, add:
@@ -48,22 +50,21 @@ extension, because they replace `Worker` too.
 4. Reload Twitch. If the scriptlet doesn't load, use **Purge all caches** and then **Update now**
    in the **Filter lists** tab.
 
-The raw URL only works once the repository is public.
+The release URLs only work once the repository is public.
 
 ## Configuration
 
-The options are in the `CONFIG` object at the top of the script:
+The defaults are in [`src/config.ts`](src/config.ts):
 
-| Option | Meaning |
-|---|---|
-| `backupPlayers` | Player types to try, in order |
-| `adMarkers` | Strings that identify an ad in the playlist |
+| Option              | Meaning                                                  |
+| ------------------- | -------------------------------------------------------- |
+| `backupPlayers`     | Player types to try, in order                            |
+| `adMarkers`         | Strings that identify an ad in the playlist              |
 | `sendAuthorization` | Also use your login for the backup stream (default: off) |
-| `showBanner` | Show a notice on the player during ad breaks |
-| `debug` | Write detailed logs to the console |
+| `showBanner`        | Show a notice on the player during ad breaks             |
+| `debug`             | Write detailed logs to the console                       |
 
-To use a custom configuration with uBlock Origin, edit `twitch-adswap.user.js` and run
-`npm run build`. Then point `userResourcesLocation` to your own copy of the generated file.
+To change them, edit the file and run `npm run build`; the scripts are written to `dist/`.
 
 ## Limitations
 
@@ -75,18 +76,53 @@ To use a custom configuration with uBlock Origin, edit `twitch-adswap.user.js` a
 
 ## Development
 
-You need Node 18 or later. There are no dependencies to install.
+You need Node 22.18 or later: it runs the TypeScript sources directly, without a compile step.
 
 ```sh
-npm run build  # generate dist/twitch-adswap-ublock.js from the userscript
-npm run lint   # syntax check
-npm test       # worker tests with simulated playlists, and uBO build checks
+npm install
+npm run dev           # rebuild on every change and serve dist/ on http://127.0.0.1:8787
+npm run build         # write dist/twitch-adswap.user.js and dist/twitch-adswap-ublock.js
+npm test              # unit tests, simulated playlists and checks on the built files
+npm run typecheck     # tsc
+npm run format        # prettier
+npm run check         # format check + typecheck + tests, the same as CI
 ```
 
-`twitch-adswap.user.js` is the only source file. `dist/` is generated: after changing the
-userscript, run `npm run build` and commit both files. The tests fail if `dist/` is out of date.
+### Layout
 
-GitHub Actions CI runs the same commands on every push to `main` and on every pull request.
+- `src/worker/` runs inside Twitch's player worker: playlist parsing, backup streams, the
+  `fetch` hook.
+- `src/page/` runs on the page: it replaces `Worker`, captures the GQL headers and shows the
+  banner.
+- `scripts/build.ts` bundles both with esbuild. The worker bundle is inlined into the page
+  bundle, which becomes the userscript (readable) and the uBlock Origin resource (minified).
+
+### Trying changes in the browser
+
+1. Run `npm run dev`.
+2. In Violentmonkey, open `http://127.0.0.1:8787/twitch-adswap.user.js` and install it. On the
+   install page, check **Track local file** so Violentmonkey picks up each rebuild.
+3. Disable the release version of the script while you test. The dev build is called
+   "Twitch AdSwap (dev)", has `debug` on and never updates itself.
+
+### Releasing
+
+Every push to `main` runs CI (format, typecheck, tests, build, SonarQube). If the version in
+`package.json` has no release yet, CI then creates the `v<version>` release with both scripts
+attached. Installed userscripts update from there.
+
+```sh
+npm version patch --no-git-tag-version   # or minor / major
+git commit -am "Release v$(node -p "require('./package.json').version")"
+git push
+```
+
+Pushes that don't change the version are checked but not released.
+
+### SonarQube
+
+CI runs a SonarQube analysis (with test coverage) when the `SONAR_TOKEN` secret is set. The
+project settings are in [`sonar-project.properties`](sonar-project.properties).
 
 ## License
 

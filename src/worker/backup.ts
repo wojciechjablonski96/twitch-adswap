@@ -1,0 +1,130 @@
+// Finds an ad-free copy of a stream by requesting it as a different player type.
+
+import type { BackupPlayer, Config } from '../config.ts';
+import type { Logger } from '../log.ts';
+import type { GqlHeaders } from '../messages.ts';
+import { hasAds, parseMasterPlaylist, pickVariant, type Variant } from './playlist.ts';
+
+export interface StreamInfo {
+    channel: string;
+    usherParams: URLSearchParams;
+    variants: Variant[];
+    /** Backup master playlists by player type; cleared at every ad break. */
+    backupVariants: Map<string, Variant[]>;
+    lastGoodPlayer: string | null;
+    inAd: boolean;
+}
+
+export interface CleanPlaylist {
+    text: string;
+    playerType: string;
+}
+
+export interface BackupDeps {
+    config: Config;
+    fetch: typeof fetch;
+    getHeaders: () => GqlHeaders;
+    log: Logger;
+}
+
+interface AccessToken {
+    value: string;
+    signature: string;
+}
+
+const ACCESS_TOKEN_QUERY =
+    'query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $vodID: ID!, $isVod: Boolean!, $playerType: String!, $platform: String!) {' +
+    '  streamPlaybackAccessToken(channelName: $login, params: {platform: $platform, playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isLive) {' +
+    '    value    signature   authorization { isForbidden forbiddenReasonCode }   __typename  }' +
+    '  videoPlaybackAccessToken(id: $vodID, params: {platform: $platform, playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isVod) {' +
+    '    value    signature   __typename  }}';
+
+const FORWARDED_HEADERS = ['Client-Integrity', 'X-Device-Id', 'Client-Version', 'Client-Session-Id'] as const;
+
+export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDeps) {
+    async function getAccessToken(channel: string, backup: BackupPlayer): Promise<AccessToken | null> {
+        const known = getHeaders();
+        const headers: Record<string, string> = {
+            'Client-ID': config.clientId,
+            'Content-Type': 'text/plain;charset=UTF-8',
+        };
+        for (const name of FORWARDED_HEADERS) {
+            const value = known[name];
+            if (value) headers[name] = value;
+        }
+        if (config.sendAuthorization && known.Authorization) headers.Authorization = known.Authorization;
+
+        const res = await fetch('https://gql.twitch.tv/gql', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                operationName: 'PlaybackAccessToken_Template',
+                query: ACCESS_TOKEN_QUERY,
+                variables: {
+                    isLive: true,
+                    login: channel,
+                    isVod: false,
+                    vodID: '',
+                    playerType: backup.playerType,
+                    platform: backup.platform,
+                },
+            }),
+        });
+        if (!res.ok) return null;
+        const json = (await res.json()) as { data?: { streamPlaybackAccessToken?: Partial<AccessToken> | null } };
+        const token = json.data?.streamPlaybackAccessToken;
+        return token?.value && token.signature ? { value: token.value, signature: token.signature } : null;
+    }
+
+    async function getBackupVariants(info: StreamInfo, backup: BackupPlayer): Promise<Variant[] | null> {
+        const cached = info.backupVariants.get(backup.playerType);
+        if (cached) return cached;
+
+        const token = await getAccessToken(info.channel, backup);
+        if (!token) return null;
+
+        const url = new URL(`https://usher.ttvnw.net/api/channel/hls/${info.channel}.m3u8`);
+        info.usherParams.forEach((value, key) => url.searchParams.set(key, value));
+        url.searchParams.set('sig', token.signature);
+        url.searchParams.set('token', token.value);
+
+        const res = await fetch(url.href);
+        if (!res.ok) return null;
+        const variants = parseMasterPlaylist(await res.text());
+        if (!variants.length) return null;
+        info.backupVariants.set(backup.playerType, variants);
+        return variants;
+    }
+
+    /** Returns the first ad-free backup media playlist, or null if every backup has ads. */
+    return async function findCleanPlaylist(info: StreamInfo, wanted?: Variant): Promise<CleanPlaylist | null> {
+        // Try the player type that worked last time first.
+        const order = [...config.backupPlayers].sort(
+            (a, b) => Number(b.playerType === info.lastGoodPlayer) - Number(a.playerType === info.lastGoodPlayer),
+        );
+        for (const backup of order) {
+            try {
+                const variants = await getBackupVariants(info, backup);
+                const variant = variants && pickVariant(variants, wanted);
+                if (!variant) continue;
+
+                const res = await fetch(variant.url);
+                if (!res.ok) {
+                    info.backupVariants.delete(backup.playerType);
+                    continue;
+                }
+                const text = await res.text();
+                if (hasAds(text, config.adMarkers)) continue;
+
+                if (info.lastGoodPlayer !== backup.playerType) {
+                    log('ad-free backup:', backup.playerType, `${variant.height}p`);
+                }
+                info.lastGoodPlayer = backup.playerType;
+                return { text, playerType: backup.playerType };
+            } catch (err) {
+                log('backup failed:', backup.playerType, err);
+            }
+        }
+        return null;
+    };
+}

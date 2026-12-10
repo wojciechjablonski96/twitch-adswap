@@ -1,0 +1,103 @@
+// Replaces window.Worker: when Twitch creates its player worker (a blob: URL on
+// twitch.tv), read its source and run our worker code in front of it.
+
+import type { Config } from '../config.ts';
+import type { Logger } from '../log.ts';
+import { CONFIG_GLOBAL, isAdSwapMessage, type GqlHeaders, type HeadersMessage, type WorkerEvent } from '../messages.ts';
+
+export interface WorkerHookOptions {
+    config: Config;
+    /** Bundled code of src/worker/main.ts. */
+    workerCode: string;
+    getHeaders: () => GqlHeaders;
+    onEvent: (event: WorkerEvent) => void;
+    log: Logger;
+}
+
+export interface WorkerHook {
+    broadcastHeaders(headers: GqlHeaders): void;
+}
+
+export function isTwitchWorkerUrl(url: string): boolean {
+    try {
+        // A blob URL has an empty hostname: the creator's origin is in `origin`.
+        return url.startsWith('blob:') && /(^|\.)twitch\.tv$/.test(new URL(new URL(url).origin).hostname);
+    } catch {
+        return false;
+    }
+}
+
+export function buildWorkerSource(config: Config, workerCode: string, originalSource: string): string {
+    return `globalThis.${CONFIG_GLOBAL} = ${JSON.stringify(config)};\n${workerCode}\n${originalSource}`;
+}
+
+function readBlobSync(url: string): string {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', url, false);
+    xhr.send();
+    return xhr.responseText;
+}
+
+export function hookWorkerConstructor(win: Window & typeof globalThis, options: WorkerHookOptions): WorkerHook {
+    const { config, workerCode, getHeaders, onEvent, log } = options;
+    const RealWorker = win.Worker;
+    const hooked = new Set<Worker>();
+
+    const headersMessage = (headers: GqlHeaders): HeadersMessage => ({ __adswap: 'headers', headers });
+
+    /** Returns the URL of a patched copy of Twitch's player worker, or null to leave it alone. */
+    function patchedWorkerUrl(scriptURL: string | URL): string | null {
+        const url = String(scriptURL);
+        if (!isTwitchWorkerUrl(url)) return null;
+        try {
+            const source = buildWorkerSource(config, workerCode, readBlobSync(url));
+            return URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+        } catch (err) {
+            console.warn('[AdSwap] could not read the player worker, starting it unfiltered', err);
+            return null;
+        }
+    }
+
+    class AdSwapWorker extends RealWorker {
+        constructor(scriptURL: string | URL, workerOptions?: WorkerOptions) {
+            const patched = patchedWorkerUrl(scriptURL);
+            super(patched ?? scriptURL, workerOptions);
+            if (!patched) return;
+
+            hooked.add(this);
+            // Registered before Twitch's own listener, so our messages never reach it.
+            this.addEventListener('message', (event) => {
+                if (!isAdSwapMessage(event.data)) return;
+                event.stopImmediatePropagation();
+                onEvent(event.data as WorkerEvent);
+            });
+            const headers = getHeaders();
+            if (Object.keys(headers).length) this.postMessage(headersMessage(headers));
+            log('player worker hooked');
+        }
+
+        override terminate(): void {
+            hooked.delete(this);
+            super.terminate();
+        }
+    }
+
+    // Twitch (or other extensions) must not be able to restore the original Worker.
+    Object.defineProperty(win, 'Worker', {
+        configurable: false,
+        get: () => AdSwapWorker,
+        set: () => {},
+    });
+
+    return {
+        broadcastHeaders(headers) {
+            for (const worker of hooked) {
+                try {
+                    worker.postMessage(headersMessage(headers));
+                } catch {
+                    hooked.delete(worker);
+                }
+            }
+        },
+    };
+}
