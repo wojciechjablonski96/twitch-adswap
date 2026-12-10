@@ -28,7 +28,7 @@ jobs:
           fetch-depth: 0 # full history: Sonar needs blame to tell new code from old
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run format:check

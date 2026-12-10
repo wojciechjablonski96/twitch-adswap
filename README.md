@@ -76,7 +76,7 @@ To change them, edit the file and run `npm run build`; the scripts are written t
 
 ## Development
 
-You need Node 22.18 or later: it runs the TypeScript sources directly, without a compile step.
+You need Node 24 or later (see `.nvmrc`): it runs the TypeScript sources directly, without a compile step.
 
 ```sh
 npm install
