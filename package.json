@@ -3,6 +3,18 @@
   "version": "1.0.1",
   "private": true,
   "description": "Userscript and uBlock Origin scriptlet that blocks Twitch stitched ads",
+  "keywords": [
+    "twitch",
+    "adblock",
+    "twitch-adblock",
+    "ad-blocker",
+    "userscript",
+    "tampermonkey",
+    "violentmonkey",
+    "ublock-origin",
+    "scriptlet",
+    "hls"
+  ],
   "license": "MIT",
   "type": "module",
   "homepage": "https://github.com/wojciechjablonski96/twitch-adswap",
