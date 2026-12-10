@@ -1,0 +1,13 @@
+{
+  "name": "twitch-adswap",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Userscript che blocca le pubblicità stitched di Twitch",
+  "scripts": {
+    "lint": "node --check twitch-adswap.user.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
