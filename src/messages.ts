@@ -25,16 +25,19 @@ export type WorkerEvent =
     | { __adswap: 'ad-start'; channel: string }
     | { __adswap: 'ad-swapped'; channel: string; playerType: string }
     | { __adswap: 'ad-stripped'; channel: string }
-    | { __adswap: 'ad-end'; channel: string };
+    | { __adswap: 'ad-end'; channel: string }
+    /** Asks the page to reload Twitch's player (codec change, or back from a backup stream). */
+    | { __adswap: 'reload-player'; channel: string };
 
 const WORKER_EVENT_TYPES: ReadonlySet<string> = new Set<WorkerEvent['__adswap']>([
     'ad-start',
     'ad-swapped',
     'ad-stripped',
     'ad-end',
+    'reload-player',
 ]);
 
-/** True for the ad-break events the worker sends to the page. */
+/** True for the events the worker sends to the page. */
 export function isWorkerEvent(data: unknown): data is WorkerEvent {
     return isAdSwapMessage(data) && WORKER_EVENT_TYPES.has(data.__adswap);
 }

@@ -36,6 +36,10 @@ It works the same way as `pixeltris/TwitchAdSolutions` (vaft / video-swap).
    player gets its playlist instead of the original one.
 5. If every backup stream has ads too, AdSwap strips the ad segments. The ad isn't shown, but
    the video may stall for as long as the ad lasts.
+6. Backup streams are H.264 only. On 1440p and higher streams, which Twitch sends as HEVC, AdSwap
+   first reloads the player on the H.264 qualities, so it can play the backup stream.
+7. When the ad break ends after a backup stream was used, AdSwap reloads the player on the original
+   stream. Without the reload, the player can get stuck on "channel offline" with only the audio playing.
 
 The main thread also captures the headers the site sends to GQL (`Client-Integrity`,
 `X-Device-Id`, ...) and passes them to the worker, so Twitch accepts the backup requests.
@@ -91,7 +95,11 @@ To change them, edit the file and run `npm run build`; the scripts are written t
 - Twitch changes these mechanisms often. If ads come back, first try reordering
   `backupPlayers` or adding new markers.
 - The backup stream may have a lower quality, for example 720p instead of 1080p60.
-- There may be a short stutter when switching between the original and the backup stream.
+- There may be a short stutter when switching between the original and the backup stream, and the
+  player reloads (a second of buffering) when a backup stream ends or when an ad starts on a 1440p+
+  stream. During that ad break, a 1440p+ stream plays at most 1080p.
+- The player reload uses Twitch's internal React components; if Twitch renames them, the reload is
+  skipped (logged with `debug` on).
 - VODs are not handled, but they usually don't have ads stitched into the stream.
 
 ## Development
@@ -172,14 +180,14 @@ AdSwap is two esbuild bundles built from `src/` by `scripts/build.ts`. The page 
 config global (`__ADSWAP_CONFIG__`) and the worker bundle (`src/worker/`) to the worker source. In the worker, a `fetch`
 hook watches HLS playlists and, during ad breaks, swaps in an ad-free backup playlist or strips the ad segments. The two
 sides talk only through `postMessage` messages tagged with `__adswap`: the page sends captured GQL headers, the worker
-sends ad-break events. The shared types and the protocol are in `src/config.ts`, `src/log.ts` and `src/messages.ts`.
+sends ad-break events and asks the page to reload Twitch's player when the stream changes codec or leaves a backup. The shared types and the protocol are in `src/config.ts`, `src/log.ts` and `src/messages.ts`.
 
 ## Subdirectories & System Boundaries
 
 - `src`: [`./src/README.md`](./src/README.md) - shared `Config` / `DEFAULT_CONFIG`, `createLogger`, and the page-worker
   message protocol (`CONFIG_GLOBAL`, `HeadersMessage`, `WorkerEvent`, `isAdSwapMessage`).
 - `src/page`: [`./src/page/README.md`](./src/page/README.md) - page entry point, `hookWorkerConstructor`,
-  `captureGqlHeaders`, and the ad-break banner.
+  `captureGqlHeaders`, `reloadPlayer`, and the ad-break banner.
 - `src/worker`: [`./src/worker/README.md`](./src/worker/README.md) - worker entry point, `installWorkerHook`,
   `createBackupFinder`, and pure HLS playlist helpers.
 - `scripts`: [`./scripts/README.md`](./scripts/README.md) - `build.ts` (bundling, userscript and uBO resource output
@@ -206,6 +214,7 @@ sends ad-break events. The shared types and the protocol are in `src/config.ts`,
 - During ad breaks, network requests to `https://gql.twitch.tv/gql` (playback access tokens),
   `https://usher.ttvnw.net` (backup master playlists) and the selected backup media playlist URL.
 - DOM banner on the video player and console logging.
+- Reloads Twitch's player (React `setSrc` with a fresh access token) when the worker sends `reload-player`.
 - Build tooling writes `dist/`; `npm run dev` serves it on `http://127.0.0.1:8787` by default.
 
 ## System Verification

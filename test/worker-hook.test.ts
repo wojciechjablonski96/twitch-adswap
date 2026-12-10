@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_CONFIG, type Config } from '../src/config.ts';
 import { installWorkerHook } from '../src/worker/hook.ts';
-import { CLEAN_PLAYLIST, fakeScope, MAIN_MEDIA_URL, text, USHER_URL, type FakeTwitch } from './fixtures.ts';
+import {
+    CLEAN_PLAYLIST,
+    fakeScope,
+    HEVC_MASTER,
+    HEVC_MEDIA_URL,
+    MAIN_MEDIA_URL,
+    text,
+    USHER_URL,
+    type FakeTwitch,
+} from './fixtures.ts';
 
 const config: Config = { ...DEFAULT_CONFIG, backupPlayers: DEFAULT_CONFIG.backupPlayers.slice(0, 2) };
 
@@ -65,7 +74,42 @@ test('the end of an ad break is reported once', async () => {
     scope.twitch.mainHasAds = false;
     await text(scope, MAIN_MEDIA_URL);
     await text(scope, MAIN_MEDIA_URL);
-    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end']);
+    // Back from the backup stream: the player is reloaded on the original one.
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end', 'reload-player']);
+});
+
+test('after a stripped ad break the player is not reloaded', async () => {
+    const scope = await hooked({ gqlFails: true });
+    await text(scope, MAIN_MEDIA_URL);
+    scope.twitch.mainHasAds = false;
+    await text(scope, MAIN_MEDIA_URL);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-stripped', 'ad-end']);
+});
+
+test('on an HEVC stream the player is reloaded on H.264 variants for the ad break', async () => {
+    const scope = fakeScope();
+    const twitchFetch = scope.fetch;
+    scope.fetch = (input, init) =>
+        String(input).includes('sig=orig') ? Promise.resolve(new Response(HEVC_MASTER)) : twitchFetch(input, init);
+    installWorkerHook(scope, config);
+    assert.equal(await text(scope, USHER_URL), HEVC_MASTER);
+
+    // An ad on the HEVC variant: ask for a reload, and still swap in the backup meanwhile.
+    assert.equal(await text(scope, HEVC_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-swapped']);
+
+    // The reloaded player gets the H.264 master, and the ad break carries on (no second ad-start).
+    const avcMaster = await text(scope, USHER_URL);
+    assert.ok(!avcMaster.includes('hvc1'));
+    assert.ok(avcMaster.includes(MAIN_MEDIA_URL + ' '));
+    assert.equal(await text(scope, MAIN_MEDIA_URL + ' '.repeat(3)), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-swapped', 'ad-swapped']);
+
+    // After the break: reload once more, back on the original HEVC master.
+    scope.twitch.mainHasAds = false;
+    await text(scope, MAIN_MEDIA_URL);
+    assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
+    assert.equal(await text(scope, USHER_URL), HEVC_MASTER);
 });
 
 test('backup tokens are reused within an ad break', async () => {

@@ -5,6 +5,8 @@ export interface Variant {
     height: number;
     frameRate: number;
     name: string;
+    /** The CODECS attribute, e.g. `avc1.64002A,mp4a.40.2`. */
+    codecs: string;
 }
 
 /** Parses the attribute list of a tag such as `#EXT-X-STREAM-INF:A=1,B="x"`. */
@@ -46,10 +48,48 @@ export function parseMasterPlaylist(text: string): Variant[] {
                 height: Number.parseInt((attrs.RESOLUTION ?? '').split('x')[1] ?? '', 10) || 0,
                 frameRate: Number.parseFloat(attrs['FRAME-RATE'] ?? '') || 0,
                 name: attrs.VIDEO ?? '',
+                codecs: attrs.CODECS ?? '',
             });
         }
     }
     return variants;
+}
+
+/** True if the codecs list has HEVC video (used by Twitch for 1440p and above). */
+export function isHevc(codecs: string): boolean {
+    return /(^|,)\s*(hev1|hvc1)/.test(codecs);
+}
+
+function isAvc(codecs: string): boolean {
+    return /(^|,)\s*avc1/.test(codecs);
+}
+
+/**
+ * A copy of the master playlist in which every HEVC variant points to the H.264 variant of the closest resolution
+ * (codecs and URL), or null if the master does not mix HEVC and H.264 variants. Backup streams are H.264 only, so the
+ * player must decode H.264 before a backup playlist is spliced in.
+ */
+export function buildAvcMaster(text: string): string | null {
+    const lines = text.split('\n');
+    const entries = lines.flatMap((line, index) => {
+        const url = (lines[index + 1] ?? '').trim();
+        if (!line.startsWith('#EXT-X-STREAM-INF') || !url || url.startsWith('#')) return [];
+        const attrs = parseAttributes(line);
+        const [width = 0, height = 0] = (attrs.RESOLUTION ?? '').split('x').map((n) => Number.parseInt(n, 10) || 0);
+        return [{ index, url, codecs: attrs.CODECS ?? '', area: width * height }];
+    });
+    const avc = entries.filter((e) => isAvc(e.codecs));
+    const hevc = entries.filter((e) => isHevc(e.codecs));
+    if (avc.length === 0 || hevc.length === 0) return null;
+
+    for (const entry of hevc) {
+        const distance = (e: (typeof avc)[number]) => Math.abs(e.area - entry.area);
+        const closest = avc.reduce((best, e) => (distance(e) < distance(best) ? e : best), avc[0]!);
+        lines[entry.index] = lines[entry.index]!.replace(/CODECS="[^"]*"/, `CODECS="${closest.codecs}"`);
+        // The player needs every variant URL line to be unique; fetch ignores the trailing spaces.
+        lines[entry.index + 1] = closest.url + ' '.repeat(entry.index + 1);
+    }
+    return lines.join('\n');
 }
 
 export function hasAds(text: string, markers: readonly string[]): boolean {

@@ -5,13 +5,14 @@
 Code that runs on the Twitch page (main thread) as the userscript or uBlock Origin scriptlet. It replaces
 `window.Worker` so Twitch's player worker starts with the worker bundle ([`../worker/README.md`](../worker/README.md))
 in front of its own source, captures the GQL request headers the site sends and forwards them to the worker, and shows
-a banner on the player during ad breaks.
+a banner on the player during ad breaks. When the worker asks for it, it reloads Twitch's player.
 
 ## Interface
 
 - `main.ts`: page entry point. Runs only when `location.hostname` is `twitch.tv` or a subdomain and
   `globalThis.__twitchAdSwapInstalled` is not set. Uses `DEFAULT_CONFIG`, wires `captureGqlHeaders` to
-  `hookWorkerConstructor`, and on each `WorkerEvent` logs `ad-start` / `ad-end` and updates the banner. The build
+  `hookWorkerConstructor`. On `reload-player` it calls `reloadPlayer(document, log)` and leaves the banner as is; on
+  every other `WorkerEvent` it logs `ad-start` / `ad-end` and updates the banner. The build
   replaces `__WORKER_CODE__` with the bundled worker code.
 - `worker-hook.ts`:
   - `interface WorkerHookOptions { config; workerCode; getHeaders; onEvent; log }`.
@@ -28,9 +29,20 @@ a banner on the player during ad breaks.
   - `updateHeaders(target: GqlHeaders, headers: Headers): boolean`: copies `GQL_HEADER_NAMES` values into `target`;
     returns true if any value changed.
 - `banner.ts`:
-  - `bannerText(event: WorkerEvent): string | null`: banner text per event; `null` for `ad-end`.
+  - `bannerText(event: WorkerEvent): string | null`: banner text per event; `null` for `ad-end` and
+    `reload-player`.
   - `createBanner(doc: Document): (text: string | null) => void`: shows, updates or removes the notice. If no player
     element exists the text is not shown; if the player removed the notice, the next event creates a new one.
+
+- `player.ts`:
+  - `findStateNode(root, match): Record<string, any> | null`: depth-first search (children before siblings) of a
+    React fiber tree for a `stateNode` object that `match` accepts.
+  - `reloadPlayer(doc: Document, log: Logger): boolean`: finds the React root fiber on `#root`
+    (`_reactRootContainer._internalRoot.current`, else the `__reactContainer*` key), the player
+    (`setPlayerActive` and `props.mediaPlayerInstance`, then its `playerInstance` if any) and the player state
+    (`setSrc` and `setInitialPlaybackSettings`), then calls
+    `setSrc({ isNewMediaPlayerInstance: true, refreshAccessToken: true })` and `play()`. Returns true if a reload
+    started.
 
 ## Invariants
 
@@ -47,6 +59,8 @@ a banner on the player during ad breaks.
 - The `fetch` wrapper in `captureGqlHeaders` never throws into the site: header capture errors are swallowed and the
   original `fetch` is always called with the same `this`, input and init.
 - With `config.showBanner` false, no DOM changes are made.
+- `reloadPlayer` never throws: it returns false when the root, player or state cannot be found, when the player is
+  paused (`isPaused()` or `core.paused`), or when Twitch code throws (logged as `reload failed:`).
 
 ## Side Effects
 
@@ -56,9 +70,11 @@ a banner on the player during ad breaks.
 - Posts `HeadersMessage` (`{ __adswap: 'headers', headers }`) to patched workers.
 - DOM: appends a styled `div` to `.video-player__container, .video-player` during ad breaks and removes it on
   `ad-end` (`banner.ts`).
+- Twitch player: `setSrc(...)` and `play()` on Twitch's React components, which makes the player fetch a new access
+  token and master playlist (`player.ts`).
 - Console: `console.info` on ad start/end, `console.warn` when a worker cannot be read, debug logs via
   `createLogger('[AdSwap]', config.debug)` (`player worker hooked`).
 
 ## Verification
 
-- Run: `npm test` (page tests are `test/page.test.ts` and `test/page-hooks.test.ts`)
+- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-hooks.test.ts` and `test/player.test.ts`)
