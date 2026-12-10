@@ -17,9 +17,9 @@ source and sets the configuration global before it runs.
   - `installWorkerHook(scope: WorkerScope, config: Config): void`: replaces `scope.fetch`, registers a `message`
     listener for page messages, and posts `WorkerEvent`s to the page.
 - `backup.ts`:
-  - `interface StreamInfo { channel; usherParams; variants; backupVariants; lastGoodPlayer; inAd }`: per-stream state.
-    `usherParams` is the query of the original master playlist URL; it is copied onto each backup usher request, with
-    `sig` and `token` replaced by the backup token.
+  - `interface StreamInfo { channel; masterUrl; variants; backupVariants; lastGoodPlayer; inAd }`: per-stream state.
+    `masterUrl` is the original master playlist URL; each backup usher request reuses it (same path, so the same API
+    version, and same query) with `sig` and `token` replaced by the backup token.
   - `interface CleanPlaylist { text; playerType }`.
   - `interface BackupDeps { config; fetch; getHeaders; log }`.
   - `createBackupFinder(deps: BackupDeps)`: returns
@@ -37,7 +37,7 @@ source and sets the configuration global before it runs.
 ## Invariants
 
 - Only two kinds of request are intercepted in `installWorkerHook`: master playlists matching `MASTER_PLAYLIST_RE`
-  (`usher.ttvnw.net/api/channel/hls/<channel>.m3u8`) and media playlist URLs previously registered in
+  (`usher.ttvnw.net/api/channel/hls/<channel>.m3u8` or `usher.ttvnw.net/api/v2/channel/hls/<channel>.m3u8`) and media playlist URLs previously registered in
   `streamsByMediaUrl`. Every other request is passed to the original `fetch` unchanged.
 - Non-`ok` responses are returned unmodified. Rewritten responses keep status and headers but drop `content-length`
   and `content-encoding` (`textResponse`).
@@ -62,7 +62,7 @@ source and sets the configuration global before it runs.
 
 - Overwrites `scope.fetch` in the worker global scope (`hook.ts`).
 - Network: `POST https://gql.twitch.tv/gql` (`PlaybackAccessToken_Template`) with `Client-ID: config.clientId`, then
-  `GET https://usher.ttvnw.net/api/channel/hls/<channel>.m3u8` with the token, then the chosen backup media playlist
+  `GET` of the original master playlist URL (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) with the token, then the chosen backup media playlist
   (`backup.ts`).
 - Posts `WorkerEvent` messages (`ad-start`, `ad-swapped`, `ad-stripped`, `ad-end`) to the page via
   `scope.postMessage`.

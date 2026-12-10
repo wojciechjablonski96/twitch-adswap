@@ -27,7 +27,7 @@ It works the same way as `pixeltris/TwitchAdSolutions` (vaft / video-swap).
 1. The Twitch player downloads its HLS playlists inside a Web Worker. AdSwap replaces
    `window.Worker`. When Twitch creates the player worker, AdSwap reads its source and puts a
    `fetch` hook in front of it.
-2. The hook reads the master playlist (`usher.ttvnw.net/api/channel/hls/<channel>.m3u8`) and
+2. The hook reads the master playlist (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) and
    records the available qualities.
 3. Every time the media playlist refreshes (about every 2 seconds), the hook looks for ad
    markers (`stitched`, `twitch-stitched-ad`, ...).
@@ -189,7 +189,7 @@ sends ad-break events. The shared types and the protocol are in `src/config.ts`,
 ## Global Invariants
 
 - The page code installs once, only on `twitch.tv` hosts, and patches only workers created from a Twitch `blob:` URL.
-  In the worker, only live-channel master playlists (`usher.ttvnw.net/api/channel/hls/<channel>.m3u8`) and their media
+  In the worker, only live-channel master playlists (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) and their media
   playlists are intercepted; every other request passes through unchanged.
 - Every page-worker message carries a string `__adswap` field and is stopped with `stopImmediatePropagation()` before
   Twitch's listeners see it.

@@ -13,7 +13,8 @@ export interface WorkerScope {
     addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
 }
 
-const MASTER_PLAYLIST_RE = /usher\.ttvnw\.net\/api\/channel\/hls\/([^/.?]+)\.m3u8/;
+// Twitch uses both /api/channel/hls/ and /api/v2/channel/hls/.
+const MASTER_PLAYLIST_RE = /usher\.ttvnw\.net\/api\/(?:v2\/)?channel\/hls\/([^/.?]+)\.m3u8/;
 
 function requestUrl(input: RequestInfo | URL): string {
     if (typeof input === 'string') return input;
@@ -81,7 +82,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             const text = await res.text();
             const info: StreamInfo = {
                 channel: master[1]!.toLowerCase(),
-                usherParams: new URL(url).searchParams,
+                masterUrl: url,
                 variants: parseMasterPlaylist(text),
                 backupVariants: new Map(),
                 lastGoodPlayer: null,
