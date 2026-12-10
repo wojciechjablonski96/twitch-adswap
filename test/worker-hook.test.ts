@@ -29,6 +29,17 @@ test('with ads the clean backup stream is used', async () => {
     assert.ok(backupUsher?.startsWith('https://usher.ttvnw.net/api/channel/hls/somechannel.m3u8?'));
 });
 
+test('the v2 usher API is handled, and backups use the same API version', async () => {
+    const scope = fakeScope();
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL.replace('/api/channel/', '/api/v2/channel/'));
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped']);
+
+    const backupUsher = scope.twitch.requests.find((url) => url.includes('sig=s'));
+    assert.ok(backupUsher?.startsWith('https://usher.ttvnw.net/api/v2/channel/hls/somechannel.m3u8?'));
+});
+
 test('if the backup has ads too, ad segments are stripped', async () => {
     const scope = await hooked({ backupHasAds: true });
     const out = await text(scope, MAIN_MEDIA_URL);

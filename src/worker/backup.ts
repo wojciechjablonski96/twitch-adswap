@@ -7,7 +7,8 @@ import { hasAds, parseMasterPlaylist, pickVariant, type Variant } from './playli
 
 export interface StreamInfo {
     channel: string;
-    usherParams: URLSearchParams;
+    /** URL of the original master playlist: backups reuse its path and query with their own token. */
+    masterUrl: string;
     variants: Variant[];
     /** Backup master playlists by player type; cleared at every ad break. */
     backupVariants: Map<string, Variant[]>;
@@ -83,8 +84,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         const token = await getAccessToken(info.channel, backup);
         if (!token) return null;
 
-        const url = new URL(`https://usher.ttvnw.net/api/channel/hls/${info.channel}.m3u8`);
-        for (const [key, value] of info.usherParams) url.searchParams.set(key, value);
+        const url = new URL(info.masterUrl);
         url.searchParams.set('sig', token.signature);
         url.searchParams.set('token', token.value);
 
