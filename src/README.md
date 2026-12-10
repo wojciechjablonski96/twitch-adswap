@@ -22,10 +22,10 @@ configuration, the logger, and the message protocol between page and worker.
   - `GQL_HEADER_NAMES`: `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`, `Authorization`.
   - `type GqlHeaderName`, `type GqlHeaders = Partial<Record<GqlHeaderName, string>>`.
   - `interface HeadersMessage { __adswap: 'headers'; headers: GqlHeaders }` (page to worker).
-  - `type WorkerEvent`: `ad-start`, `ad-swapped` (with `playerType`), `ad-stripped`, `ad-end`, each with `channel`
-    (worker to page).
+  - `type WorkerEvent`: `ad-start`, `ad-swapped` (with `playerType`), `ad-stripped`, `ad-end`, `reload-player`, each
+    with `channel` (worker to page). `reload-player` asks the page to reload Twitch's player.
   - `isAdSwapMessage(data: unknown): data is { __adswap: string }`.
-  - `isWorkerEvent(data: unknown): data is WorkerEvent`: an AdSwap message whose type is one of the four events.
+  - `isWorkerEvent(data: unknown): data is WorkerEvent`: an AdSwap message whose type is one of the five events.
 - Subdirectories:
   - [`page/`](./page/README.md): page-side hooks (`Worker` replacement, GQL header capture, banner).
   - [`worker/`](./worker/README.md): worker-side `fetch` hook, backup stream lookup, HLS playlist helpers.

@@ -12,6 +12,7 @@ export function bannerText(event: WorkerEvent): string | null {
         case 'ad-stripped':
             return 'Ad removed: the video may pause for a few seconds';
         case 'ad-end':
+        case 'reload-player':
             return null;
     }
 }

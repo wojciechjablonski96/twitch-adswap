@@ -13,6 +13,18 @@ export const MASTER =
     '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=852x480,FRAME-RATE=30.000,VIDEO="480p30"\n' +
     'https://weaver/main480.m3u8\n';
 
+export const HEVC_MEDIA_URL = 'https://weaver/main1440hevc.m3u8';
+
+/** A 1440p stream: HEVC source plus H.264 transcodes. */
+export const HEVC_MASTER =
+    '#EXTM3U\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=2560x1440,CODECS="hvc1.1.2.L150,mp4a.40.2",VIDEO="chunked"\n' +
+    HEVC_MEDIA_URL +
+    '\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080,CODECS="avc1.64002A,mp4a.40.2",VIDEO="1080p60"\n' +
+    MAIN_MEDIA_URL +
+    '\n';
+
 export const BACKUP_MASTER =
     '#EXTM3U\n' +
     '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,FRAME-RATE=30.000,VIDEO="720p30"\n' +
