@@ -83,9 +83,8 @@ export function buildAvcMaster(text: string): string | null {
     if (avc.length === 0 || hevc.length === 0) return null;
 
     for (const entry of hevc) {
-        const closest = avc.reduce((best, e) =>
-            Math.abs(e.area - entry.area) < Math.abs(best.area - entry.area) ? e : best,
-        );
+        const distance = (e: (typeof avc)[number]) => Math.abs(e.area - entry.area);
+        const closest = avc.reduce((best, e) => (distance(e) < distance(best) ? e : best), avc[0]!);
         lines[entry.index] = lines[entry.index]!.replace(/CODECS="[^"]*"/, `CODECS="${closest.codecs}"`);
         // The player needs every variant URL line to be unique; fetch ignores the trailing spaces.
         lines[entry.index + 1] = closest.url + ' '.repeat(entry.index + 1);
