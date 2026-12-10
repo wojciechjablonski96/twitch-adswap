@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.4](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.0.3...v1.0.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* do not splice an H.264 backup into an HEVC player ([#14](https://github.com/wojciechjablonski96/twitch-adswap/issues/14)) ([8090d96](https://github.com/wojciechjablonski96/twitch-adswap/commit/8090d96fd0e946ade74ea81e6bce1328af165fbd))
+
 ## [1.0.3](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.0.2...v1.0.3) (2026-12-10)
 
 
