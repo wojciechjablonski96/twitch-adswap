@@ -1,0 +1,49 @@
+# src
+
+## Overview
+
+All runtime code of Twitch AdSwap. It is split into two bundles that run in different contexts: `page/` on the Twitch
+page and `worker/` inside Twitch's player Web Worker. The files directly in `src/` are shared by both: the
+configuration, the logger, and the message protocol between page and worker.
+
+## Interface
+
+- `config.ts`:
+  - `interface BackupPlayer { playerType: string; platform: string }`.
+  - `interface Config { clientId; backupPlayers; adMarkers; sendAuthorization; showBanner; debug }`.
+  - `DEFAULT_CONFIG: Config`: Twitch web `clientId`, backup players `embed`/web, `popout`/web, `autoplay`/android,
+    `picture-by-picture`/web, ad markers `stitched`, `twitch-stitched-ad`, `X-TV-TWITCH-AD`, `sendAuthorization: false`,
+    `showBanner: true`, and `debug` true only when the build defines `__DEBUG__` as `true`.
+- `log.ts`:
+  - `type Logger = (...args: unknown[]) => void`.
+  - `createLogger(prefix: string, enabled: boolean): Logger`: `console.log` with the prefix, or a no-op.
+- `messages.ts`:
+  - `CONFIG_GLOBAL = '__ADSWAP_CONFIG__'`: global the worker reads its config from.
+  - `GQL_HEADER_NAMES`: `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`, `Authorization`.
+  - `type GqlHeaderName`, `type GqlHeaders = Partial<Record<GqlHeaderName, string>>`.
+  - `interface HeadersMessage { __adswap: 'headers'; headers: GqlHeaders }` (page to worker).
+  - `type WorkerEvent`: `ad-start`, `ad-swapped` (with `playerType`), `ad-stripped`, `ad-end`, each with `channel`
+    (worker to page).
+  - `isAdSwapMessage(data: unknown): data is { __adswap: string }`.
+- Subdirectories:
+  - [`page/`](./page/README.md): page-side hooks (`Worker` replacement, GQL header capture, banner).
+  - [`worker/`](./worker/README.md): worker-side `fetch` hook, backup stream lookup, HLS playlist helpers.
+
+## Invariants
+
+- Every message exchanged between page and worker carries a string `__adswap` discriminator; `isAdSwapMessage` is the
+  only check both sides use to recognize (and hide from Twitch) AdSwap messages.
+- The page and worker communicate only through `CONFIG_GLOBAL` (set once in the worker source) and `postMessage` with
+  `HeadersMessage` / `WorkerEvent`; they share no other state.
+- `Config` must stay JSON-serializable: the page embeds it in the worker source with `JSON.stringify`.
+- `__DEBUG__` and `__WORKER_CODE__` are build-time constants defined by `scripts/build.ts`; `DEFAULT_CONFIG.debug`
+  falls back to `false` when `__DEBUG__` is undefined.
+
+## Side Effects
+
+- None in the shared files beyond `console.log` from an enabled `Logger`. See the subdirectory contracts for the
+  page and worker side effects.
+
+## Verification
+
+- Run: `npm test`

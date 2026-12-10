@@ -160,6 +160,54 @@ test coverage. On a pull request the server posts its analysis and quality gate 
 analysis needs the `SONAR_TOKEN` and `SONAR_HOST_URL` secrets and is skipped without them; the
 project settings are in [`sonar-project.properties`](sonar-project.properties).
 
+## System Overview
+
+AdSwap is two esbuild bundles built from `src/` by `scripts/build.ts`. The page bundle (`src/page/`) runs on
+`twitch.tv` and replaces `window.Worker`; when Twitch starts its player worker from a `blob:` URL, the page prepends the
+config global (`__ADSWAP_CONFIG__`) and the worker bundle (`src/worker/`) to the worker source. In the worker, a `fetch`
+hook watches HLS playlists and, during ad breaks, swaps in an ad-free backup playlist or strips the ad segments. The two
+sides talk only through `postMessage` messages tagged with `__adswap`: the page sends captured GQL headers, the worker
+sends ad-break events. The shared types and the protocol are in `src/config.ts`, `src/log.ts` and `src/messages.ts`.
+
+## Subdirectories & System Boundaries
+
+- `src`: [`./src/README.md`](./src/README.md) - shared `Config` / `DEFAULT_CONFIG`, `createLogger`, and the page-worker
+  message protocol (`CONFIG_GLOBAL`, `HeadersMessage`, `WorkerEvent`, `isAdSwapMessage`).
+- `src/page`: [`./src/page/README.md`](./src/page/README.md) - page entry point, `hookWorkerConstructor`,
+  `captureGqlHeaders`, and the ad-break banner.
+- `src/worker`: [`./src/worker/README.md`](./src/worker/README.md) - worker entry point, `installWorkerHook`,
+  `createBackupFinder`, and pure HLS playlist helpers.
+- `scripts`: [`./scripts/README.md`](./scripts/README.md) - `build.ts` (bundling, userscript and uBO resource output
+  to `dist/`) and `dev.ts` (watch and local server).
+- `test/` holds the `node --test` suites and fixtures; it is test-only and has no contract file.
+
+## Global Invariants
+
+- The page code installs once, only on `twitch.tv` hosts, and patches only workers created from a Twitch `blob:` URL.
+  In the worker, only live-channel master playlists (`usher.ttvnw.net/api/channel/hls/<channel>.m3u8`) and their media
+  playlists are intercepted; every other request passes through unchanged.
+- Every page-worker message carries a string `__adswap` field and is stopped with `stopImmediatePropagation()` before
+  Twitch's listeners see it.
+- `Config` is JSON-serialized into the worker source, so it must stay plain data.
+- The user's `Authorization` header is never sent with backup requests unless `sendAuthorization` is `true`.
+- Hook failures degrade instead of breaking the site: an unreadable player worker starts unpatched, non-`ok` playlist
+  responses are returned unchanged, header-capture errors are swallowed, and a failing backup player is skipped (if no
+  backup is clean, ad segments are stripped).
+
+## Global Side Effects
+
+- Replaces `window.Worker` (non-configurable) and wraps `window.fetch` on the page, and replaces `fetch` inside the
+  player worker.
+- During ad breaks, network requests to `https://gql.twitch.tv/gql` (playback access tokens),
+  `https://usher.ttvnw.net` (backup master playlists) and the selected backup media playlist URL.
+- DOM banner on the video player and console logging.
+- Build tooling writes `dist/`; `npm run dev` serves it on `http://127.0.0.1:8787` by default.
+
+## System Verification
+
+- Run: `npm test`
+- Full check (format, typecheck, tests): `npm run check`
+
 ## License
 
 [MIT](LICENSE)

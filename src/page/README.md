@@ -1,0 +1,61 @@
+# src/page
+
+## Overview
+
+Code that runs on the Twitch page (main thread) as the userscript or uBlock Origin scriptlet. It replaces
+`window.Worker` so Twitch's player worker starts with the worker bundle ([`../worker/README.md`](../worker/README.md))
+in front of its own source, captures the GQL request headers the site sends and forwards them to the worker, and shows
+a banner on the player during ad breaks.
+
+## Interface
+
+- `main.ts`: page entry point. Runs only when `location.hostname` is `twitch.tv` or a subdomain and
+  `globalThis.__twitchAdSwapInstalled` is not set. Uses `DEFAULT_CONFIG`, wires `captureGqlHeaders` to
+  `hookWorkerConstructor`, and on each `WorkerEvent` logs `ad-start` / `ad-end` and updates the banner. The build
+  replaces `__WORKER_CODE__` with the bundled worker code.
+- `worker-hook.ts`:
+  - `interface WorkerHookOptions { config; workerCode; getHeaders; onEvent; log }`.
+  - `interface WorkerHook { broadcastHeaders(headers: GqlHeaders): void }`.
+  - `isTwitchWorkerUrl(url: string): boolean`: true for `blob:` URLs whose origin host is `twitch.tv` or a subdomain.
+  - `buildWorkerSource(config, workerCode, originalSource): string`: sets `globalThis.__ADSWAP_CONFIG__` to the JSON
+    config, then concatenates the worker code and the original worker source.
+  - `hookWorkerConstructor(win, options): WorkerHook`: replaces `win.Worker` with a subclass that patches Twitch
+    player workers.
+- `gql-headers.ts`:
+  - `captureGqlHeaders(win, onChange): () => GqlHeaders`: wraps `win.fetch` to record headers of requests to
+    `gql.twitch.tv/gql`; returns a getter for a copy of the captured headers.
+  - `updateHeaders(target: GqlHeaders, headers: Headers): boolean`: copies `GQL_HEADER_NAMES` values into `target`;
+    returns true if any value changed.
+- `banner.ts`:
+  - `bannerText(event: WorkerEvent): string | null`: banner text per event; `null` for `ad-end`.
+  - `createBanner(doc: Document): (text: string | null) => void`: shows, updates or removes the notice.
+
+## Invariants
+
+- The entry point installs at most once per page (`__twitchAdSwapInstalled` flag) and only on `twitch.tv` hosts.
+- Only workers created from a Twitch `blob:` URL are patched. If the blob cannot be read, a warning is logged and the
+  original worker starts unpatched.
+- The replacement `Worker` is installed with `Object.defineProperty(win, 'Worker', { configurable: false, ... })` and
+  a no-op setter, so later code cannot restore the original constructor.
+- The worker `message` listener is registered in the constructor, before Twitch's listener, and stops propagation of
+  any message with a string `__adswap` field, so AdSwap events never reach Twitch code.
+- Captured headers are sent to a new patched worker only if at least one is known, and broadcast to all live patched
+  workers whenever they change. Workers whose `postMessage` throws, or that are terminated, are dropped from the set.
+- The `fetch` wrapper in `captureGqlHeaders` never throws into the site: header capture errors are swallowed and the
+  original `fetch` is always called with the same `this`, input and init.
+- With `config.showBanner` false, no DOM changes are made.
+
+## Side Effects
+
+- Replaces `globalThis.Worker` (non-configurable) and wraps `globalThis.fetch`.
+- Synchronous `XMLHttpRequest` `GET` of the worker's `blob:` URL, and `URL.createObjectURL` for the patched worker
+  source (`worker-hook.ts`).
+- Posts `HeadersMessage` (`{ __adswap: 'headers', headers }`) to patched workers.
+- DOM: appends a styled `div` to `.video-player__container, .video-player` during ad breaks and removes it on
+  `ad-end` (`banner.ts`).
+- Console: `console.info` on ad start/end, `console.warn` when a worker cannot be read, debug logs via
+  `createLogger('[AdSwap]', config.debug)`.
+
+## Verification
+
+- Run: `npm test` (page tests are `test/page.test.ts` and `test/page-hooks.test.ts`)
