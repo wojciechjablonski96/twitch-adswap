@@ -107,7 +107,7 @@ npm run check         # format check + typecheck + tests, the same as CI
 
 ### Releasing
 
-Every push to `main` runs CI (format, typecheck, tests, build, SonarQube). If the version in
+Every push to `main` and every pull request runs CI (format, typecheck, tests, build, SonarQube). If the version in
 `package.json` has no release yet, CI then creates the `v<version>` release with both scripts
 attached. Installed userscripts update from there.
 
@@ -121,7 +121,9 @@ Pushes that don't change the version are checked but not released.
 
 ### SonarQube
 
-CI runs a SonarQube analysis (with test coverage) when the `SONAR_TOKEN` secret is set. The
+CI sends every push to `main` and every pull request to the self-hosted SonarQube server, with
+test coverage. On a pull request the server posts its analysis and quality gate on the PR. The
+analysis needs the `SONAR_TOKEN` and `SONAR_HOST_URL` secrets and is skipped without them; the
 project settings are in [`sonar-project.properties`](sonar-project.properties).
 
 ## License

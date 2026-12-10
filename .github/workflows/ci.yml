@@ -4,18 +4,28 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# A new push to a pull request cancels its previous run; runs on main always finish, so a
+# release is never cut in half.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      # The scan is skipped until the SONAR_TOKEN secret is set.
-      # For a self-hosted server, also add SONAR_HOST_URL to the step's env.
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0 # full history for SonarQube blame data
+          fetch-depth: 0 # full history: Sonar needs blame to tell new code from old
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -25,9 +35,11 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:coverage
       - run: npm run build
+      # On a pull request the action passes the PR key, branch and base, and the server comments on
+      # the PR. Secrets are not passed to pull requests from forks: skip the analysis there.
       - name: SonarQube scan
         if: env.SONAR_TOKEN != ''
-        uses: SonarSource/sonarqube-scan-action@v5
+        uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
       - uses: actions/upload-artifact@v5
         with:
           name: dist
