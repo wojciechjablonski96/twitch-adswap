@@ -27,6 +27,18 @@ export type WorkerEvent =
     | { __adswap: 'ad-stripped'; channel: string }
     | { __adswap: 'ad-end'; channel: string };
 
+const WORKER_EVENT_TYPES: ReadonlySet<string> = new Set<WorkerEvent['__adswap']>([
+    'ad-start',
+    'ad-swapped',
+    'ad-stripped',
+    'ad-end',
+]);
+
+/** True for the ad-break events the worker sends to the page. */
+export function isWorkerEvent(data: unknown): data is WorkerEvent {
+    return isAdSwapMessage(data) && WORKER_EVENT_TYPES.has(data.__adswap);
+}
+
 export function isAdSwapMessage(data: unknown): data is { __adswap: string } {
     return typeof data === 'object' && data !== null && typeof (data as { __adswap?: unknown }).__adswap === 'string';
 }

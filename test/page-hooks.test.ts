@@ -130,6 +130,7 @@ describe('hookWorkerConstructor', () => {
 
         assert.equal(worker.receive({ __adswap: 'ad-start', channel: 'c' }), false);
         assert.equal(worker.receive({ other: 'twitch message' }), true);
+        assert.equal(worker.receive({ __adswap: 'unknown', channel: 'c' }), false);
         assert.deepEqual(events, [{ __adswap: 'ad-start', channel: 'c' }]);
     });
 

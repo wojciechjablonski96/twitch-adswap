@@ -130,6 +130,8 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
             info.lastGoodPlayer = backup.playerType;
             return { text, playerType: backup.playerType };
         } catch (err) {
+            // e.g. the media playlist cannot be reached: get fresh variants next time
+            info.backupVariants.delete(backup.playerType);
             log('backup failed:', backup.playerType, err);
             return null;
         }
