@@ -1,62 +1,93 @@
 # Twitch AdSwap
 
-Userscript che blocca le pubblicità "stitched" di Twitch, con lo stesso approccio di
-`pixeltris/TwitchAdSolutions` (vaft / video-swap).
+Blocks Twitch's stitched video ads. It's available as a userscript and as a uBlock Origin
+scriptlet, and works the same way as `pixeltris/TwitchAdSolutions` (vaft / video-swap).
 
-## Come funziona
+## How it works
 
-1. Il player di Twitch scarica le playlist HLS dentro un Web Worker. Lo script sostituisce
-   `window.Worker`: quando Twitch crea il worker del player, ne legge il sorgente e ci antepone
-   un hook di `fetch`.
-2. L'hook legge la playlist master (`usher.ttvnw.net/api/channel/hls/<canale>.m3u8`) e registra
-   le qualità disponibili.
-3. A ogni aggiornamento della playlist media (circa ogni 2 secondi) controlla se ci sono marcatori
-   pubblicitari (`stitched`, `twitch-stitched-ad`, ...).
-4. Se trova una pubblicità, chiede a GQL un nuovo `PlaybackAccessToken` con un altro `playerType`
-   (`embed`, `popout`, `autoplay`, ...). Spesso quel flusso non ha pubblicità, e il player riceve
-   quella playlist al posto dell'originale.
-5. Se tutti i flussi di backup hanno pubblicità, rimuove i segmenti pubblicitari. In quel caso il
-   video può restare fermo per la durata della pubblicità, ma lo spot non viene mostrato.
+1. The Twitch player downloads its HLS playlists inside a Web Worker. AdSwap replaces
+   `window.Worker`. When Twitch creates the player worker, AdSwap reads its source and puts a
+   `fetch` hook in front of it.
+2. The hook reads the master playlist (`usher.ttvnw.net/api/channel/hls/<channel>.m3u8`) and
+   records the available qualities.
+3. Every time the media playlist refreshes (about every 2 seconds), the hook looks for ad
+   markers (`stitched`, `twitch-stitched-ad`, ...).
+4. When it finds an ad, it asks GQL for a new `PlaybackAccessToken` with a different
+   `playerType` (`embed`, `popout`, `autoplay`, ...). That stream is often ad-free, and the
+   player gets its playlist instead of the original one.
+5. If every backup stream has ads too, AdSwap strips the ad segments. The ad isn't shown, but
+   the video may stall for as long as the ad lasts.
 
-Il thread principale cattura anche gli header che il sito usa per GQL (`Client-Integrity`,
-`X-Device-Id`, ...) e li passa al worker, così le richieste di backup vengono accettate.
+The main thread also captures the headers the site sends to GQL (`Client-Integrity`,
+`X-Device-Id`, ...) and passes them to the worker, so Twitch accepts the backup requests.
 
-## Installazione
+## Installation
 
-1. Installa **Violentmonkey** o **Tampermonkey**.
-2. Crea un nuovo script e incolla il contenuto di `twitch-adswap.user.js`.
-3. Ricarica Twitch.
+Pick one of the two options below, not both. Also turn off any other Twitch ad blocking script or
+extension, because they replace `Worker` too.
 
-Con uBlock Origin attivo non servono altre regole per Twitch. Disattiva però altri script o
-estensioni anti-pubblicità per Twitch, perché anche loro sostituiscono `Worker`.
+### Option A: userscript
 
-## Configurazione
+1. Install **Violentmonkey** or **Tampermonkey**.
+2. Create a new script and paste the contents of `twitch-adswap.user.js`.
+3. Reload Twitch.
 
-Le opzioni si trovano nell'oggetto `CONFIG` all'inizio dello script:
+### Option B: uBlock Origin
 
-| Opzione | Significato |
+1. Open the uBlock Origin dashboard → **Settings** → check **I am an advanced user** → click the
+   gear icon next to it.
+2. Set `userResourcesLocation` to the raw URL of `dist/twitch-adswap-ublock.js`, for example:
+   ```
+   https://raw.githubusercontent.com/wojciechjablonski96/twitch-adswap/main/dist/twitch-adswap-ublock.js
+   ```
+   If the setting already has a value, add the URL after it, separated by a space.
+3. In **My filters**, add:
+   ```
+   twitch.tv##+js(twitch-adswap.js)
+   ```
+4. Reload Twitch. If the scriptlet doesn't load, use **Purge all caches** and then **Update now**
+   in the **Filter lists** tab.
+
+The raw URL only works once the repository is public.
+
+## Configuration
+
+The options are in the `CONFIG` object at the top of the script:
+
+| Option | Meaning |
 |---|---|
-| `backupPlayers` | I tipi di player da provare, in ordine |
-| `adMarkers` | Le stringhe che identificano una pubblicità nella playlist |
-| `sendAuthorization` | Usa il tuo login anche per il flusso di backup (predefinito: no) |
-| `showBanner` | Mostra un avviso sul player durante le pubblicità |
-| `debug` | Scrive log dettagliati nella console |
+| `backupPlayers` | Player types to try, in order |
+| `adMarkers` | Strings that identify an ad in the playlist |
+| `sendAuthorization` | Also use your login for the backup stream (default: off) |
+| `showBanner` | Show a notice on the player during ad breaks |
+| `debug` | Write detailed logs to the console |
 
-## Limiti
+To use a custom configuration with uBlock Origin, edit `twitch-adswap.user.js` and run
+`npm run build`. Then point `userResourcesLocation` to your own copy of the generated file.
 
-- Twitch cambia spesso questi meccanismi. Se le pubblicità tornano, prova prima a cambiare
-  l'ordine di `backupPlayers` o ad aggiungere nuovi marcatori.
-- Il flusso di backup può avere una qualità più bassa, per esempio 720p invece di 1080p60.
-- Al passaggio tra il flusso originale e quello di backup può esserci un breve scatto.
-- Le VOD non sono gestite, ma di solito non hanno pubblicità inserite nel flusso.
+## Limitations
 
-## Sviluppo
+- Twitch changes these mechanisms often. If ads come back, first try reordering
+  `backupPlayers` or adding new markers.
+- The backup stream may have a lower quality, for example 720p instead of 1080p60.
+- There may be a short stutter when switching between the original and the backup stream.
+- VODs are not handled, but they usually don't have ads stitched into the stream.
 
-Serve Node 18 o successivo; non ci sono dipendenze da installare.
+## Development
+
+You need Node 18 or later. There are no dependencies to install.
 
 ```sh
-npm run lint   # controllo della sintassi
-npm test       # test del worker con playlist simulate
+npm run build  # generate dist/twitch-adswap-ublock.js from the userscript
+npm run lint   # syntax check
+npm test       # worker tests with simulated playlists, and uBO build checks
 ```
 
-La CI su GitHub Actions esegue gli stessi comandi a ogni push su `main` e a ogni pull request.
+`twitch-adswap.user.js` is the only source file. `dist/` is generated: after changing the
+userscript, run `npm run build` and commit both files. The tests fail if `dist/` is out of date.
+
+GitHub Actions CI runs the same commands on every push to `main` and on every pull request.
+
+## License
+
+[MIT](LICENSE)

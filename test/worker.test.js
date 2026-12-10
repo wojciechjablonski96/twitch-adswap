@@ -27,7 +27,7 @@ const AD_PLAYLIST =
 
 const CLEAN_PLAYLIST = '#EXTM3U\n#EXTINF:2.000,live\nhttps://clean.ts';
 
-// Crea un finto ambiente worker con un fetch che simula Twitch.
+// Fake worker environment whose fetch simulates Twitch.
 function setup({ backupHasAds = false, mainHasAds = true } = {}) {
     const messages = [];
     const requests = [];
@@ -62,14 +62,14 @@ async function get(url) {
 
 const USHER = 'https://usher.ttvnw.net/api/channel/hls/somechannel.m3u8?sig=orig&token=orig';
 
-test('senza pubblicità la playlist passa invariata', async () => {
+test('without ads the playlist passes through unchanged', async () => {
     const { messages } = setup({ mainHasAds: false });
     await get(USHER);
     assert.strictEqual(await get('https://weaver/main1080.m3u8'), CLEAN_PLAYLIST);
     assert.deepStrictEqual(messages, []);
 });
 
-test('con pubblicità usa il flusso di backup pulito', async () => {
+test('with ads the clean backup stream is used', async () => {
     const { messages, requests } = setup();
     await get(USHER);
     assert.strictEqual(await get('https://weaver/main1080.m3u8'), CLEAN_PLAYLIST);
@@ -78,7 +78,7 @@ test('con pubblicità usa il flusso di backup pulito', async () => {
     assert.ok(backupUsher.includes('/hls/somechannel.m3u8'));
 });
 
-test('se anche il backup ha pubblicità rimuove i segmenti pubblicitari', async () => {
+test('if the backup has ads too, ad segments are stripped', async () => {
     const { messages } = setup({ backupHasAds: true });
     await get(USHER);
     const out = await get('https://weaver/main1080.m3u8');
@@ -89,7 +89,7 @@ test('se anche il backup ha pubblicità rimuove i segmenti pubblicitari', async 
     assert.deepStrictEqual(messages, ['ad-start', 'ad-stripped']);
 });
 
-test('le richieste non Twitch passano al fetch originale', async () => {
+test('non-Twitch requests go to the original fetch', async () => {
     const { requests } = setup();
     const res = await self.fetch('https://example.com/x');
     assert.strictEqual(res.status, 404);

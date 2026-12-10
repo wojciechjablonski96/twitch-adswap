@@ -1,8 +1,9 @@
 // ==UserScript==
 // @name         Twitch AdSwap
-// @namespace    local.twitch-adswap
-// @version      0.1.0
-// @description  Quando Twitch inserisce pubblicità nel flusso HLS, la sostituisce con un flusso di backup senza pubblicità; se non ci riesce, rimuove i segmenti pubblicitari.
+// @namespace    twitch-adswap
+// @version      0.2.0
+// @description  When Twitch stitches ads into the HLS stream, swaps in an ad-free backup stream; if none is available, strips the ad segments.
+// @license      MIT
 // @match        *://*.twitch.tv/*
 // @run-at       document-start
 // @inject-into  page
@@ -13,43 +14,44 @@
     'use strict';
 
     // ------------------------------------------------------------------
-    // Configurazione
+    // Configuration
     // ------------------------------------------------------------------
     const CONFIG = {
-        // Client-ID pubblico del sito web di Twitch.
+        // Public Client-ID of the Twitch website.
         clientId: 'kimne78kx3ncx6brgo4mv6wki5h1ko',
-        // Tipi di player provati, in ordine, per ottenere un flusso senza pubblicità.
+        // Player types tried, in order, to get an ad-free stream.
         backupPlayers: [
             { playerType: 'embed', platform: 'web' },
             { playerType: 'popout', platform: 'web' },
             { playerType: 'autoplay', platform: 'android' },
             { playerType: 'picture-by-picture', platform: 'web' },
         ],
-        // Marcatori che indicano una pubblicità "stitched" nella playlist.
+        // Markers that identify a stitched ad in a playlist.
         adMarkers: ['stitched', 'twitch-stitched-ad', 'X-TV-TWITCH-AD'],
-        // Se true, la richiesta di backup usa anche il tuo token OAuth (di solito è meglio di no).
+        // If true, backup requests also send your OAuth token (usually better left off).
         sendAuthorization: false,
-        // Mostra un piccolo avviso sul player durante una pausa pubblicitaria.
+        // Show a small notice on the player during an ad break.
         showBanner: true,
         debug: false,
     };
 
-    // In Node (test) esporta solo il codice del worker, senza toccare nulla.
+    // Under Node (tests), only export the worker code and touch nothing else.
     if (typeof window === 'undefined') {
         module.exports = { workerInit, CONFIG };
         return;
     }
 
+    if (!/(^|\.)twitch\.tv$/.test(location.hostname)) return;
     if (window.__twitchAdSwapInstalled) return;
     window.__twitchAdSwapInstalled = true;
 
     // ------------------------------------------------------------------
-    // Codice eseguito DENTRO il worker video di Twitch.
-    // Deve essere autosufficiente: viene serializzato con toString().
+    // Code that runs INSIDE Twitch's video worker.
+    // It must be self-contained: it is serialized with toString().
     // ------------------------------------------------------------------
     function workerInit(CONFIG) {
         const realFetch = self.fetch;
-        const streamsByMediaUrl = new Map(); // URL playlist media -> info stream
+        const streamsByMediaUrl = new Map(); // media playlist URL -> stream info
         let gqlHeaders = {};
 
         const log = (...a) => { if (CONFIG.debug) console.log('[AdSwap/worker]', ...a); };
@@ -98,7 +100,7 @@
             return variants.slice().sort((a, b) => Math.abs(a.height - wanted.height) - Math.abs(b.height - wanted.height))[0];
         }
 
-        // Rimuove i segmenti pubblicitari (EXTINF senza titolo "live") e i prefetch.
+        // Removes ad segments (EXTINF without the "live" title) and prefetch hints.
         function stripAds(text) {
             const lines = text.split('\n');
             const out = [];
@@ -106,7 +108,7 @@
                 const l = lines[i];
                 if (l.startsWith('#EXTINF') && !l.includes(',live')) {
                     if (out.length && out[out.length - 1].startsWith('#EXT-X-PROGRAM-DATE-TIME')) out.pop();
-                    i++; // salta anche la riga con l'URL del segmento
+                    i++; // also skip the segment URL line
                     continue;
                 }
                 if (l.startsWith('#EXT-X-TWITCH-PREFETCH:')) continue;
@@ -156,7 +158,7 @@
         }
 
         async function getCleanBackupPlaylist(info, wanted) {
-            // Prova prima il tipo di player che ha funzionato l'ultima volta.
+            // Try the player type that worked last time first.
             const order = CONFIG.backupPlayers.slice().sort((a, b) =>
                 (b.playerType === info.lastGoodPlayer) - (a.playerType === info.lastGoodPlayer));
             for (const backup of order) {
@@ -168,12 +170,12 @@
                     if (!res.ok) { delete info.backupVariants[backup.playerType]; continue; }
                     const text = await res.text();
                     if (!hasAds(text)) {
-                        if (info.lastGoodPlayer !== backup.playerType) log('backup senza pubblicità:', backup.playerType, v.height + 'p');
+                        if (info.lastGoodPlayer !== backup.playerType) log('ad-free backup:', backup.playerType, v.height + 'p');
                         info.lastGoodPlayer = backup.playerType;
                         return text;
                     }
                 } catch (err) {
-                    log('backup fallito', backup.playerType, err);
+                    log('backup failed', backup.playerType, err);
                 }
             }
             return null;
@@ -191,7 +193,7 @@
             }
             if (!info.inAd) {
                 info.inAd = true;
-                info.backupVariants = {}; // token freschi per ogni pausa pubblicitaria
+                info.backupVariants = {}; // fresh tokens for every ad break
                 notify('ad-start', { channel: info.channel });
             }
             const wanted = info.variants.find((v) => v.url === url);
@@ -214,7 +216,7 @@
         self.fetch = async function (input, init) {
             const url = typeof input === 'string' ? input : (input && input.url) || String(input);
 
-            // Playlist master del canale live
+            // Master playlist of a live channel
             const master = url.match(/usher\.ttvnw\.net\/api\/channel\/hls\/([^/.?]+)\.m3u8/);
             if (master) {
                 const res = await realFetch(input, init);
@@ -229,11 +231,11 @@
                     inAd: false,
                 };
                 for (const v of info.variants) streamsByMediaUrl.set(v.url, info);
-                log('stream registrato', info.channel, info.variants.length, 'qualità');
+                log('stream registered', info.channel, info.variants.length, 'variants');
                 return textResponse(res, text);
             }
 
-            // Playlist media (aggiornata ogni ~2 secondi)
+            // Media playlist (refreshed every ~2 seconds)
             if (streamsByMediaUrl.has(url)) {
                 const res = await realFetch(input, init);
                 if (!res.ok) return res;
@@ -246,14 +248,14 @@
     }
 
     // ------------------------------------------------------------------
-    // Thread principale
+    // Main thread
     // ------------------------------------------------------------------
     const log = (...a) => { if (CONFIG.debug) console.log('[AdSwap]', ...a); };
     const workers = new Set();
     const gqlHeaders = {};
 
-    // 1) Cattura gli header che il sito usa con gql.twitch.tv (integrity, device id, ...),
-    //    così il worker può chiedere token di backup che vengano accettati.
+    // 1) Capture the headers the site sends to gql.twitch.tv (integrity, device id, ...)
+    //    so the worker can request backup tokens that Twitch accepts.
     const realFetch = window.fetch;
     window.fetch = function (input, init) {
         try {
@@ -270,7 +272,7 @@
                     if (changed) broadcastHeaders();
                 }
             }
-        } catch (e) { /* non bloccare mai il sito */ }
+        } catch (e) { /* never break the site */ }
         return realFetch.apply(this, arguments);
     };
 
@@ -280,8 +282,8 @@
         }
     }
 
-    // 2) Sostituisce Worker: quando Twitch crea il worker del player (blob: su twitch.tv)
-    //    ne leggiamo il sorgente e anteponiamo il nostro hook di fetch.
+    // 2) Replace Worker: when Twitch creates the player worker (a blob: URL on twitch.tv)
+    //    read its source and prepend our fetch hook.
     function readBlobSync(url) {
         const xhr = new XMLHttpRequest();
         xhr.open('GET', url, false);
@@ -296,7 +298,7 @@
             try {
                 const s = String(scriptURL);
                 isTwitchWorker = s.startsWith('blob:') && new URL(s).hostname.endsWith('twitch.tv');
-            } catch (e) { /* ignora */ }
+            } catch (e) { /* ignore */ }
 
             if (!isTwitchWorker) {
                 super(scriptURL, options);
@@ -308,7 +310,7 @@
                 const original = readBlobSync(String(scriptURL));
                 src = '(' + workerInit.toString() + ')(' + JSON.stringify(CONFIG) + ');\n' + original;
             } catch (e) {
-                console.warn('[AdSwap] impossibile leggere il worker, avvio senza filtro', e);
+                console.warn('[AdSwap] could not read the player worker, starting it unfiltered', e);
                 super(scriptURL, options);
                 return;
             }
@@ -323,7 +325,7 @@
                 }
             });
             if (Object.keys(gqlHeaders).length) this.postMessage({ __adswap: 'headers', headers: gqlHeaders });
-            log('worker del player agganciato');
+            log('player worker hooked');
         }
         terminate() {
             workers.delete(this);
@@ -331,29 +333,29 @@
         }
     }
 
-    // Twitch (o altre estensioni) non devono poter ripristinare il Worker originale.
+    // Twitch (or other extensions) must not be able to restore the original Worker.
     Object.defineProperty(window, 'Worker', {
         configurable: false,
         get: () => AdSwapWorker,
         set: () => {},
     });
 
-    // 3) Feedback visivo
+    // 3) Visual feedback
     let banner = null;
     function onWorkerEvent(d) {
         switch (d.__adswap) {
             case 'ad-start':
-                console.info('[AdSwap] pubblicità rilevata su', d.channel);
-                setBanner('Pubblicità rilevata, cerco un flusso pulito…');
+                console.info('[AdSwap] ad detected on', d.channel);
+                setBanner('Ad detected, looking for a clean stream…');
                 break;
             case 'ad-swapped':
-                setBanner('Pubblicità bloccata (flusso di backup: ' + d.playerType + ')');
+                setBanner('Ad blocked (backup stream: ' + d.playerType + ')');
                 break;
             case 'ad-stripped':
-                setBanner('Pubblicità rimossa: il video potrebbe bloccarsi per qualche secondo');
+                setBanner('Ad removed: the video may pause for a few seconds');
                 break;
             case 'ad-end':
-                console.info('[AdSwap] fine pubblicità su', d.channel);
+                console.info('[AdSwap] ad break over on', d.channel);
                 setBanner(null);
                 break;
         }
