@@ -4,16 +4,12 @@
 
 # Twitch AdSwap
 
-**Blocks Twitch's stitched video ads, as a userscript or a uBlock Origin scriptlet.**
+**Blocks Twitch's stitched video ads, as a browser extension, a userscript or a uBlock Origin scriptlet.**
 
 [![CI](https://github.com/wojciechjablonski96/twitch-adswap/actions/workflows/ci.yml/badge.svg)](https://github.com/wojciechjablonski96/twitch-adswap/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/wojciechjablonski96/twitch-adswap)](https://github.com/wojciechjablonski96/twitch-adswap/releases/latest)
-
 [![Quality gate](https://sonarqube.wojciechjablonski.com/api/project_badges/measure?project=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975&metric=alert_status&token=sqb_61795a98129a6a61051ab21d2c823f6fc03d358e)](https://sonarqube.wojciechjablonski.com/summary/new_code?id=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975)
 [![Coverage](https://sonarqube.wojciechjablonski.com/api/project_badges/measure?project=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975&metric=coverage&token=sqb_61795a98129a6a61051ab21d2c823f6fc03d358e)](https://sonarqube.wojciechjablonski.com/summary/new_code?id=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975)
-[![Reliability](https://sonarqube.wojciechjablonski.com/api/project_badges/measure?project=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975&metric=software_quality_reliability_rating&token=sqb_61795a98129a6a61051ab21d2c823f6fc03d358e)](https://sonarqube.wojciechjablonski.com/summary/new_code?id=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975)
-[![Security](https://sonarqube.wojciechjablonski.com/api/project_badges/measure?project=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975&metric=software_quality_security_rating&token=sqb_61795a98129a6a61051ab21d2c823f6fc03d358e)](https://sonarqube.wojciechjablonski.com/summary/new_code?id=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975)
-[![Maintainability](https://sonarqube.wojciechjablonski.com/api/project_badges/measure?project=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975&metric=software_quality_maintainability_rating&token=sqb_61795a98129a6a61051ab21d2c823f6fc03d358e)](https://sonarqube.wojciechjablonski.com/summary/new_code?id=wojciechjablonski96_twitch-adswap_40f40b5a-b56e-48f8-b1ae-75c6ba580975)
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
 ![Node 24](https://img.shields.io/badge/Node-24-5FA04E?logo=nodedotjs&logoColor=white)
@@ -22,7 +18,8 @@
 
 </div>
 
-It works the same way as `pixeltris/TwitchAdSolutions` (vaft / video-swap).
+When Twitch stitches an ad into a live stream, AdSwap gives the player the same stream without the ad, fetched as
+another Twitch player, so the stream keeps playing instead of the ad.
 
 ## How it works
 
@@ -60,7 +57,7 @@ The main thread also captures the headers the site sends to GQL (`Client-Integri
 
 ## Installation
 
-Pick one of the two options below, not both. Also turn off any other Twitch ad blocking script or
+Pick one of the options below, not more. Also turn off any other Twitch ad blocking script or
 extension, because they replace `Worker` too.
 
 ### Option A: userscript
@@ -87,7 +84,16 @@ extension, because they replace `Worker` too.
 4. Reload Twitch. If the scriptlet doesn't load, use **Purge all caches** and then **Update now**
    in the **Filter lists** tab.
 
-The release URLs only work once the repository is public.
+### Option C: browser extension
+
+The extension is not in the browser stores yet. Until then:
+
+- **Chrome, Edge and other Chromium browsers:** download
+  [`twitch-adswap-chrome.zip` from the latest release](https://github.com/wojciechjablonski96/twitch-adswap/releases/latest/download/twitch-adswap-chrome.zip)
+  and unzip it. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and
+  pick the unzipped folder. It does not update itself: repeat with each release.
+- **Firefox:** use the userscript or uBlock Origin for now. Firefox only keeps add-ons signed by
+  Mozilla installed.
 
 ## Configuration
 
@@ -274,6 +280,12 @@ sends ad-break events and asks the page to reload Twitch's player when the strea
 
 - Run: `npm test`
 - Full check (format, typecheck, tests): `npm run check`
+
+## Credits
+
+AdSwap works the same way as the vaft / video-swap scripts of
+[pixeltris/TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions), which found that
+other Twitch player types often get the stream without ads.
 
 ## Disclaimer
 
