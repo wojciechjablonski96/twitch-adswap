@@ -268,6 +268,26 @@ test('a playlist left without segments by stripping keeps the last live segment'
     assert.ok(out.endsWith('#EXTINF:2.000,live\nhttps://clean.ts'));
 });
 
+test("a reloaded player whose playlist is all ads gets the ad, not the previous player's last segment", async () => {
+    // The previous player's segment may be minutes old, or of another codec: Twitch's player fails on it.
+    const allAds = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
+    const scope = fakeScope({ mainHasAds: false, gqlFails: true });
+    const twitchFetch = scope.fetch;
+    let mainText: string | null = null;
+    scope.fetch = (input, init) =>
+        mainText !== null && String(input) === MAIN_MEDIA_URL
+            ? Promise.resolve(new Response(mainText))
+            : twitchFetch(input, init);
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    await text(scope, MAIN_MEDIA_URL); // live segment https://clean.ts
+    mainText = allAds;
+    await text(scope, USHER_URL); // the player is reloaded
+    const out = await text(scope, MAIN_MEDIA_URL);
+    assert.ok(!hasSegment(out, 'https://clean.ts'));
+    assert.equal(out, allAds);
+});
+
 test('a fresh player whose playlist is all ads gets the ad, not an empty playlist', async () => {
     const allAds = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
     const scope = fakeScope({ gqlFails: true });

@@ -53,7 +53,7 @@ source and sets the configuration global before it runs.
 - `StreamInfo.backupVariants` is kept from one ad break to the next: a freshly requested backup playlist starts with a
   pre-roll of its own, an older one is past it. A backup entry is deleted when its media playlist answers with an error
   or a request for that backup throws, and is requested again next time.
-- Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `swappedPlayer`, `lastLiveSegment`, and the
+- Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `swappedPlayer`, and the
   stall watchdog) outlives master playlists: each new master of a channel replaces `info` and `avcMaster` but keeps
   `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
   `avcMaster` exists, master requests are answered with `avcMaster`.
@@ -62,7 +62,7 @@ source and sets the configuration global before it runs.
   that player's own variants. During a break, a player with no ads in it (a bystander, e.g. the small
   picture-by-picture player Twitch shows beside some ads, or a reloaded player whose break is already over) does not
   end the break: only `BYSTANDER_REFRESHES` (6) ad-free bystander refreshes in a row, with no ad refresh in between,
-  do. Bystander refreshes do not touch `lastFetch`, the stall watchdog or `lastLiveSegment`.
+  do. Bystander refreshes do not touch `lastFetch` or the stall watchdog.
 - Once a backup is swapped in during a break (`swappedPlayer`, and `MasterPlaylist.backup` for that player), later ad
   refreshes only use that backup (`fetchBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else
   the ad-free playlist of another player (below), else stripped (`ad-stripped`). If it cannot be fetched,
@@ -82,9 +82,11 @@ source and sets the configuration global before it runs.
 - A player served an all-ads playlist ("ad left in", `MasterPlaylist.adsShown`) stays in Twitch's ad UI after the
   break: `reload-player` is emitted right after its `ad-end`, at most once in a row (`ChannelState.adUiReloads`, reset
   by a break that ends without ads shown), so the pre-roll of the reloaded player cannot start a loop.
-- A playlist that stripping leaves without any `#EXTINF` segment gets the last live segment served to the player
-  appended. If none was seen yet (a fresh player on an all-ads playlist, e.g. a pre-roll), the playlist is served
-  unchanged and no `ad-stripped` is emitted: the ad plays, but the player never receives an empty playlist.
+- A playlist that stripping leaves without any `#EXTINF` segment gets the last live segment served to the same player
+  appended (`MasterPlaylist.lastLiveSegment`), never another player's: a segment of an earlier load of the channel,
+  maybe minutes old or of another codec, makes Twitch's player fail with a network error. If none was served to it yet
+  (a fresh player on an all-ads playlist, e.g. a pre-roll or a reload during a break), the playlist is served unchanged
+  and no `ad-stripped` is emitted: the ad plays, but the player never receives an empty playlist.
 - Stall watchdog: while `inAd`, every media playlist request (except a bystander's) re-arms a `STALL_TIMEOUT_MS` (8 s) timer and resets the
   reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. It is stopped when the break ends.

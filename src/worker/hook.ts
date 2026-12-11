@@ -94,6 +94,12 @@ interface MasterPlaylist {
     /** The numbering of the segments served to its player, whatever playlist they come from (`renumber`). */
     sequence: SequenceTrack;
     /**
+     * The last live segment served to its player, to never serve it a playlist without segments. Its own: another
+     * player's (an earlier load of the channel, maybe minutes old, or another codec) breaks the player ("network
+     * error").
+     */
+    lastLiveSegment: string | null;
+    /**
      * Whether its player was served ad segments in the current break ("ads left in"): Twitch then shows its ad UI
      * (the "right after this ad break" banner, the picture-by-picture player), which our stand-in segments never end.
      */
@@ -111,8 +117,6 @@ interface ChannelState {
     useAvcMaster: boolean;
     /** The player type of the backup spliced in during the current ad break, if any. */
     swappedPlayer: string | null;
-    /** The last live segment served to the player, to never serve a playlist without segments. */
-    lastLiveSegment: string | null;
     /** `Date.now()` of the last media playlist request. */
     lastFetch: number;
     /** Fires when the player stops fetching media playlists during an ad break. */
@@ -202,7 +206,6 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             avcMaster: null,
             useAvcMaster: false,
             swappedPlayer: null,
-            lastLiveSegment: null,
             lastFetch: 0,
             watchdog: null,
             stallReloads: 0,
@@ -225,6 +228,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             backup: null,
             borrowed: null,
             sequence: createSequenceTrack(),
+            lastLiveSegment: null,
             adsShown: false,
             adBreak: -1,
         };
@@ -253,7 +257,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             master.serving += ' (ads stripped)';
             return out;
         }
-        if (!state.lastLiveSegment) {
+        if (!master.lastLiveSegment) {
             log('only ads and no live segment to keep: ad left in');
             master.serving = 'ads left in';
             master.adsShown = true;
@@ -261,7 +265,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         }
         if (state.info.inAd) notify({ __adswap: 'ad-stripped', channel: state.info.channel });
         master.serving += ' (ads stripped, last live segment kept)';
-        return `${out.trimEnd()}\n${state.lastLiveSegment}`;
+        return `${out.trimEnd()}\n${master.lastLiveSegment}`;
     }
 
     /** True when `master` is not the player that has the current ad break (or there is none). */
@@ -529,12 +533,12 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 media.master.served = media.master.serving;
                 log(`player #${media.master.id} served:`, media.master.serving);
             }
+            media.master.lastLiveSegment = lastLiveSegment(out) ?? media.master.lastLiveSegment;
             // Another player of the channel during the break: it says nothing about the player with the ads (stalled
-            // or not), and its segments are no stand-in for that player's.
+            // or not).
             if (isBystander(state, media.master)) return textResponse(res, out);
             state.lastFetch = Date.now();
             state.stallReloads = 0;
-            state.lastLiveSegment = lastLiveSegment(out) ?? state.lastLiveSegment;
             if (state.info.inAd) armWatchdog(state);
             else stopWatchdog(state);
             return textResponse(res, out);
