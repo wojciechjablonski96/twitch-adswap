@@ -62,7 +62,8 @@ source and sets the configuration global before it runs.
   cannot be fetched, `swappedPlayer` is cleared, `reload-player` is emitted and the original playlist is stripped.
   The original playlist is never served after a backup in the same break without a `reload-player` first.
 - A playlist that stripping leaves without any `#EXTINF` segment gets the last live segment served to the player
-  appended (if one was seen), so the player never receives an empty playlist.
+  appended. If none was seen yet (a fresh player on an all-ads playlist, e.g. a pre-roll), the playlist is served
+  unchanged and no `ad-stripped` is emitted: the ad plays, but the player never receives an empty playlist.
 - Stall watchdog: while `inAd`, every media playlist request re-arms a `STALL_TIMEOUT_MS` (8 s) timer and resets the
   reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. It is stopped when the break ends.

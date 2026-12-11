@@ -145,11 +145,22 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         return state.useAvcMaster && state.avcMaster ? state.avcMaster : text;
     }
 
-    /** `stripAds`, but a playlist left without segments keeps the last live one, so the player does not give up. */
+    /**
+     * `stripAds`, but a playlist left without segments keeps the last live one, so the player does not give up. With
+     * no live segment to keep (a fresh player whose playlist is all ads, as on a pre-roll), the playlist is served
+     * as is: an empty one shows "channel offline" until the break ends, the ad at least plays.
+     */
     function strip(state: ChannelState, text: string): string {
-        notify({ __adswap: 'ad-stripped', channel: state.info.channel });
         const out = stripAds(text);
-        if (hasSegments(out) || !state.lastLiveSegment) return out;
+        if (hasSegments(out)) {
+            notify({ __adswap: 'ad-stripped', channel: state.info.channel });
+            return out;
+        }
+        if (!state.lastLiveSegment) {
+            log('only ads and no live segment to keep: ad left in');
+            return text;
+        }
+        notify({ __adswap: 'ad-stripped', channel: state.info.channel });
         return `${out.trimEnd()}\n${state.lastLiveSegment}`;
     }
 

@@ -170,6 +170,19 @@ test('a playlist left without segments by stripping keeps the last live segment'
     assert.ok(out.endsWith('#EXTINF:2.000,live\nhttps://clean.ts'));
 });
 
+test('a fresh player whose playlist is all ads gets the ad, not an empty playlist', async () => {
+    const allAds = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
+    const scope = fakeScope({ gqlFails: true });
+    const twitchFetch = scope.fetch;
+    scope.fetch = (input, init) =>
+        String(input) === MAIN_MEDIA_URL ? Promise.resolve(new Response(allAds)) : twitchFetch(input, init);
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    const out = await text(scope, MAIN_MEDIA_URL);
+    assert.equal(out, allAds);
+    assert.deepEqual(scope.events, ['ad-start']);
+});
+
 describe('stall watchdog', () => {
     test('a player that stops fetching playlists during an ad break is reloaded, a few times at most', async () => {
         const scope = await hooked();
