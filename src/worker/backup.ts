@@ -96,14 +96,19 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         return variants;
     }
 
-    /** Returns the first ad-free backup media playlist, or null if every backup has ads. */
+    /**
+     * Returns the first ad-free backup media playlist, in order of preference, or null if every backup has ads. The
+     * backups are all requested at once: one after the other, four backups with ads took seconds (as on a pre-roll),
+     * and the player waits for its playlist all that time.
+     */
     async function findCleanPlaylist(info: StreamInfo, wanted?: Variant): Promise<CleanPlaylist | null> {
-        // Try the player type that worked last time first.
+        // Prefer the player type that worked last time.
         const order = [...config.backupPlayers].sort(
             (a, b) => Number(b.playerType === info.lastGoodPlayer) - Number(a.playerType === info.lastGoodPlayer),
         );
-        for (const backup of order) {
-            const clean = await tryBackup(info, backup, wanted);
+        const pending = order.map((backup) => fetchBackup(info, backup, wanted));
+        for (const [i, backup] of order.entries()) {
+            const clean = accept(info, backup, await pending[i]!);
             if (clean) return clean;
         }
         return null;
@@ -143,9 +148,12 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         }
     }
 
-    /** The ad-free media playlist of one backup player type, or null. */
-    async function tryBackup(info: StreamInfo, backup: BackupPlayer, wanted?: Variant): Promise<CleanPlaylist | null> {
-        const fetched = await fetchBackup(info, backup, wanted);
+    /** The fetched media playlist of one backup player type if it is ad-free, or null. */
+    function accept(
+        info: StreamInfo,
+        backup: BackupPlayer,
+        fetched: { text: string; variant: Variant } | null,
+    ): CleanPlaylist | null {
         if (!fetched || hasAds(fetched.text, config.adMarkers)) {
             log('backup', backup.playerType, fetched ? 'has ads' : 'failed');
             return null;
