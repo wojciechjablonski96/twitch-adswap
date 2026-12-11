@@ -153,6 +153,62 @@ test('on an HEVC stream the player is reloaded on H.264 variants for the ad brea
     assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
 });
 
+describe('a pre-roll on a fresh HEVC player', () => {
+    const ALL_ADS = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
+
+    /** An HEVC stream whose media playlists are all ads while `main.ads` is set (the pre-roll of a fresh player). */
+    function hevcWithPreroll(overrides: Partial<FakeTwitch> = {}) {
+        const scope = fakeScope(overrides);
+        const main = { ads: true };
+        const twitchFetch = scope.fetch;
+        scope.fetch = (input, init) => {
+            const url = String(input).trim();
+            if (url.includes('sig=orig')) return Promise.resolve(new Response(HEVC_MASTER));
+            if (url === HEVC_MEDIA_URL || url === MAIN_MEDIA_URL) {
+                return Promise.resolve(new Response(main.ads ? ALL_ADS : CLEAN_PLAYLIST));
+            }
+            return twitchFetch(input, init);
+        };
+        installWorkerHook(scope, config);
+        return Object.assign(scope, { main });
+    }
+
+    test('is played on a backup after one reload on H.264, and the break ends with no other reload', async () => {
+        const scope = hevcWithPreroll();
+        await text(scope, USHER_URL);
+        // Nothing to strip down to: the ad is left in until the reload lands.
+        assert.equal(await text(scope, HEVC_MEDIA_URL), ALL_ADS);
+        assert.deepEqual(scope.events, ['ad-start', 'reload-player']);
+
+        // The reloaded H.264 player gets the pre-roll too: the backup is spliced in.
+        assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        scope.main.ads = false;
+        await text(scope, MAIN_MEDIA_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-swapped', 'ad-end']);
+        assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
+    });
+
+    test('with no ad-free backup, the H.264 player is reloaded once to clear the ad UI, and no loop starts', async () => {
+        const scope = hevcWithPreroll({ gqlFails: true });
+        await text(scope, USHER_URL);
+        await text(scope, HEVC_MEDIA_URL);
+        // Pre-roll of the H.264 player, shown since no backup is ad-free.
+        for (let i = 0; i < 2; i++) {
+            scope.main.ads = true;
+            await text(scope, USHER_URL);
+            await text(scope, MAIN_MEDIA_URL);
+            scope.main.ads = false;
+            await text(scope, MAIN_MEDIA_URL);
+        }
+        // One reload for H.264, one to clear the ad UI after the first break; none after the second.
+        assert.equal(scope.events.filter((e) => e === 'reload-player').length, 2);
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+        assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
+    });
+});
+
 test('once a backup is spliced in, its own ads are stripped instead of going back to the original stream', async () => {
     const scope = await hooked();
     await text(scope, MAIN_MEDIA_URL);
