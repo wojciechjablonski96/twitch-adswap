@@ -329,6 +329,12 @@ describe('picture-by-picture player during an ad break', () => {
         scope.twitch.backupHasAds = true;
         assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
         assert.ok(!scope.events.includes('ad-stripped'));
+        // The page hears of it, to hide Twitch's countdown of the ad.
+        assert.deepEqual(scope.lastEvent, {
+            __adswap: 'ad-swapped',
+            channel: 'somechannel',
+            playerType: 'another player',
+        });
         // Not once it gets ads too: then the ads are stripped.
         scope.pbyp.hasAds = true;
         await text(scope, PBYP_MEDIA_URL);

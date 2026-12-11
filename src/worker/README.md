@@ -72,7 +72,8 @@ source and sets the configuration global before it runs.
 - `ChannelState.masters` keeps the masters whose players still fetch (`isPlaying`: a request in the last
   `BYSTANDER_REFRESHES` of the channel) and, up to `MAX_MASTERS` (4), gone ones whose last playlist was ad-free. When
   every backup has ads, `fromAdFreePlayer` serves a player the playlist of another master with an ad-free one
-  (`MasterPlaylist.borrowed`, tried first on later refreshes). Once the break is over, a borrowing player goes back to
+  (`MasterPlaylist.borrowed`, tried first on later refreshes), and emits `ad-swapped` with `playerType`
+  `'another player'`. Once the break is over, a borrowing player goes back to
   its own playlist, with no reload. A break does not end while another playing master had ads in it
   (`otherPlayerHasAds`).
 - Every media playlist served goes through `renumber` (`MasterPlaylist.sequence`): sources have their own
