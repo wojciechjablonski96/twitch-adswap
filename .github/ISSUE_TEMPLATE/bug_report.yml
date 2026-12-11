@@ -1,0 +1,92 @@
+name: Bug report
+description: Ads still show, or the stream stalls, goes black or loses quality.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Twitch changes its ads often: the debug logs below are what makes a report useful.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before reporting
+      options:
+        - label: I use the latest release of AdSwap.
+          required: true
+        - label: >-
+            AdSwap runs only once: either as a userscript or with uBlock Origin, not both, and no other Twitch
+            ad blocking script or extension is on.
+          required: true
+        - label: I searched the existing issues.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: AdSwap version
+      description: >-
+        Shown by your userscript manager, or in the console as `[AdSwap vX.Y.Z] ad detected` during an ad break.
+      placeholder: 1.2.2
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you use AdSwap
+      options:
+        - Userscript in Violentmonkey
+        - Userscript in Tampermonkey
+        - Userscript in another manager (say which below)
+        - uBlock Origin scriptlet
+    validations:
+      required: true
+  - type: input
+    id: manager
+    attributes:
+      label: Userscript manager or uBlock Origin version
+      placeholder: Violentmonkey 2.31.0
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: Firefox 146, Edge 158, ...
+    validations:
+      required: true
+  - type: dropdown
+    id: symptom
+    attributes:
+      label: What happens
+      multiple: true
+      options:
+        - An ad is shown (pre-roll when opening the stream)
+        - An ad is shown (during the stream)
+        - The video stalls or freezes
+        - Black screen or "channel offline"
+        - Twitch's ad banner or small player stays after the break
+        - Lower quality than selected
+        - Something else (describe below)
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Details
+      description: >-
+        What you did and what you saw. Channel and time (with time zone), whether you are logged in, whether
+        it happens every time.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Debug logs
+      description: |
+        1. In the console of the Twitch tab (F12 → Console), run `localStorage.adswapDebug = '1'` and reload the page.
+        2. Reproduce the problem, then wait 30 seconds.
+        3. Run this in the console. It copies the logs to the clipboard without the lines that hold tokens or URLs:
+           `copy(__adswapLog.filter(l => !/token|http/i.test(l)).join('\n'))`
+        4. Paste them here. `localStorage.removeItem('adswapDebug')` turns the logs off again.
+      render: text
+    validations:
+      required: true

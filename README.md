@@ -128,6 +128,8 @@ localStorage.adswapDebug = '1';
 
 ## Development
 
+To report a bug or send a change, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 You need Node 24 or later (see `.nvmrc`): it runs the TypeScript sources directly, without a compile step.
 
 ```sh
