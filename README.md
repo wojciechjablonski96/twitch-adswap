@@ -135,7 +135,7 @@ You need Node 24 or later (see `.nvmrc`): it runs the TypeScript sources directl
 ```sh
 npm install
 npm run dev           # rebuild on every change and serve dist/ on http://127.0.0.1:8787
-npm run build         # write dist/twitch-adswap.user.js and dist/twitch-adswap-ublock.js
+npm run build         # write the userscript, the uBO resource and the extension packages to dist/
 npm test              # unit tests, simulated playlists and checks on the built files
 npm run test:coverage # the same tests with coverage, written to coverage/lcov.info
 npm run typecheck     # tsc
@@ -158,7 +158,8 @@ npm run check && npm run build
 - `src/page/` runs on the page: it replaces `Worker`, captures the GQL headers, shows the banner
   and reloads Twitch's player when the worker asks for it.
 - `scripts/build.ts` bundles both with esbuild. The worker bundle is inlined into the page
-  bundle, which becomes the userscript (readable) and the uBlock Origin resource (minified).
+  bundle, which becomes the userscript (readable), the uBlock Origin resource (minified) and the
+  browser extensions for Chrome and Firefox (readable, the same code as the userscript).
 
 ### Trying changes in the browser
 
@@ -183,6 +184,15 @@ To test the uBlock Origin build instead:
 Violentmonkey picks up changes without that step, so it's quicker for day-to-day work. Use
 uBlock Origin to check the minified build before a release.
 
+To test the browser extension instead (disable the userscript and the uBlock Origin scriptlet first):
+
+1. Run `npm run dev`. Each rebuild also writes the unpacked extensions to `dist/extension-chrome/`
+   and `dist/extension-firefox/`.
+2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and
+   pick `dist/extension-chrome/`. In Firefox, open `about:debugging#/runtime/this-firefox`, click
+   **Load Temporary Add-on** and pick `dist/extension-firefox/manifest.json`.
+3. After each rebuild, click the extension's reload button on that page, then reload Twitch.
+
 ### Releasing
 
 Every push to `main` and every pull request runs CI (format, typecheck, tests, build, SonarQube).
@@ -197,6 +207,10 @@ from [Conventional Commits](https://www.conventionalcommits.org/):
   the version in `package.json` and adds the changes to [`CHANGELOG.md`](CHANGELOG.md).
 - Merging that pull request tags `v<version>` and creates the GitHub release; CI attaches both
   scripts to it. Installed userscripts update from there.
+- CI also attaches the extension packages, `twitch-adswap-chrome.zip` (Chrome Web Store, Edge
+  Add-ons) and `twitch-adswap-firefox.zip` (Firefox Add-ons). They are not published to the stores
+  automatically: upload them from the release by hand. The Firefox add-on id
+  (`twitch-adswap@wojciechjablonski96`) must never change once the add-on is published.
 
 Don't change the version in `package.json` by hand: release-please tracks it in
 [`.release-please-manifest.json`](.release-please-manifest.json).
@@ -225,8 +239,8 @@ sends ad-break events and asks the page to reload Twitch's player when the strea
   `captureGqlHeaders`, `reloadPlayer`, and the ad-break banner.
 - `src/worker`: [`./src/worker/README.md`](./src/worker/README.md) - worker entry point, `installWorkerHook`,
   `createBackupFinder`, and pure HLS playlist helpers.
-- `scripts`: [`./scripts/README.md`](./scripts/README.md) - `build.ts` (bundling, userscript and uBO resource output
-  to `dist/`) and `dev.ts` (watch and local server).
+- `scripts`: [`./scripts/README.md`](./scripts/README.md) - `build.ts` (bundling, userscript, uBO resource and
+  browser extension output to `dist/`), `zip.ts` (extension packages) and `dev.ts` (watch and local server).
 - `test/` holds the `node --test` suites and fixtures; it is test-only and has no contract file.
 
 ## Global Invariants

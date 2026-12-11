@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { before, describe, test } from 'node:test';
 import vm from 'node:vm';
-import { build, ublockResource, UBLOCK_RESOURCE, type BuildResult } from '../scripts/build.ts';
+import {
+    BROWSERS,
+    build,
+    EXTENSION_DESCRIPTION,
+    EXTENSION_SCRIPT,
+    GECKO_ID,
+    ublockResource,
+    UBLOCK_RESOURCE,
+    type BuildResult,
+} from '../scripts/build.ts';
 import { DEFAULT_CONFIG } from '../src/config.ts';
 import { CLEAN_PLAYLIST, fakeScope, MAIN_MEDIA_URL, text, USHER_URL } from './fixtures.ts';
 
@@ -66,6 +75,62 @@ describe('uBlock Origin resource', () => {
 
     test('refuses code with scriptlet placeholders', () => {
         assert.throws(() => ublockResource('const x = "{{1}}";'));
+    });
+});
+
+describe('browser extensions', () => {
+    const manifest = (result: BuildResult, browser: (typeof BROWSERS)[number]) =>
+        JSON.parse(result.extensions[browser]['manifest.json']!) as Record<string, any>;
+
+    test('hold a manifest and the page script, nothing else', () => {
+        for (const browser of BROWSERS) {
+            assert.deepEqual(Object.keys(release.extensions[browser]), ['manifest.json', EXTENSION_SCRIPT]);
+        }
+    });
+
+    test('run the page script like the userscript: in the page, at document start, in every Twitch frame', () => {
+        for (const browser of BROWSERS) {
+            const m = manifest(release, browser);
+            assert.equal(m.manifest_version, 3);
+            assert.equal(m.version, pkg.version);
+            assert.equal(m.name, 'Twitch AdSwap');
+            assert.deepEqual(m.content_scripts, [
+                {
+                    matches: ['*://*.twitch.tv/*'],
+                    js: [EXTENSION_SCRIPT],
+                    run_at: 'document_start',
+                    world: 'MAIN',
+                    all_frames: true,
+                },
+            ]);
+            assert.equal(m.permissions, undefined);
+            assert.equal(m.host_permissions, undefined);
+        }
+    });
+
+    test('ship the same readable code as the userscript', () => {
+        for (const browser of BROWSERS) {
+            const code = release.extensions[browser][EXTENSION_SCRIPT]!;
+            assert.ok(release.userscript.endsWith(code));
+            assert.doesNotThrow(() => new vm.Script(code));
+        }
+    });
+
+    test('Firefox gets a fixed add-on id and declares that no data is collected', () => {
+        assert.deepEqual(manifest(release, 'firefox').browser_specific_settings.gecko, {
+            id: GECKO_ID,
+            strict_min_version: '140.0',
+            data_collection_permissions: { required: ['none'] },
+        });
+        assert.equal(manifest(release, 'chrome').browser_specific_settings, undefined);
+    });
+
+    test('the description fits the stores (132 characters at most)', () => {
+        assert.ok(EXTENSION_DESCRIPTION.length <= 132);
+    });
+
+    test('the dev build has its own name', () => {
+        for (const browser of BROWSERS) assert.equal(manifest(dev, browser).name, 'Twitch AdSwap (dev)');
     });
 });
 

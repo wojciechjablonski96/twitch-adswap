@@ -1,12 +1,15 @@
-// Builds dist/twitch-adswap.user.js and dist/twitch-adswap-ublock.js from src/.
+// Builds dist/twitch-adswap.user.js, dist/twitch-adswap-ublock.js and the browser extension packages
+// (dist/twitch-adswap-chrome.zip, dist/twitch-adswap-firefox.zip) from src/.
 //
 // 1. src/worker/main.ts is bundled first; its code becomes a string constant.
 // 2. src/page/main.ts is bundled with that string (__WORKER_CODE__) inlined.
-// 3. The page bundle gets the userscript header, or the uBO resource header.
+// 3. The page bundle gets the userscript header, or the uBO resource header, or goes into an extension
+//    as a content script that runs in the page (world MAIN), like the userscript.
 
 import * as esbuild from 'esbuild';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { zip } from './zip.ts';
 
 const root = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
 
@@ -15,6 +18,20 @@ export const USERSCRIPT_FILE = 'twitch-adswap.user.js';
 export const UBLOCK_FILE = 'twitch-adswap-ublock.js';
 export const UBLOCK_RESOURCE = 'twitch-adswap.js';
 export const UBLOCK_ALIAS = 'tas.js';
+export const BROWSERS = ['chrome', 'firefox'] as const;
+export type Browser = (typeof BROWSERS)[number];
+/** The packages to upload to the Chrome Web Store / Edge Add-ons and to Firefox Add-ons. */
+export const extensionZip = (browser: Browser) => `twitch-adswap-${browser}.zip`;
+/** The same files, unpacked, to load in the browser while developing. */
+export const extensionDir = (browser: Browser) => `extension-${browser}`;
+export const EXTENSION_SCRIPT = 'twitch-adswap.js';
+/** Firefox identifies the add-on by this id: it must never change once published. */
+export const GECKO_ID = 'twitch-adswap@wojciechjablonski96';
+/** First Firefox with `data_collection_permissions` (AMO requires it); content scripts in world MAIN came in 128. */
+export const FIREFOX_MIN_VERSION = '140.0';
+/** The package description speaks of the userscript and the scriptlet; the stores allow 132 characters. */
+export const EXTENSION_DESCRIPTION =
+    'Blocks Twitch stitched ads by switching the player to an ad-free copy of the stream';
 
 interface PackageJson {
     version: string;
@@ -32,6 +49,8 @@ export interface BuildOptions {
 export interface BuildResult {
     userscript: string;
     ublock: string;
+    /** The files of each browser extension: path inside the package → content. */
+    extensions: Record<Browser, Record<string, string>>;
     /** Unminified worker code, exposed for tests. */
     workerCode: string;
 }
@@ -76,6 +95,35 @@ export function userscriptHeader(pkg: PackageJson, dev: boolean): string {
     return ['// ==UserScript==', ...lines, '// ==/UserScript==', ''].join('\n');
 }
 
+/** Manifest V3 of the extension: the page script runs at document start in the page itself, in every frame. */
+export function extensionManifest(pkg: PackageJson, browser: Browser, dev: boolean): Record<string, unknown> {
+    return {
+        manifest_version: 3,
+        name: dev ? 'Twitch AdSwap (dev)' : 'Twitch AdSwap',
+        version: pkg.version,
+        description: EXTENSION_DESCRIPTION,
+        homepage_url: pkg.homepage,
+        content_scripts: [
+            {
+                matches: ['*://*.twitch.tv/*'],
+                js: [EXTENSION_SCRIPT],
+                run_at: 'document_start',
+                world: 'MAIN',
+                all_frames: true,
+            },
+        ],
+        ...(browser === 'firefox' && {
+            browser_specific_settings: {
+                gecko: {
+                    id: GECKO_ID,
+                    strict_min_version: FIREFOX_MIN_VERSION,
+                    data_collection_permissions: { required: ['none'] },
+                },
+            },
+        }),
+    };
+}
+
 /**
  * uBO reads user resources line by line: a resource starts with "/// <name>" and
  * ends at the first blank line, and "{{1}}"-style placeholders are scriptlet arguments.
@@ -100,10 +148,16 @@ export async function build({ dev = false }: BuildOptions = {}): Promise<BuildRe
             __VERSION__: JSON.stringify(pkg.version),
         });
 
-    // The userscript stays readable (script stores review it); the uBO resource is minified.
+    // The userscript and the extensions stay readable (stores review them); the uBO resource is minified.
+    const readable = await page(workerCode, false);
+    const extension = (browser: Browser) => ({
+        'manifest.json': JSON.stringify(extensionManifest(pkg, browser, dev), null, 2) + '\n',
+        [EXTENSION_SCRIPT]: readable,
+    });
     return {
-        userscript: userscriptHeader(pkg, dev) + '\n' + (await page(workerCode, false)),
+        userscript: userscriptHeader(pkg, dev) + '\n' + readable,
         ublock: ublockResource(await page(workerMinified, true)),
+        extensions: { chrome: extension('chrome'), firefox: extension('firefox') },
         workerCode,
     };
 }
@@ -112,9 +166,18 @@ export async function writeDist(result: BuildResult): Promise<void> {
     await mkdir(DIST_DIR, { recursive: true });
     await writeFile(`${DIST_DIR}/${USERSCRIPT_FILE}`, result.userscript);
     await writeFile(`${DIST_DIR}/${UBLOCK_FILE}`, result.ublock);
+    for (const browser of BROWSERS) {
+        const files = result.extensions[browser];
+        await writeFile(`${DIST_DIR}/${extensionZip(browser)}`, zip(files));
+        const dir = `${DIST_DIR}/${extensionDir(browser)}`;
+        await rm(dir, { recursive: true, force: true });
+        await mkdir(dir);
+        for (const [path, content] of Object.entries(files)) await writeFile(`${dir}/${path}`, content);
+    }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     await writeDist(await build({ dev: process.argv.includes('--dev') }));
-    console.log(`built dist/${USERSCRIPT_FILE} and dist/${UBLOCK_FILE}`);
+    const zips = BROWSERS.map((browser) => `dist/${extensionZip(browser)}`).join(', ');
+    console.log(`built dist/${USERSCRIPT_FILE}, dist/${UBLOCK_FILE}, ${zips}`);
 }

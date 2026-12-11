@@ -3,21 +3,28 @@
 ## Overview
 
 Node build tooling, run directly as TypeScript by Node 24 (`npm run build`, `npm run dev`). `build.ts` bundles `src/`
-with esbuild into the userscript and the uBlock Origin resource; `dev.ts` rebuilds on change and serves the output
-locally.
+with esbuild into the userscript, the uBlock Origin resource and the Chrome and Firefox extensions; `zip.ts` packs the
+extensions; `dev.ts` rebuilds on change and serves the output locally.
 
 ## Interface
 
 - `build.ts`:
   - Constants: `DIST_DIR` (`<repo>/dist`), `USERSCRIPT_FILE = 'twitch-adswap.user.js'`,
     `UBLOCK_FILE = 'twitch-adswap-ublock.js'`, `UBLOCK_RESOURCE = 'twitch-adswap.js'`, `UBLOCK_ALIAS = 'tas.js'`.
+  - Extension constants: `BROWSERS = ['chrome', 'firefox']` (`type Browser`), `extensionZip(browser)`
+    (`twitch-adswap-<browser>.zip`), `extensionDir(browser)` (`extension-<browser>`),
+    `EXTENSION_SCRIPT = 'twitch-adswap.js'`, `GECKO_ID`, `FIREFOX_MIN_VERSION = '140.0'`, `EXTENSION_DESCRIPTION`.
   - `interface BuildOptions { dev?: boolean }`.
-  - `interface BuildResult { userscript: string; ublock: string; workerCode: string }`.
+  - `interface BuildResult { userscript; ublock; extensions: Record<Browser, Record<string, string>>; workerCode }`:
+    `extensions` maps each browser to its files (`manifest.json`, `twitch-adswap.js`).
   - `build(options?: BuildOptions): Promise<BuildResult>`: bundles `src/worker/main.ts` (unminified and minified),
     then bundles `src/page/main.ts` with `__WORKER_CODE__` set to the worker code and `__DEBUG__` set to `dev`.
   - `userscriptHeader(pkg, dev: boolean): string`: the `// ==UserScript==` block built from `package.json`.
   - `ublockResource(code: string): string`: wraps code as a uBO resource (`/// twitch-adswap.js`, `/// alias tas.js`).
-  - `writeDist(result: BuildResult): Promise<void>`: writes both files to `DIST_DIR` (used by the CLI and `dev.ts`).
+  - `extensionManifest(pkg, browser: Browser, dev: boolean)`: the Manifest V3 object of one extension.
+  - `writeDist(result: BuildResult): Promise<void>`: writes the scripts, the extension zips and the unpacked extension
+    folders to `DIST_DIR` (used by the CLI and `dev.ts`).
+- `zip.ts`: `zip(files: Record<string, string | Uint8Array>): Buffer`, a deflate ZIP of the files in the order given.
   - CLI: `node scripts/build.ts [--dev]` builds and writes `dist/`.
 - `dev.ts` (CLI only, no exports): `npm run dev`.
 
@@ -30,6 +37,11 @@ locally.
 - Userscript header always has `@match *://*.twitch.tv/*`, `@run-at document-start`, `@inject-into page`,
   `@grant none`. Release builds add `@updateURL` / `@downloadURL` pointing to the latest GitHub release; dev builds are
   named `Twitch AdSwap (dev)` and omit them.
+- The extensions run the same readable page code as the userscript, as one content script: `matches`
+  `*://*.twitch.tv/*`, `run_at: 'document_start'`, `world: 'MAIN'`, `all_frames: true`; no `permissions` or
+  `host_permissions`. Only the Firefox manifest has `browser_specific_settings.gecko` (fixed id, minimum version,
+  `data_collection_permissions: { required: ['none'] }`). Dev builds are named `Twitch AdSwap (dev)`.
+- `zip` gives every entry the same fixed date (1980-01-01), so the same files always give the same bytes.
 - `ublockResource` throws if the code contains a `{{N}}` scriptlet placeholder, and removes blank lines, because uBO
   ends a resource at the first blank line.
 - `dev.ts` serves only `/twitch-adswap.user.js` and `/twitch-adswap-ublock.js`; any other path returns 404. It serves
@@ -38,8 +50,8 @@ locally.
 
 ## Side Effects
 
-- `build.ts`: reads `package.json`; `writeDist` creates `dist/` and writes `dist/twitch-adswap.user.js` and
-  `dist/twitch-adswap-ublock.js`.
+- `build.ts`: reads `package.json`; `writeDist` creates `dist/` and writes `dist/twitch-adswap.user.js`,
+  `dist/twitch-adswap-ublock.js`, `dist/twitch-adswap-<browser>.zip`, and replaces `dist/extension-<browser>/`.
 - `dev.ts`: starts watching `src/` recursively and starts an HTTP server on `127.0.0.1` at `PORT` (default `8787`,
   `Cache-Control: no-store`), then runs a first build. Until that build finishes, the server returns the files of an
   earlier build, or 503 if there are none. Every change in `src/` rebuilds with `dev: true` (100 ms debounce) and
@@ -47,4 +59,4 @@ locally.
 
 ## Verification
 
-- Run: `npm test` (build tests are in `test/build.test.ts`)
+- Run: `npm test` (build tests are in `test/build.test.ts`, ZIP tests in `test/zip.test.ts`)

@@ -52,7 +52,7 @@ jobs:
 
   # release-please keeps a release PR open (version bump + CHANGELOG.md) from the conventional
   # commits on main. Merging it tags the version and creates the GitHub release, and this job
-  # attaches the scripts built from that commit.
+  # attaches the scripts and the extension packages built from that commit.
   release:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -69,10 +69,12 @@ jobs:
         with:
           name: dist
           path: dist/
-      - name: Attach the scripts to the release
+      - name: Attach the scripts and the extension packages to the release
         if: steps.release.outputs.release_created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.release.outputs.tag_name }}
-        run: gh release upload "$TAG" dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js
+        run: >-
+          gh release upload "$TAG" dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js
+          dist/twitch-adswap-chrome.zip dist/twitch-adswap-firefox.zip
