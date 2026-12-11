@@ -101,8 +101,9 @@ source and sets the configuration global before it runs.
   if the player was served an all-ads playlist in the break (`adsShown`, see above); a player on a backup or on the
   H.264 variants stays there. (c) when the spliced backup is lost, and by the
   stall watchdog (see above). A break in which no ad was left in emits no `reload-player` at its end.
-- `findCleanPlaylist` tries `config.backupPlayers` in configured order, except that `info.lastGoodPlayer` is tried
-  first. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false. A backup is skipped without
+- `findCleanPlaylist` requests every backup in `config.backupPlayers` at once, and returns the first ad-free one in
+  configured order, except that `info.lastGoodPlayer` comes first. It returns as soon as that one is known: the
+  requests still pending go on, and only fill the variant cache. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false. A backup is skipped without
   logging when GQL answers with an error or without a usable token, or when the usher or media playlist answers with an
   error or the backup master playlist has no variants (such a playlist is not cached). Thrown errors are logged
   (`backup failed:`) and also skip that backup.

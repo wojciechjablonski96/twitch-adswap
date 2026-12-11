@@ -68,6 +68,17 @@ test('if the backup has ads too, ad segments are stripped', async () => {
     );
 });
 
+test('the backups are all requested at once, not one after the other', async () => {
+    const scope = await hooked({ backupHasAds: true });
+    const before = scope.twitch.requests.length;
+    await text(scope, MAIN_MEDIA_URL);
+    const requests = scope.twitch.requests.slice(before);
+    const lastToken = requests.length - 1 - [...requests].reverse().findIndex((url) => url.includes('gql.twitch.tv'));
+    const firstPlaylist = requests.findIndex((url) => url.includes('backup720'));
+    assert.equal(scope.twitch.gqlBodies.length, 2);
+    assert.ok(lastToken < firstPlaylist, 'both tokens are requested before any backup playlist');
+});
+
 test('if GQL refuses backup tokens, ad segments are stripped', async () => {
     const scope = await hooked({ gqlFails: true });
     assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
@@ -215,11 +226,12 @@ test('once a backup is spliced in, its own ads are stripped instead of going bac
     await text(scope, MAIN_MEDIA_URL);
     scope.twitch.backupHasAds = true;
     const before = scope.twitch.requests.length;
+    const tokens = scope.twitch.gqlBodies.length;
     const out = await text(scope, MAIN_MEDIA_URL);
     assert.ok(!hasSegment(out, 'https://ad.ts') && hasSegment(out, 'https://live.ts'));
     // The backup playlist was used, and no other player type was tried.
     assert.ok(scope.twitch.requests.slice(before).some((url) => url.includes('backup720')));
-    assert.equal(scope.twitch.gqlBodies.length, 1);
+    assert.equal(scope.twitch.gqlBodies.length, tokens);
     scope.twitch.backupHasAds = false;
     assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
     assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-stripped', 'ad-swapped']);
@@ -439,8 +451,9 @@ test('moving to another channel during an ad break ends it, without reloading th
 test('backup tokens are reused within an ad break', async () => {
     const scope = await hooked();
     await text(scope, MAIN_MEDIA_URL);
+    const tokens = scope.twitch.gqlBodies.length;
     await text(scope, MAIN_MEDIA_URL);
-    assert.equal(scope.twitch.gqlBodies.length, 1);
+    assert.equal(scope.twitch.gqlBodies.length, tokens);
 });
 
 test('headers from the page are forwarded to GQL, without Authorization by default', async () => {
