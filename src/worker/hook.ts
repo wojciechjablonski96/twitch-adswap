@@ -442,6 +442,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         // Backups are H.264: an HEVC player cannot decode them, so reload it on the H.264 variants first.
         if (wanted && isHevc(wanted.codecs) && state.avcMaster) {
             if (!state.useAvcMaster) {
+                log(`player #${master.id} plays HEVC: reloading it on the H.264 variants`);
                 state.useAvcMaster = true;
                 reload(state, master);
             }
