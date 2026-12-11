@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.2.3...v1.3.0) (2026-12-11)
+
+
+### Features
+
+* build Chrome and Firefox extension packages and attach them to releases ([#46](https://github.com/wojciechjablonski96/twitch-adswap/issues/46)) ([a64119d](https://github.com/wojciechjablonski96/twitch-adswap/commit/a64119d96603c1d5cec7f1a9d700d693e6f1c06c))
+
 ## [1.2.3](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.2.2...v1.2.3) (2026-12-11)
 
 
