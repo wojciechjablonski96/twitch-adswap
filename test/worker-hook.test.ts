@@ -80,7 +80,36 @@ test('the end of an ad break is reported once', async () => {
     scope.twitch.mainHasAds = false;
     await text(scope, MAIN_MEDIA_URL);
     await text(scope, MAIN_MEDIA_URL);
-    // Back from the backup stream: the player is reloaded on the original one.
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end']);
+});
+
+test('after the break the player stays on the backup, with no reload that would bring the ads back', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    scope.twitch.mainHasAds = false;
+    for (let i = 0; i < 3; i++) {
+        const before = scope.twitch.requests.length;
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.ok(scope.twitch.requests.slice(before).some((url) => url.includes('backup720')));
+    }
+    // The backup gets ads after the break: they are stripped.
+    scope.twitch.backupHasAds = true;
+    assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    // The next break goes on on the same backup.
+    scope.twitch.backupHasAds = false;
+    scope.twitch.mainHasAds = true;
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end', 'ad-stripped', 'ad-start', 'ad-swapped']);
+    assert.ok(!scope.events.includes('reload-player'));
+});
+
+test('a player whose backup is lost after the break is reloaded on the original stream', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    scope.twitch.mainHasAds = false;
+    await text(scope, MAIN_MEDIA_URL);
+    scope.twitch.backupFails = true;
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
     assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end', 'reload-player']);
 });
 
@@ -117,11 +146,11 @@ test('on an HEVC stream the player is reloaded on H.264 variants for the ad brea
     assert.deepEqual(scope.events.slice(-1), ['ad-swapped']);
     assert.equal(scope.events.filter((e) => e === 'reload-player').length, 1);
 
-    // After the break: reload once more, back on the original HEVC master.
+    // After the break the player stays on the H.264 variants: a reload would bring the ads back.
     scope.twitch.mainHasAds = false;
     await text(scope, MAIN_MEDIA_URL);
-    assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
-    assert.equal(await text(scope, USHER_URL), HEVC_MASTER);
+    assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+    assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
 });
 
 test('once a backup is spliced in, its own ads are stripped instead of going back to the original stream', async () => {
@@ -184,7 +213,8 @@ test('a fresh player whose playlist is all ads gets the ad, not an empty playlis
 });
 
 describe('picture-by-picture player during an ad break', () => {
-    // During some ads Twitch shows the channel ad-free in a small second player, which loads its own master.
+    // During some ads Twitch shows the channel in a small second player, which loads its own master. Its playlist can
+    // be ad-free, or get ads a little after the main player's, until after they are over.
     const PBYP_USHER_URL = USHER_URL.replace('sig=orig', 'sig=pbyp');
     const PBYP_MEDIA_URL = 'https://weaver/pbyp360.m3u8';
     const PBYP_MASTER =
@@ -195,18 +225,20 @@ describe('picture-by-picture player during an ad break', () => {
 
     async function withPbyp() {
         const scope = fakeScope();
+        const pbyp = { hasAds: false };
         const twitchFetch = scope.fetch;
         scope.fetch = (input, init) => {
             const url = String(input);
             if (url === PBYP_USHER_URL) return Promise.resolve(new Response(PBYP_MASTER));
-            if (url === PBYP_MEDIA_URL) return Promise.resolve(new Response(CLEAN_PLAYLIST));
+            if (url === PBYP_MEDIA_URL)
+                return Promise.resolve(new Response(pbyp.hasAds ? AD_PLAYLIST : CLEAN_PLAYLIST));
             return twitchFetch(input, init);
         };
         installWorkerHook(scope, config);
         await text(scope, USHER_URL);
         await text(scope, MAIN_MEDIA_URL);
         await text(scope, PBYP_USHER_URL);
-        return scope;
+        return Object.assign(scope, { pbyp });
     }
 
     test('its ad-free refreshes do not end the break of the main player', async () => {
@@ -219,7 +251,33 @@ describe('picture-by-picture player during an ad break', () => {
         // The break ends with the main player's own playlist.
         scope.twitch.mainHasAds = false;
         await text(scope, MAIN_MEDIA_URL);
-        assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+    });
+
+    test('when every backup gets ads too, the main player gets its ad-free playlist', async () => {
+        const scope = await withPbyp();
+        await text(scope, PBYP_MEDIA_URL);
+        scope.twitch.backupHasAds = true;
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.ok(!scope.events.includes('ad-stripped'));
+        // Not once it gets ads too: then the ads are stripped.
+        scope.pbyp.hasAds = true;
+        await text(scope, PBYP_MEDIA_URL);
+        assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+        assert.equal(scope.lastEvent?.__adswap, 'ad-stripped');
+    });
+
+    test('the main player stays on that ad-free playlist after the small player is gone, until the break ends', async () => {
+        const scope = await withPbyp();
+        await text(scope, PBYP_MEDIA_URL);
+        scope.twitch.backupHasAds = true;
+        // The small player fetches nothing more: its playlist still stands in for the main player's ads.
+        for (let i = 0; i < 10; i++) assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.ok(!scope.events.includes('ad-stripped'));
+        scope.twitch.mainHasAds = false;
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+        assert.ok(!scope.events.includes('reload-player'));
     });
 
     test('they do not keep a stalled main player from being reloaded', async () => {
@@ -233,12 +291,42 @@ describe('picture-by-picture player during an ad break', () => {
         assert.equal(typeof (scope.lastEvent as { stalledSince?: number }).stalledSince, 'number');
     });
 
+    test('when it gets ads too, the break goes on until its ads are over', async () => {
+        const scope = await withPbyp();
+        scope.pbyp.hasAds = true;
+        assert.equal(await text(scope, PBYP_MEDIA_URL), CLEAN_PLAYLIST);
+        // The main player's ads are over first: it stays on the backup, with no reload that would bring the ads back.
+        scope.twitch.mainHasAds = false;
+        const backupRequests = scope.twitch.requests.length;
+        for (let i = 0; i < 3; i++) {
+            assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+            await text(scope, PBYP_MEDIA_URL);
+        }
+        assert.ok(scope.twitch.requests.length > backupRequests + 3);
+        assert.ok(!scope.events.includes('ad-end') && !scope.events.includes('reload-player'));
+        // Then the small player's.
+        scope.pbyp.hasAds = false;
+        await text(scope, PBYP_MEDIA_URL);
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+    });
+
+    test('when it goes away during its ads, the break ends', async () => {
+        const scope = await withPbyp();
+        scope.pbyp.hasAds = true;
+        await text(scope, PBYP_MEDIA_URL);
+        scope.twitch.mainHasAds = false;
+        for (let i = 1; i < BYSTANDER_REFRESHES; i++) await text(scope, MAIN_MEDIA_URL);
+        assert.ok(!scope.events.includes('ad-end'));
+        await text(scope, MAIN_MEDIA_URL);
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+    });
+
     test('once the player with the ads is gone, they end the break', async () => {
         const scope = await withPbyp();
         for (let i = 1; i < BYSTANDER_REFRESHES; i++) await text(scope, PBYP_MEDIA_URL);
         assert.ok(!scope.events.includes('ad-end'));
         await text(scope, PBYP_MEDIA_URL);
-        assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
     });
 });
 
@@ -343,3 +431,44 @@ for (const [what, broken] of [
         assert.equal(scope.twitch.gqlBodies.length, 2 * tokens);
     });
 }
+
+describe('a player that was shown ads', () => {
+    // Twitch's ad UI (banner, small player, cropped video) stays up after a break whose ad segments were played:
+    // only a fresh player clears it.
+    const ALL_ADS = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
+
+    function withAds() {
+        const scope = fakeScope({ gqlFails: true });
+        const main = { ads: true };
+        const twitchFetch = scope.fetch;
+        scope.fetch = (input, init) =>
+            String(input) === MAIN_MEDIA_URL
+                ? Promise.resolve(new Response(main.ads ? ALL_ADS : CLEAN_PLAYLIST))
+                : twitchFetch(input, init);
+        installWorkerHook(scope, config);
+        return Object.assign(scope, { main });
+    }
+
+    async function breakWithAdsShown(scope: ReturnType<typeof withAds>) {
+        scope.main.ads = true;
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        scope.main.ads = false;
+        await text(scope, MAIN_MEDIA_URL);
+    }
+
+    test('is reloaded once the break is over', async () => {
+        const scope = withAds();
+        await breakWithAdsShown(scope);
+        assert.deepEqual(scope.events, ['ad-start', 'ad-end', 'reload-player']);
+    });
+
+    test('is not reloaded twice in a row, so a pre-roll after the reload cannot start a loop', async () => {
+        const scope = withAds();
+        await breakWithAdsShown(scope);
+        // The pre-roll of the reloaded player.
+        await breakWithAdsShown(scope);
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+        assert.equal(scope.events.filter((e) => e === 'reload-player').length, 1);
+    });
+});

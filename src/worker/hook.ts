@@ -6,12 +6,16 @@ import { isAdSwapMessage, type GqlHeaders, type HeadersMessage, type WorkerEvent
 import { createBackupFinder, type StreamInfo } from './backup.ts';
 import {
     buildAvcMaster,
+    createSequenceTrack,
     hasAds,
     hasSegments,
     isHevc,
     lastLiveSegment,
     parseMasterPlaylist,
+    pickVariant,
+    renumber,
     stripAds,
+    type SequenceTrack,
     type Variant,
 } from './playlist.ts';
 
@@ -37,6 +41,19 @@ export const MAX_STALL_RELOADS = 3;
  * watchdog (~2 s a refresh), so a stuck player is reloaded before.
  */
 export const BYSTANDER_REFRESHES = 6;
+/** Players of a channel kept after they are gone, for their ad-free playlist. */
+const MAX_MASTERS = 4;
+
+/** The token fields of a master playlist URL that tell the player type and the ads, for the debug log. */
+function describeToken(url: string): string {
+    try {
+        const token = JSON.parse(new URL(url).searchParams.get('token') ?? '{}') as Record<string, unknown>;
+        const keys = Object.keys(token).filter((k) => /player|platform|ad|turbo|sub|partner/i.test(k));
+        return JSON.stringify(Object.fromEntries(keys.map((k) => [k, token[k]])));
+    } catch {
+        return '?';
+    }
+}
 
 function requestUrl(input: RequestInfo | URL): string {
     if (typeof input === 'string') return input;
@@ -53,7 +70,34 @@ function textResponse(res: Response, text: string): Response {
 
 /** One master playlist fetch: a player (re)loading the channel. */
 interface MasterPlaylist {
+    /** Numbers the masters, for the debug log. */
+    id: number;
     variants: Variant[];
+    /** Whether its last media playlist had ads (null before the first one). */
+    hadAds: boolean | null;
+    /** `ChannelState.fetches` at its last media playlist request. */
+    lastFetch: number;
+    /** What its player was last served, for the debug log. */
+    served: string | null;
+    /** What its player is being served, for the debug log. */
+    serving: string;
+    /**
+     * The player type of the backup its player plays, if any. It stays on it after the break: going back to the
+     * original stream needs a reload, and Twitch gives a freshly loaded player ads again.
+     */
+    backup: string | null;
+    /**
+     * The other player (of the channel) whose ad-free playlist its player plays, if any. It stays on it, even once
+     * that player is gone: an older playlist session stays ad-free while a fresh one gets a pre-roll.
+     */
+    borrowed: MasterPlaylist | null;
+    /** The numbering of the segments served to its player, whatever playlist they come from (`renumber`). */
+    sequence: SequenceTrack;
+    /**
+     * Whether its player was served ad segments in the current break ("ads left in"): Twitch then shows its ad UI
+     * (the "right after this ad break" banner, the picture-by-picture player), which our stand-in segments never end.
+     */
+    adsShown: boolean;
     /** `ChannelState.adBreak` of the last break in which one of its media playlists had ads. */
     adBreak: number;
 }
@@ -79,14 +123,22 @@ interface ChannelState {
     adBreak: number;
     /** Ad-free refreshes in a row from other players of the channel during the current ad break. */
     bystanderRefreshes: number;
+    /** Reloads in a row at the end of a break to clear Twitch's ad UI (`MasterPlaylist.adsShown`). */
+    adUiReloads: number;
+    /** Media playlist requests of the channel, from all its players: a clock that only runs while they play. */
+    fetches: number;
+    /** The masters of the channel whose players may still be playing. */
+    masters: MasterPlaylist[];
 }
 
 export function installWorkerHook(scope: WorkerScope, config: Config): void {
     const realFetch = scope.fetch.bind(scope);
-    const log = createLogger('[AdSwap/worker]', config.debug);
+    // The page keeps the worker's debug lines with its own.
+    const log = createLogger('[AdSwap/worker]', config.debug, (line) => scope.postMessage({ __adswap: 'log', line }));
     const channels = new Map<string, ChannelState>();
     const masterByMediaUrl = new Map<string, { channel: string; master: MasterPlaylist }>();
     let gqlHeaders: GqlHeaders = {};
+    let masterCount = 0;
 
     const notify = (event: WorkerEvent) => scope.postMessage(event);
     const { findCleanPlaylist, fetchBackupPlaylist } = createBackupFinder({
@@ -116,7 +168,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             // A player stuck on "channel offline" stops fetching playlists, so it would never see the end of the
             // break (and the reload that comes with it): reload it now, and again if it stays silent.
             state.stallReloads++;
-            log('player stalled during an ad break, reloading it');
+            log('player stalled during an ad break, reloading it; last fetch', Date.now() - state.lastFetch, 'ms ago');
             notify({ __adswap: 'reload-player', channel: state.info.channel, stalledSince: state.lastFetch });
             armWatchdog(state);
         }, STALL_TIMEOUT_MS);
@@ -156,13 +208,34 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             stallReloads: 0,
             adBreak: 0,
             bystanderRefreshes: 0,
+            adUiReloads: 0,
+            fetches: 0,
+            masters: [],
         };
         state.info = info;
         state.avcMaster = buildAvcMaster(text);
         channels.set(channel, state);
-        const master: MasterPlaylist = { variants: info.variants, adBreak: -1 };
+        const master: MasterPlaylist = {
+            id: ++masterCount,
+            variants: info.variants,
+            hadAds: null,
+            lastFetch: state.fetches,
+            served: null,
+            serving: '',
+            backup: null,
+            borrowed: null,
+            sequence: createSequenceTrack(),
+            adsShown: false,
+            adBreak: -1,
+        };
+        // Players gone with an ad-free playlist are kept: their playlist can stand in for a new player's ads.
+        state.masters = [
+            ...state.masters.filter((m) => isPlaying(state, m) || m.hadAds === false).slice(-MAX_MASTERS),
+            master,
+        ];
         for (const variant of info.variants) masterByMediaUrl.set(variant.url, { channel, master });
-        log('stream registered:', channel, info.variants.length, 'variants');
+        log('stream registered:', channel, info.variants.length, 'variants', `(player #${master.id})`);
+        log(`player #${master.id} token:`, describeToken(url));
         return state.useAvcMaster && state.avcMaster ? state.avcMaster : text;
     }
 
@@ -171,23 +244,142 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
      * no live segment to keep (a fresh player whose playlist is all ads, as on a pre-roll), the playlist is served
      * as is: an empty one shows "channel offline" until the break ends, the ad at least plays.
      */
-    function strip(state: ChannelState, text: string): string {
+    function strip(state: ChannelState, master: MasterPlaylist, text: string): string {
         const out = stripAds(text);
         if (hasSegments(out)) {
             notify({ __adswap: 'ad-stripped', channel: state.info.channel });
+            master.serving += ' (ads stripped)';
             return out;
         }
         if (!state.lastLiveSegment) {
             log('only ads and no live segment to keep: ad left in');
+            master.serving = 'ads left in';
+            master.adsShown = true;
             return text;
         }
         notify({ __adswap: 'ad-stripped', channel: state.info.channel });
+        master.serving += ' (ads stripped, last live segment kept)';
         return `${out.trimEnd()}\n${state.lastLiveSegment}`;
     }
 
     /** True when `master` is not the player that has the current ad break (or there is none). */
     function isBystander(state: ChannelState, master: MasterPlaylist): boolean {
         return state.info.inAd && master.adBreak !== state.adBreak;
+    }
+
+    /** True when the player of `master` fetched a media playlist in the last few of the channel. */
+    function isPlaying(state: ChannelState, master: MasterPlaylist): boolean {
+        return state.fetches - master.lastFetch < BYSTANDER_REFRESHES;
+    }
+
+    /**
+     * True when another player of the channel still gets ads in the current break. During some ads Twitch plays the
+     * channel in a second, small player that gets ads too, and longer: reloading the main player while the break goes
+     * on there gives it the ads again.
+     */
+    function otherPlayerHasAds(state: ChannelState, master: MasterPlaylist): boolean {
+        return state.masters.some(
+            (m) => m !== master && m.hadAds === true && m.adBreak === state.adBreak && isPlaying(state, m),
+        );
+    }
+
+    /** Asks for a reload of the player of `master`, whose ads then no longer hold the break. */
+    function reload(state: ChannelState, master: MasterPlaylist): void {
+        state.masters = state.masters.filter((m) => m !== master);
+        notify({ __adswap: 'reload-player', channel: state.info.channel });
+    }
+
+    /** "<type> <height>p", for the debug log. */
+    function describe(playerType: string, wanted: Variant | undefined): string {
+        return `backup ${playerType} ${wanted ? `${wanted.height}p` : '?'}`;
+    }
+
+    /**
+     * The playlist for a player whose own one is ad-free: its backup if it plays one (with the backup's ads stripped),
+     * else its own. A lost backup (twice in a row: the first failure drops the expired token) brings it back to the
+     * original stream with a reload.
+     */
+    async function ownOrBackup(
+        state: ChannelState,
+        master: MasterPlaylist,
+        wanted: Variant | undefined,
+        text: string,
+    ): Promise<string> {
+        if (master.borrowed) {
+            if (state.info.inAd) return (await fromAdFreePlayer(state, master, wanted)) ?? text;
+            // That playlist is the small player's, at its low quality: once the break is over, back to its own.
+            log(`player #${master.id} back on its own playlist`);
+            master.borrowed = null;
+            master.backup = null;
+            return text;
+        }
+        const type = master.backup;
+        if (!type) return text;
+        const backup =
+            (await fetchBackupPlaylist(state.info, type, wanted)) ??
+            (await fetchBackupPlaylist(state.info, type, wanted));
+        if (backup === null) {
+            log('backup lost:', type);
+            master.backup = null;
+            reload(state, master);
+            return text;
+        }
+        master.serving = `${describe(type, wanted)} (own playlist ad-free)`;
+        return hasAds(backup, config.adMarkers) ? strip(state, master, backup) : backup;
+    }
+
+    /**
+     * The ad-free playlist of another player of the channel, or null. While the main player gets an ad, Twitch can
+     * play the channel in a small picture-by-picture player whose playlist it keeps ad-free, even when every backup
+     * player type gets ads (as on the pre-roll of a fresh player). The playlist of a player that is gone (the one
+     * before a reload) is ad-free too, as long as it lives. The one already borrowed comes first, to stay on it.
+     */
+    async function fromAdFreePlayer(
+        state: ChannelState,
+        master: MasterPlaylist,
+        wanted: Variant | undefined,
+    ): Promise<string | null> {
+        const others = state.masters.filter((m) => m !== master && m !== master.borrowed && m.hadAds === false);
+        for (const other of master.borrowed ? [master.borrowed, ...others] : others) {
+            const variant = pickVariant(other.variants, wanted);
+            if (!variant) continue;
+            let text: string | null = null;
+            try {
+                const res = await realFetch(variant.url);
+                if (res.ok) text = await res.text();
+            } catch {
+                // gone
+            }
+            if (text === null) {
+                log(`playlist of player #${other.id} gone`);
+                state.masters = state.masters.filter((m) => m !== other);
+                continue;
+            }
+            if (hasAds(text, config.adMarkers)) continue;
+            master.borrowed = other;
+            master.serving = `playlist of player #${other.id} ${variant.height}p`;
+            return text;
+        }
+        master.borrowed = null;
+        return null;
+    }
+
+    /** Debug only: every 30 s, what each player requested and was served. */
+    const traces = new Map<MasterPlaylist, { since: number; count: number }>();
+    function traceFetch(master: MasterPlaylist, url: string, out: string): void {
+        const now = Date.now();
+        const trace = traces.get(master) ?? { since: now, count: 0 };
+        traces.set(master, trace);
+        trace.count++;
+        if (now - trace.since < 30_000) return;
+        const height = master.variants.find((v) => v.url === url)?.height;
+        const sequence = /#EXT-X-MEDIA-SEQUENCE:(\d+)/.exec(out)?.[1];
+        log(
+            `player #${master.id}: ${trace.count} fetches in ${Math.round((now - trace.since) / 1000)} s,`,
+            `asks ${height}p, serving ${master.serving}, sequence ${sequence}`,
+        );
+        trace.since = now;
+        trace.count = 0;
     }
 
     async function processMediaPlaylist(
@@ -197,68 +389,107 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         text: string,
     ): Promise<string> {
         const { info } = state;
-        if (!hasAds(text, config.adMarkers)) {
+        master.serving = 'original';
+        const ads = hasAds(text, config.adMarkers);
+        if (master.hadAds !== ads) {
+            master.hadAds = ads;
+            log(`player #${master.id}:`, ads ? 'playlist with ads' : 'ad-free playlist');
+        }
+        const wanted = master.variants.find((v) => v.url === url);
+        if (!ads) {
             // During some ads Twitch plays the channel in a small picture-by-picture player too, ad-free: its
             // refreshes must not end the break of the main player.
-            if (isBystander(state, master) && ++state.bystanderRefreshes < BYSTANDER_REFRESHES) return text;
-            if (info.inAd) {
-                info.inAd = false;
-                info.backupVariants.clear();
-                notify({ __adswap: 'ad-end', channel: info.channel });
-                // Going back from a backup (or H.264) stream to the original one can leave the player stuck
-                // ("channel offline" with audio only): start it afresh.
-                if (state.swappedPlayer || state.useAvcMaster) {
-                    state.swappedPlayer = null;
-                    state.useAvcMaster = false;
-                    notify({ __adswap: 'reload-player', channel: info.channel });
-                }
+            if (isBystander(state, master) && ++state.bystanderRefreshes < BYSTANDER_REFRESHES) {
+                return ownOrBackup(state, master, wanted, text);
             }
-            return text;
+            // That small player can get ads too, and keep them longer: the break goes on until they are over.
+            if (info.inAd && !otherPlayerHasAds(state, master)) {
+                log(
+                    `break ended by player #${master.id}:`,
+                    isBystander(state, master)
+                        ? `${BYSTANDER_REFRESHES} ad-free refreshes from players without ads`
+                        : 'the player with the ads is ad-free',
+                );
+                info.inAd = false;
+                state.swappedPlayer = null;
+                notify({ __adswap: 'ad-end', channel: info.channel });
+                // A player that was shown ad segments stays in Twitch's ad UI: only a reload clears it. The fresh
+                // player may get a pre-roll, and be shown ads again if no backup is ad-free yet: once in a row only.
+                if (master.adsShown && state.adUiReloads === 0) {
+                    log(`player #${master.id} was shown ads: reloading it to clear Twitch's ad UI`);
+                    state.adUiReloads++;
+                    reload(state, master);
+                    return text;
+                }
+                if (!master.adsShown) state.adUiReloads = 0;
+            }
+            // No reload back to the original stream: Twitch would give the fresh player ads again. A player on a
+            // backup (or on the H.264 variants) stays there.
+            return ownOrBackup(state, master, wanted, text);
         }
 
         if (!info.inAd) {
             info.inAd = true;
             state.adBreak++;
-            info.backupVariants.clear(); // fresh tokens for every ad break
+            // The backup playlists are kept from one break to the next: a fresh one starts with a pre-roll of its own,
+            // an older one is past it. One that expired fails, and is then requested again.
             notify({ __adswap: 'ad-start', channel: info.channel });
+            log(`break started by player #${master.id}`);
         }
         master.adBreak = state.adBreak;
         state.bystanderRefreshes = 0;
 
-        const wanted = master.variants.find((v) => v.url === url);
         // Backups are H.264: an HEVC player cannot decode them, so reload it on the H.264 variants first.
         if (wanted && isHevc(wanted.codecs) && state.avcMaster) {
             if (!state.useAvcMaster) {
                 state.useAvcMaster = true;
-                notify({ __adswap: 'reload-player', channel: info.channel });
+                reload(state, master);
             }
             // Until the reload lands, splicing H.264 into the HEVC player would turn the video black: strip instead.
-            return strip(state, text);
+            return strip(state, master, text);
         }
 
-        // Once a backup is spliced in, stay on it until the break ends: going back to the original stream in the
-        // middle of a break leaves the player stuck on "channel offline". When the backup gets ads too, strip them.
-        if (state.swappedPlayer) {
-            const backup = await fetchBackupPlaylist(info, state.swappedPlayer, wanted);
+        // A player on another player's ad-free playlist stays on it.
+        if (master.borrowed) {
+            const borrowed = await fromAdFreePlayer(state, master, wanted);
+            if (borrowed !== null) return borrowed;
+        }
+
+        // Once a backup is spliced in, stay on it: going back to the original stream in the middle of a break leaves
+        // the player stuck on "channel offline". When the backup gets ads too, strip them.
+        const swapped = master.backup ?? state.swappedPlayer;
+        if (swapped) {
+            const backup = await fetchBackupPlaylist(info, swapped, wanted);
+            master.serving = describe(swapped, wanted);
             if (backup !== null) {
-                if (hasAds(backup, config.adMarkers)) return strip(state, backup);
-                notify({ __adswap: 'ad-swapped', channel: info.channel, playerType: state.swappedPlayer });
+                master.backup = swapped;
+                state.swappedPlayer ??= swapped;
+                if (hasAds(backup, config.adMarkers)) {
+                    return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, backup);
+                }
+                notify({ __adswap: 'ad-swapped', channel: info.channel, playerType: swapped });
                 return backup;
             }
-            // The backup is gone: the player must start afresh on the original stream.
-            log('backup lost:', state.swappedPlayer);
-            state.swappedPlayer = null;
-            notify({ __adswap: 'reload-player', channel: info.channel });
-            return strip(state, text);
+            if (master.backup) {
+                // The backup is gone: the player must start afresh on the original stream.
+                log('backup lost:', swapped);
+                master.backup = null;
+                if (state.swappedPlayer === swapped) state.swappedPlayer = null;
+                reload(state, master);
+                master.serving = 'original';
+                return strip(state, master, text);
+            }
         }
 
         const clean = await findCleanPlaylist(info, wanted);
         if (clean) {
             state.swappedPlayer = clean.playerType;
+            master.backup = clean.playerType;
+            master.serving = describe(clean.playerType, wanted);
             notify({ __adswap: 'ad-swapped', channel: info.channel, playerType: clean.playerType });
             return clean.text;
         }
-        return strip(state, text);
+        return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, text);
     }
 
     scope.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -279,7 +510,21 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         if (media && state) {
             const res = await realFetch(input, init);
             if (!res.ok) return res;
-            const out = await processMediaPlaylist(url, state, media.master, await res.text());
+            media.master.lastFetch = ++state.fetches;
+            const text = await res.text();
+            let out = text;
+            try {
+                out = await processMediaPlaylist(url, state, media.master, text);
+            } catch (err) {
+                // A bug here must not break the stream: the player gets the original playlist.
+                log(`player #${media.master.id}: error`, err);
+            }
+            out = renumber(out, media.master.sequence);
+            if (config.debug) traceFetch(media.master, url, out);
+            if (media.master.served !== media.master.serving) {
+                media.master.served = media.master.serving;
+                log(`player #${media.master.id} served:`, media.master.serving);
+            }
             // Another player of the channel during the break: it says nothing about the player with the ads (stalled
             // or not), and its segments are no stand-in for that player's.
             if (isBystander(state, media.master)) return textResponse(res, out);

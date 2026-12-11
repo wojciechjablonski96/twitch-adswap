@@ -146,7 +146,10 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
     /** The ad-free media playlist of one backup player type, or null. */
     async function tryBackup(info: StreamInfo, backup: BackupPlayer, wanted?: Variant): Promise<CleanPlaylist | null> {
         const fetched = await fetchBackup(info, backup, wanted);
-        if (!fetched || hasAds(fetched.text, config.adMarkers)) return null;
+        if (!fetched || hasAds(fetched.text, config.adMarkers)) {
+            log('backup', backup.playerType, fetched ? 'has ads' : 'failed');
+            return null;
+        }
         const { text, variant } = fetched;
         if (info.lastGoodPlayer !== backup.playerType) {
             log('ad-free backup:', backup.playerType, `${variant.height}p`);

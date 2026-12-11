@@ -43,9 +43,13 @@ It works the same way as `pixeltris/TwitchAdSolutions` (vaft / video-swap).
 6. Backup streams are H.264 only. On 1440p and higher streams, which Twitch sends as HEVC, AdSwap
    first reloads the player on the H.264 qualities, so it can play the backup stream. Until the
    reload is done, the ad segments are only stripped, so the screen does not go black.
-7. When the ad break ends after a backup stream was used, or after the player was reloaded on the
-   H.264 qualities, AdSwap reloads the player on the original stream. Without the reload, the player
-   can get stuck on "channel offline" with only the audio playing.
+7. When the ad break ends, a player on a backup stream stays on it: reloading it on the original
+   stream would get a fresh pre-roll from Twitch. During some ads Twitch also plays the channel in a
+   small picture-by-picture player whose stream is ad-free: when every backup stream has ads (as on a
+   pre-roll), the main player plays that stream instead, and goes back to its own once the break is
+   over. The segment numbers are kept continuous across these streams, so the player never stalls on
+   a switch. If an ad was left in (see step 5), Twitch's ad overlay stays on screen after the break,
+   so AdSwap reloads the player once to clear it.
 8. If the player stops fetching the stream during an ad break (for example, stuck on "channel
    offline"), AdSwap reloads it after about 8 seconds, at most 3 times, unless you paused it.
 
@@ -112,10 +116,10 @@ localStorage.adswapDebug = '1';
 - Twitch changes these mechanisms often. If ads come back, first try reordering
   `backupPlayers` or adding new markers.
 - The backup stream may have a lower quality, for example 720p instead of 1080p60.
-- There may be a short stutter when switching between the original and the backup stream, and the
-  player reloads (a second of buffering) when a backup stream ends. On a 1440p+ stream every ad break
-  reloads the player twice, when it starts and when it ends, and during the break the stream plays
-  at most 1080p.
+- There may be a short stutter when switching between the original and the backup stream. On a
+  1440p+ stream the player is reloaded on the H.264 qualities when the first ad break starts, and
+  from then on plays at most 1080p. While the main player plays the picture-by-picture stream, the
+  quality is 360p at most.
 - The player reload uses Twitch's internal React components; if Twitch renames them, the reload is
   skipped (logged with `debug` on). It is also skipped while the player is paused. On a 1440p+
   stream a skipped reload is not retried, so the ad segments are only stripped for the rest of that

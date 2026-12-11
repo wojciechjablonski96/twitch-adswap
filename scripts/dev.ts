@@ -28,6 +28,9 @@ watch(SRC_DIR, { recursive: true }, () => {
 });
 
 createServer(async (req, res) => {
+    console.log(
+        `[dev] ${new Date().toISOString().slice(11, 19)} ${req.method} ${req.url} (${req.headers['user-agent'] ?? '?'})`,
+    );
     const file = [USERSCRIPT_FILE, UBLOCK_FILE].find((name) => req.url === `/${name}`);
     if (!file) {
         res.writeHead(404).end();
