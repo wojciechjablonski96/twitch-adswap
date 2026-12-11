@@ -69,7 +69,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   original `fetch` is always called with the same `this`, input and init.
 - With `config.showBanner` false, no DOM changes are made.
 - `reloadPlayer` never throws: it returns false when the root, player or state cannot be found, when the player is
-  paused (`isPaused()` or `core.paused`) and `force` is not set, or when Twitch code throws (logged as `reload failed:`).
+  paused (`isPaused()` or `core.paused`) and `force` is not set (logged as `reload skipped: player paused`), or when
+  Twitch code throws (logged as `reload failed:`).
 
 ## Side Effects
 
