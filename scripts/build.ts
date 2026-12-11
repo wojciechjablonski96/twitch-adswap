@@ -72,6 +72,9 @@ async function bundle(entry: string, minify: boolean, define: Record<string, str
     return result.outputFiles[0]!.text;
 }
 
+/** Size of the userscript icon (`@icon`), inlined as a PNG data URI so it needs no hosting. */
+export const USERSCRIPT_ICON_SIZE = 64;
+
 export function userscriptHeader(pkg: PackageJson, dev: boolean): string {
     const download = `${pkg.homepage}/releases/latest/download/${USERSCRIPT_FILE}`;
     const fields: [string, string][] = [
@@ -79,6 +82,7 @@ export function userscriptHeader(pkg: PackageJson, dev: boolean): string {
         ['namespace', pkg.homepage],
         ['version', pkg.version],
         ['description', pkg.description],
+        ['icon', `data:image/png;base64,${iconPng(USERSCRIPT_ICON_SIZE).toString('base64')}`],
         ['license', pkg.license],
         ['homepageURL', pkg.homepage],
         ['supportURL', pkg.bugs.url],

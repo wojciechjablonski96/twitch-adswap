@@ -11,9 +11,10 @@ import {
     GECKO_ID,
     ublockResource,
     UBLOCK_RESOURCE,
+    USERSCRIPT_ICON_SIZE,
     type BuildResult,
 } from '../scripts/build.ts';
-import { ICON_SIZES } from '../scripts/icon.ts';
+import { ICON_SIZES, iconPng } from '../scripts/icon.ts';
 import { DEFAULT_CONFIG } from '../src/config.ts';
 import { CLEAN_PLAYLIST, fakeScope, MAIN_MEDIA_URL, text, USHER_URL } from './fixtures.ts';
 
@@ -34,6 +35,12 @@ describe('userscript', () => {
             /\/\/ @updateURL\s+https:\/\/github\.com\/.+\/releases\/latest\/download\/twitch-adswap\.user\.js\n/,
         );
         assert.match(release.userscript, /\/\/ @run-at\s+document-start\n/);
+    });
+
+    test('has the logo as its icon', () => {
+        const icon = /\/\/ @icon\s+data:image\/png;base64,(\S+)\n/.exec(release.userscript);
+        assert.ok(icon);
+        assert.deepEqual(Buffer.from(icon[1]!, 'base64'), iconPng(USERSCRIPT_ICON_SIZE));
     });
 
     test('inlines the package version for the ad-start log', () => {

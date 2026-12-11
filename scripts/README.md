@@ -40,7 +40,8 @@ extensions; `icon.ts` draws the logo; `dev.ts` rebuilds on change and serves the
 - esbuild options: `format: 'iife'`, `target: 'es2020'`, `bundle: true`, `write: false`, `charset: 'utf8'` (non-ASCII
   text such as `…` is kept as is), `legalComments: 'none'`.
 - Userscript header always has `@match *://*.twitch.tv/*`, `@run-at document-start`, `@inject-into page`,
-  `@grant none`. Release builds add `@updateURL` / `@downloadURL` pointing to the latest GitHub release; dev builds are
+  `@grant none`, and `@icon`: the logo as a 64 px PNG data URI (`USERSCRIPT_ICON_SIZE`), so no hosting is needed.
+  Release builds add `@updateURL` / `@downloadURL` pointing to the latest GitHub release; dev builds are
   named `Twitch AdSwap (dev)` and omit them.
 - The extensions run the same readable page code as the userscript, as one content script: `matches`
   `*://*.twitch.tv/*`, `run_at: 'document_start'`, `world: 'MAIN'`, `all_frames: true`; no `permissions` or
