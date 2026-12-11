@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.1.0...v1.2.0) (2026-12-11)
+
+
+### Features
+
+* turn on debug logs from the console with localStorage.adswapDebug ([#29](https://github.com/wojciechjablonski96/twitch-adswap/issues/29)) ([1942d13](https://github.com/wojciechjablonski96/twitch-adswap/commit/1942d1350a0d12df0627f1060a3adf71aadd19aa))
+
 ## [1.1.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.0.5...v1.1.0) (2026-12-11)
 
 
