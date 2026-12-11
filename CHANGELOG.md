@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.5](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.0.4...v1.0.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* clear the ad banner when switching channel during an ad break ([#21](https://github.com/wojciechjablonski96/twitch-adswap/issues/21)) ([9046aec](https://github.com/wojciechjablonski96/twitch-adswap/commit/9046aecb8de89f19e5d93ee226fd2a37086c29d7))
+* do not leave the player stuck on "channel offline" after an ad break ([#19](https://github.com/wojciechjablonski96/twitch-adswap/issues/19)) ([40ed6be](https://github.com/wojciechjablonski96/twitch-adswap/commit/40ed6be26ccba34eeea7feab4edfd11a5fb500a0))
+
 ## [1.0.4](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.0.3...v1.0.4) (2026-12-10)
 
 
