@@ -1,6 +1,6 @@
 // Entry point of the userscript / uBO scriptlet, running in the page.
 
-import { DEFAULT_CONFIG } from '../config.ts';
+import { debugFlagSet, DEFAULT_CONFIG } from '../config.ts';
 import { createLogger } from '../log.ts';
 import { bannerText, createBanner } from './banner.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
@@ -17,7 +17,7 @@ const flags = globalThis as unknown as { __twitchAdSwapInstalled?: boolean };
 if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalled) {
     flags.__twitchAdSwapInstalled = true;
 
-    const config = DEFAULT_CONFIG;
+    const config = { ...DEFAULT_CONFIG, debug: DEFAULT_CONFIG.debug || debugFlagSet(() => localStorage) };
     const log = createLogger('[AdSwap]', config.debug);
     const showBanner: (text: string | null) => void = config.showBanner ? createBanner(document) : () => {};
 

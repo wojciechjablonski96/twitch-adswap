@@ -94,9 +94,18 @@ The defaults are in [`src/config.ts`](src/config.ts):
 | `adMarkers`         | Strings that identify an ad in the playlist              |
 | `sendAuthorization` | Also use your login for the backup stream (default: off) |
 | `showBanner`        | Show a notice on the player during ad breaks             |
-| `debug`             | Write detailed logs to the console                       |
+| `debug`             | Write detailed logs to the console (see below)           |
 
 To change them, edit the file and run `npm run build`; the scripts are written to `dist/`.
+
+To turn on the detailed logs without rebuilding, run this in the console of a Twitch tab and reload
+the page:
+
+```js
+localStorage.adswapDebug = '1';
+```
+
+`localStorage.removeItem('adswapDebug')` turns them off again.
 
 ## Limitations
 
