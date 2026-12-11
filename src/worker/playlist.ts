@@ -135,3 +135,58 @@ export function lastLiveSegment(text: string): string | null {
     }
     return null;
 }
+
+/** The numbering of the segments one player was served, kept by `renumber`. */
+export interface SequenceTrack {
+    /** The number served for each segment URL (the latest ones only). */
+    seen: Map<string, number>;
+    /** The highest number served, or null before the first playlist. */
+    end: number | null;
+}
+
+const TRACKED_SEGMENTS = 200;
+
+export function createSequenceTrack(): SequenceTrack {
+    return { seen: new Map(), end: null };
+}
+
+/**
+ * Renumbers a media playlist (`#EXT-X-MEDIA-SEQUENCE`) so that its player sees one stream whose numbers only grow,
+ * whichever playlist it comes from: its own, a backup's or another player's, each numbered on its own. A player
+ * takes a segment with a lower number than one it already has for an old one: served a playlist numbered lower than
+ * the previous one, it waits, stalled, for numbers it will never get. A segment served before keeps its number; in a
+ * playlist with none of them (a new source), the last segment comes right after the last one served, and the older
+ * ones of the new source are left behind it.
+ */
+export function renumber(text: string, track: SequenceTrack): string {
+    const lines = text.split('\n');
+    const header = lines.findIndex((line) => line.startsWith('#EXT-X-MEDIA-SEQUENCE:'));
+    if (header === -1) return text;
+    const first = Number.parseInt(lines[header]!.slice('#EXT-X-MEDIA-SEQUENCE:'.length), 10);
+    if (!Number.isFinite(first)) return text;
+    const segments: string[] = [];
+    for (let i = 0; i < lines.length - 1; i++) {
+        if (lines[i]!.startsWith('#EXTINF')) segments.push(lines[i + 1]!.trim());
+    }
+    if (segments.length === 0) return text;
+
+    const known = segments.findIndex((url) => track.seen.has(url));
+    let start: number;
+    if (known !== -1) start = track.seen.get(segments[known]!)! - known;
+    else if (track.end === null) start = first;
+    else start = track.end + 1 - (segments.length - 1);
+
+    segments.forEach((url, i) => {
+        track.seen.delete(url);
+        track.seen.set(url, start + i);
+    });
+    for (const url of track.seen.keys()) {
+        if (track.seen.size <= TRACKED_SEGMENTS) break;
+        track.seen.delete(url);
+    }
+    track.end = Math.max(track.end ?? -Infinity, start + segments.length - 1);
+
+    if (start === first) return text;
+    lines[header] = `#EXT-X-MEDIA-SEQUENCE:${start}`;
+    return lines.join('\n');
+}

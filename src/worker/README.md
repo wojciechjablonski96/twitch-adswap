@@ -50,9 +50,9 @@ source and sets the configuration global before it runs.
 - Non-`ok` responses are returned unmodified. Rewritten responses keep status and headers but drop `content-length`
   and `content-encoding` (`textResponse`).
 - `StreamInfo.channel` is lower-cased from the master playlist URL.
-- `StreamInfo.backupVariants` is cleared on every transition into and out of an ad break (`inAd` toggles), so each ad
-  break uses fresh access tokens. A backup entry is also deleted when its media playlist answers with an error or a
-  request for that backup throws.
+- `StreamInfo.backupVariants` is kept from one ad break to the next: a freshly requested backup playlist starts with a
+  pre-roll of its own, an older one is past it. A backup entry is deleted when its media playlist answers with an error
+  or a request for that backup throws, and is requested again next time.
 - Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `swappedPlayer`, `lastLiveSegment`, and the
   stall watchdog) outlives master playlists: each new master of a channel replaces `info` and `avcMaster` but keeps
   `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
@@ -63,10 +63,24 @@ source and sets the configuration global before it runs.
   picture-by-picture player Twitch shows beside some ads, or a reloaded player whose break is already over) does not
   end the break: only `BYSTANDER_REFRESHES` (6) ad-free bystander refreshes in a row, with no ad refresh in between,
   do. Bystander refreshes do not touch `lastFetch`, the stall watchdog or `lastLiveSegment`.
-- Once a backup is swapped in during a break (`swappedPlayer`), later ad refreshes of that break only use that backup
-  (`fetchBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else stripped (`ad-stripped`). If it
-  cannot be fetched, `swappedPlayer` is cleared, `reload-player` is emitted and the original playlist is stripped.
-  The original playlist is never served after a backup in the same break without a `reload-player` first.
+- Once a backup is swapped in during a break (`swappedPlayer`, and `MasterPlaylist.backup` for that player), later ad
+  refreshes only use that backup (`fetchBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else
+  the ad-free playlist of another player (below), else stripped (`ad-stripped`). If it cannot be fetched,
+  `swappedPlayer` is cleared, `reload-player` is emitted and the original playlist is stripped. The original playlist
+  is never served after a backup without a `reload-player` first: a player stays on its backup after the break too,
+  as long as the backup answers (`ownOrBackup`; two failures in a row clear it and emit `reload-player`).
+- `ChannelState.masters` keeps the masters whose players still fetch (`isPlaying`: a request in the last
+  `BYSTANDER_REFRESHES` of the channel) and, up to `MAX_MASTERS` (4), gone ones whose last playlist was ad-free. When
+  every backup has ads, `fromAdFreePlayer` serves a player the playlist of another master with an ad-free one
+  (`MasterPlaylist.borrowed`, tried first on later refreshes). Once the break is over, a borrowing player goes back to
+  its own playlist, with no reload. A break does not end while another playing master had ads in it
+  (`otherPlayerHasAds`).
+- Every media playlist served goes through `renumber` (`MasterPlaylist.sequence`): sources have their own
+  `#EXT-X-MEDIA-SEQUENCE`, and a player served a lower number than before stalls for good. A segment URL already
+  served keeps its number; a new source continues after the last number served.
+- A player served an all-ads playlist ("ad left in", `MasterPlaylist.adsShown`) stays in Twitch's ad UI after the
+  break: `reload-player` is emitted right after its `ad-end`, at most once in a row (`ChannelState.adUiReloads`, reset
+  by a break that ends without ads shown), so the pre-roll of the reloaded player cannot start a loop.
 - A playlist that stripping leaves without any `#EXTINF` segment gets the last live segment served to the player
   appended. If none was seen yet (a fresh player on an all-ads playlist, e.g. a pre-roll), the playlist is served
   unchanged and no `ad-stripped` is emitted: the ad plays, but the player never receives an empty playlist.
@@ -83,9 +97,9 @@ source and sets the configuration global before it runs.
   and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break and never retried. While the requested
   variant is HEVC and `avcMaster` exists, ads are only stripped (`ad-stripped`), never swapped for an H.264 backup; a
   swap can only happen on a later refresh, once the reloaded player requests an H.264 variant. (b) right after `ad-end`
-  if `swappedPlayer` or `useAvcMaster` is set (both are then cleared). (c) when the spliced backup is lost, and by the
-  stall watchdog (see above). A break on a non-HEVC variant in which ads were only stripped emits no `reload-player`
-  at its end; a break that set `useAvcMaster` always ends with one, even if ads were only stripped.
+  if the player was served an all-ads playlist in the break (`adsShown`, see above); a player on a backup or on the
+  H.264 variants stays there. (c) when the spliced backup is lost, and by the
+  stall watchdog (see above). A break in which no ad was left in emits no `reload-player` at its end.
 - `findCleanPlaylist` tries `config.backupPlayers` in configured order, except that `info.lastGoodPlayer` is tried
   first. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false. A backup is skipped without
   logging when GQL answers with an error or without a usable token, or when the usher or media playlist answers with an

@@ -1,5 +1,30 @@
 export type Logger = (...args: unknown[]) => void;
 
-export function createLogger(prefix: string, enabled: boolean): Logger {
-    return enabled ? (...args) => console.log(prefix, ...args) : () => {};
+/** Debug log lines kept in the page (and relayed from the worker), for a reader with no access to the console. */
+const MAX_RECORDED = 3000;
+
+export function recordLogLine(line: string): void {
+    const g = globalThis as { __adswapLog?: string[] };
+    const lines = (g.__adswapLog ??= []);
+    lines.push(line);
+    if (lines.length > MAX_RECORDED) lines.splice(0, lines.length - MAX_RECORDED);
+}
+
+function format(arg: unknown): string {
+    if (typeof arg === 'string') return arg;
+    if (arg instanceof Error) return String(arg);
+    try {
+        return JSON.stringify(arg);
+    } catch {
+        return String(arg);
+    }
+}
+
+export function createLogger(prefix: string, enabled: boolean, sink: (line: string) => void = recordLogLine): Logger {
+    if (!enabled) return () => {};
+    return (...args) => {
+        const time = new Date().toISOString().slice(11, 23);
+        console.log(prefix, time, ...args);
+        sink([prefix, time, ...args.map(format)].join(' '));
+    };
 }

@@ -2,7 +2,7 @@
 // twitch.tv), read its source and run our worker code in front of it.
 
 import type { Config } from '../config.ts';
-import type { Logger } from '../log.ts';
+import { recordLogLine, type Logger } from '../log.ts';
 import {
     CONFIG_GLOBAL,
     isAdSwapMessage,
@@ -79,6 +79,8 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
             this.addEventListener('message', (event) => {
                 if (!isAdSwapMessage(event.data)) return;
                 event.stopImmediatePropagation();
+                const { line } = event.data as { line?: unknown };
+                if (event.data.__adswap === 'log' && typeof line === 'string') recordLogLine(line);
                 if (!isWorkerEvent(event.data)) return;
                 if (event.data.__adswap === 'ad-end') this.#inAd.delete(event.data.channel);
                 else if (event.data.__adswap !== 'reload-player') this.#inAd.add(event.data.channel);

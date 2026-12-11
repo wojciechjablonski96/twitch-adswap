@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
     buildAvcMaster,
+    createSequenceTrack,
     hasAds,
     isHevc,
     parseAttributes,
     parseMasterPlaylist,
     pickVariant,
+    renumber,
     stripAds,
     type Variant,
 } from '../src/worker/playlist.ts';
@@ -116,5 +118,40 @@ describe('buildAvcMaster', () => {
     test('is null unless HEVC and H.264 variants are mixed', () => {
         assert.equal(buildAvcMaster(MASTER), null);
         assert.equal(buildAvcMaster(HEVC_MASTER.replace('avc1.64002A', 'hvc1.2')), null);
+    });
+});
+
+describe('renumber', () => {
+    const playlist = (sequence: number, segments: string[]) =>
+        [
+            '#EXTM3U',
+            `#EXT-X-MEDIA-SEQUENCE:${sequence}`,
+            ...segments.flatMap((name) => ['#EXTINF:2.000,live', `https://video.test/${name}.ts`]),
+            '',
+        ].join('\n');
+    const sequenceOf = (text: string) => Number(/#EXT-X-MEDIA-SEQUENCE:(\d+)/.exec(text)![1]);
+
+    test('leaves the numbers of a single source as they are', () => {
+        const track = createSequenceTrack();
+        const first = playlist(100, ['a1', 'a2', 'a3']);
+        assert.equal(renumber(first, track), first);
+        const next = playlist(101, ['a2', 'a3', 'a4']);
+        assert.equal(renumber(next, track), next);
+    });
+
+    test('numbers a new source, even one numbered lower, right after the last segment served', () => {
+        const track = createSequenceTrack();
+        renumber(playlist(7375, ['b1', 'b2', 'b3']), track); // b3 is 7377
+        const own = renumber(playlist(21, ['o1', 'o2', 'o3']), track);
+        assert.equal(sequenceOf(own), 7376); // o3 is 7378
+        // Its refreshes keep that numbering.
+        assert.equal(sequenceOf(renumber(playlist(22, ['o2', 'o3', 'o4']), track)), 7377);
+    });
+
+    test('keeps the numbers when ad segments are stripped from the window', () => {
+        const track = createSequenceTrack();
+        renumber(playlist(10, ['l1', 'l2']), track);
+        // l3 follows l2 once the ads between them are gone.
+        assert.equal(sequenceOf(renumber(playlist(13, ['l2', 'l3']), track)), 11);
     });
 });
