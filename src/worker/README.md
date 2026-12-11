@@ -12,7 +12,7 @@ source and sets the configuration global before it runs.
 - `main.ts`: worker entry point. Reads `globalThis[CONFIG_GLOBAL]` (`__ADSWAP_CONFIG__`) and calls `installWorkerHook`
   only if a config is present. Bundled by `scripts/build.ts` into the `__WORKER_CODE__` string.
 - `hook.ts`:
-  - `interface WorkerScope { fetch; postMessage(message); addEventListener('message', listener) }`: the subset of the
+  - `interface WorkerScope { fetch; postMessage(message); addEventListener('message', listener); setTimeout; clearTimeout }`: the subset of the
     worker global scope the hook uses (tests pass a fake).
   - `installWorkerHook(scope: WorkerScope, config: Config): void`: replaces `scope.fetch`, registers a `message`
     listener for page messages, and posts `WorkerEvent`s to the page.
@@ -22,8 +22,10 @@ source and sets the configuration global before it runs.
     version, and same query) with `sig` and `token` replaced by the backup token.
   - `interface CleanPlaylist { text; playerType }`.
   - `interface BackupDeps { config; fetch; getHeaders; log }`.
-  - `createBackupFinder(deps: BackupDeps)`: returns
-    `findCleanPlaylist(info: StreamInfo, wanted?: Variant): Promise<CleanPlaylist | null>`.
+  - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, fetchBackupPlaylist }`:
+    `findCleanPlaylist(info: StreamInfo, wanted?: Variant): Promise<CleanPlaylist | null>`, and
+    `fetchBackupPlaylist(info, playerType, wanted?): Promise<string | null>`, the media playlist of one configured
+    backup player type whether it has ads or not (null if it cannot be fetched or the type is not configured).
 - `playlist.ts` (pure HLS helpers, no I/O):
   - `interface Variant { url; height; frameRate; codecs }`: `codecs` is the `CODECS` attribute (empty if absent).
   - `parseAttributes(line: string): Record<string, string>`: parses a tag attribute list, including quoted values.
@@ -51,22 +53,31 @@ source and sets the configuration global before it runs.
 - `StreamInfo.backupVariants` is cleared on every transition into and out of an ad break (`inAd` toggles), so each ad
   break uses fresh access tokens. A backup entry is also deleted when its media playlist answers with an error or a
   request for that backup throws.
-- Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `swapped`) outlives master playlists: each
-  new master of a channel replaces `info` and `avcMaster` but keeps `inAd`, `lastGoodPlayer`, `useAvcMaster` and
-  `swapped`, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
+- Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `swappedPlayer`, `lastLiveSegment`, and the
+  stall watchdog) outlives master playlists: each new master of a channel replaces `info` and `avcMaster` but keeps
+  `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
   `avcMaster` exists, master requests are answered with `avcMaster`.
+- Once a backup is swapped in during a break (`swappedPlayer`), later ad refreshes of that break only use that backup
+  (`fetchBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else stripped (`ad-stripped`). If it
+  cannot be fetched, `swappedPlayer` is cleared, `reload-player` is emitted and the original playlist is stripped.
+  The original playlist is never served after a backup in the same break without a `reload-player` first.
+- A playlist that stripping leaves without any `#EXTINF` segment gets the last live segment served to the player
+  appended (if one was seen), so the player never receives an empty playlist.
+- Stall watchdog: while `inAd`, every media playlist request re-arms a `STALL_TIMEOUT_MS` (8 s) timer and resets the
+  reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
+  and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. It is stopped when the break ends.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
   refresh, then `ad-end` once the playlist has no ad markers. A master playlist of another channel also ends every
   break in progress on the other channels (the player moved away, so their playlists are no longer fetched): `ad-end`
-  is sent for each, and their `inAd`, `backupVariants`, `swapped` and `useAvcMaster` are cleared, with no
-  `reload-player`.
+  is sent for each, and their `inAd`, `backupVariants`, `swappedPlayer` and `useAvcMaster` are cleared, with no
+  `reload-player`. It also stops the stall watchdog of every other channel.
 - `reload-player` is emitted (a) during an ad break, instead of a swap, the first time the requested variant is HEVC
   and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break and never retried. While the requested
   variant is HEVC and `avcMaster` exists, ads are only stripped (`ad-stripped`), never swapped for an H.264 backup; a
   swap can only happen on a later refresh, once the reloaded player requests an H.264 variant. (b) right after `ad-end`
-  if a backup was swapped in or `useAvcMaster` was set during the break (both are then cleared). A break on a
-  non-HEVC variant in which ads were only stripped emits no `reload-player`; a break that set `useAvcMaster` always
-  ends with one, even if ads were only stripped.
+  if `swappedPlayer` or `useAvcMaster` is set (both are then cleared). (c) when the spliced backup is lost, and by the
+  stall watchdog (see above). A break on a non-HEVC variant in which ads were only stripped emits no `reload-player`
+  at its end; a break that set `useAvcMaster` always ends with one, even if ads were only stripped.
 - `findCleanPlaylist` tries `config.backupPlayers` in configured order, except that `info.lastGoodPlayer` is tried
   first. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false. A backup is skipped without
   logging when GQL answers with an error or without a usable token, or when the usher or media playlist answers with an

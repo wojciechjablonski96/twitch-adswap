@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { reloadPlayer } from '../src/page/player.ts';
+import { reloadPlayer, shouldRecoverStall } from '../src/page/player.ts';
 
 function fakeTwitchPage({ paused = false, legacyRoot = false } = {}) {
     const calls: string[] = [];
@@ -52,6 +52,12 @@ describe('reloadPlayer', () => {
         assert.deepEqual(calls, []);
     });
 
+    test('reloads a paused player when forced (a stuck player reports itself paused)', () => {
+        const { doc, calls } = fakeTwitchPage({ paused: true });
+        assert.equal(reloadPlayer(doc, noLog, { force: true }), true);
+        assert.equal(calls.length, 2);
+    });
+
     test('does nothing without a React root or a player', () => {
         const empty = { querySelector: () => null } as unknown as Document;
         assert.equal(reloadPlayer(empty, noLog), false);
@@ -66,5 +72,26 @@ describe('reloadPlayer', () => {
             },
         } as unknown as Document;
         assert.equal(reloadPlayer(broken, noLog), false);
+    });
+});
+
+describe('shouldRecoverStall', () => {
+    const stalled = 100_000;
+    const page = 'https://www.twitch.tv/SomeChannel';
+
+    test('recovers the channel the page plays when the user did nothing', () => {
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, Number.NEGATIVE_INFINITY), true);
+        assert.equal(
+            shouldRecoverStall('somechannel', stalled, 'https://player.twitch.tv/?channel=somechannel', 0),
+            true,
+        );
+        // The user clicking around later, on the stuck player, does not count as a pause.
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled + 10_000), true);
+    });
+
+    test('leaves alone a player the user paused, or another channel', () => {
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled + 1500), false);
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled - 500), false);
+        assert.equal(shouldRecoverStall('somechannel', stalled, 'https://www.twitch.tv/other', 0), false);
     });
 });

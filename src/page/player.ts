@@ -36,9 +36,10 @@ export function findStateNode(root: Fiber, match: (node: Node) => boolean): Node
 
 /**
  * Asks Twitch's player to load the stream again with a fresh access token, as after a quality change. Does nothing
- * when the player is paused or cannot be found. Returns true if a reload was started.
+ * when the player cannot be found, or when it is paused unless `force` is set (a player stuck on "channel offline"
+ * reports itself paused). Returns true if a reload was started.
  */
-export function reloadPlayer(doc: Document, log: Logger): boolean {
+export function reloadPlayer(doc: Document, log: Logger, { force = false } = {}): boolean {
     try {
         const root = findReactRoot(doc);
         if (!root) {
@@ -53,7 +54,7 @@ export function reloadPlayer(doc: Document, log: Logger): boolean {
             log('reload: player not found');
             return false;
         }
-        if (player.isPaused?.() || player.core?.paused) return false;
+        if (!force && (player.isPaused?.() || player.core?.paused)) return false;
         log('reloading the player');
         state.setSrc({ isNewMediaPlayerInstance: true, refreshAccessToken: true });
         player.play?.();
@@ -62,4 +63,26 @@ export function reloadPlayer(doc: Document, log: Logger): boolean {
         log('reload failed:', error);
         return false;
     }
+}
+
+/** A user input this close to the player's last playlist fetch means the user paused it: no recovery reload. */
+const USER_PAUSE_WINDOW = { before: 1000, after: 3000 };
+
+/**
+ * Whether a player that stopped fetching playlists at `stalledSince` should be reloaded: only if the page still
+ * plays `channel`, and if the user did not act (`lastUserInput`, a `Date.now()` time) just when it stopped.
+ */
+export function shouldRecoverStall(
+    channel: string,
+    stalledSince: number,
+    href: string,
+    lastUserInput: number,
+): boolean {
+    const url = new URL(href);
+    const ch = channel.toLowerCase();
+    const plays =
+        url.searchParams.get('channel')?.toLowerCase() === ch || url.pathname.toLowerCase().split('/').includes(ch);
+    if (!plays) return false;
+    const delta = lastUserInput - stalledSince;
+    return delta < -USER_PAUSE_WINDOW.before || delta > USER_PAUSE_WINDOW.after;
 }

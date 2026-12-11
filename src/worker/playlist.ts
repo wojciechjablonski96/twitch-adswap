@@ -120,3 +120,18 @@ export function stripAds(text: string): string {
     }
     return out.join('\n');
 }
+
+/** True if the media playlist has at least one segment. */
+export function hasSegments(text: string): boolean {
+    return text.split('\n').some((line) => line.startsWith('#EXTINF'));
+}
+
+/** The last live segment of a media playlist (its `#EXTINF` line and URL line), or null if it has none. */
+export function lastLiveSegment(text: string): string | null {
+    const lines = text.split('\n');
+    for (let i = lines.length - 2; i >= 0; i--) {
+        const line = lines[i]!;
+        if (line.startsWith('#EXTINF') && line.includes(',live')) return `${line}\n${lines[i + 1]}`;
+    }
+    return null;
+}
