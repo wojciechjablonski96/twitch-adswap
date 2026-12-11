@@ -54,7 +54,10 @@ export function reloadPlayer(doc: Document, log: Logger, { force = false } = {})
             log('reload: player not found');
             return false;
         }
-        if (!force && (player.isPaused?.() || player.core?.paused)) return false;
+        if (!force && (player.isPaused?.() || player.core?.paused)) {
+            log('reload skipped: player paused');
+            return false;
+        }
         log('reloading the player');
         state.setSrc({ isNewMediaPlayerInstance: true, refreshAccessToken: true });
         player.play?.();

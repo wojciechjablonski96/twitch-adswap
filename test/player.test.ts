@@ -48,8 +48,13 @@ describe('reloadPlayer', () => {
 
     test('leaves a paused player alone', () => {
         const { doc, calls } = fakeTwitchPage({ paused: true });
-        assert.equal(reloadPlayer(doc, noLog), false);
+        const lines: unknown[][] = [];
+        assert.equal(
+            reloadPlayer(doc, (...args: unknown[]) => lines.push(args)),
+            false,
+        );
         assert.deepEqual(calls, []);
+        assert.deepEqual(lines, [['reload skipped: player paused']]);
     });
 
     test('reloads a paused player when forced (a stuck player reports itself paused)', () => {
