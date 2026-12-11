@@ -89,7 +89,8 @@ source and sets the configuration global before it runs.
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. It is stopped when the break ends.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
   refresh, then `ad-end` once the playlist of a player that had ads in the break has no ad markers (or after
-  `BYSTANDER_REFRESHES`, see above). A master playlist of another channel also ends every
+  `BYSTANDER_REFRESHES`, see above). No `ad-stripped` is emitted outside a break: the ads of a backup that a player
+  stays on after the break are stripped silently, since no `ad-end` would follow. A master playlist of another channel also ends every
   break in progress on the other channels (the player moved away, so their playlists are no longer fetched): `ad-end`
   is sent for each, and their `inAd`, `backupVariants`, `swappedPlayer` and `useAvcMaster` are cleared, with no
   `reload-player`. It also stops the stall watchdog of every other channel.

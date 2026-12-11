@@ -92,14 +92,15 @@ test('after the break the player stays on the backup, with no reload that would 
         assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
         assert.ok(scope.twitch.requests.slice(before).some((url) => url.includes('backup720')));
     }
-    // The backup gets ads after the break: they are stripped.
+    // The backup gets ads after the break: they are stripped, with no notice (no ad-end would take it down).
     scope.twitch.backupHasAds = true;
     assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    assert.deepEqual(scope.events.slice(-1), ['ad-end']);
     // The next break goes on on the same backup.
     scope.twitch.backupHasAds = false;
     scope.twitch.mainHasAds = true;
     assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
-    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end', 'ad-stripped', 'ad-start', 'ad-swapped']);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end', 'ad-start', 'ad-swapped']);
     assert.ok(!scope.events.includes('reload-player'));
 });
 

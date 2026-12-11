@@ -242,12 +242,14 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     /**
      * `stripAds`, but a playlist left without segments keeps the last live one, so the player does not give up. With
      * no live segment to keep (a fresh player whose playlist is all ads, as on a pre-roll), the playlist is served
-     * as is: an empty one shows "channel offline" until the break ends, the ad at least plays.
+     * as is: an empty one shows "channel offline" until the break ends, the ad at least plays. `ad-stripped` is only
+     * sent during a break: after it (a player that stays on its backup, whose own ads are stripped) no `ad-end` would
+     * follow to take the notice down.
      */
     function strip(state: ChannelState, master: MasterPlaylist, text: string): string {
         const out = stripAds(text);
         if (hasSegments(out)) {
-            notify({ __adswap: 'ad-stripped', channel: state.info.channel });
+            if (state.info.inAd) notify({ __adswap: 'ad-stripped', channel: state.info.channel });
             master.serving += ' (ads stripped)';
             return out;
         }
@@ -257,7 +259,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             master.adsShown = true;
             return text;
         }
-        notify({ __adswap: 'ad-stripped', channel: state.info.channel });
+        if (state.info.inAd) notify({ __adswap: 'ad-stripped', channel: state.info.channel });
         master.serving += ' (ads stripped, last live segment kept)';
         return `${out.trimEnd()}\n${state.lastLiveSegment}`;
     }
