@@ -28,8 +28,10 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   - `captureGqlHeaders(win, onChange): () => GqlHeaders`: wraps `win.fetch` to record headers of requests to
     `gql.twitch.tv/gql`; returns a getter for a copy of the captured headers. Headers are read from `init.headers`
     when present, otherwise from the `Request` input; `onChange` is called only when a captured value changes.
-  - `updateHeaders(target: GqlHeaders, headers: Headers): boolean`: copies `GQL_HEADER_NAMES` values into `target`;
-    returns true if any value changed.
+  - `updateHeaders(target: GqlHeaders, headers: Headers): boolean`: copies the non-empty `GQL_HEADER_NAMES` values
+    into `target`; returns true if any value changed. A header missing from a request is left as it was, because not
+    every GQL request carries every header: captured values are updated but never removed (for example
+    `Authorization` stays after a logout until the page is reloaded).
 - `banner.ts`:
   - `bannerText(event: WorkerEvent): string | null`: banner text per event; `null` for `ad-end` and
     `reload-player`.
@@ -58,7 +60,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   a no-op setter, so later code cannot restore the original constructor.
 - The worker `message` listener is registered in the constructor, before Twitch's listener, and stops propagation of
   any message with a string `__adswap` field, so AdSwap events never reach Twitch code. Only messages accepted by
-  `isWorkerEvent` are passed to `onEvent`; other AdSwap messages are dropped.
+  `isWorkerEvent` are passed to `onEvent`; other AdSwap messages are dropped. Each patched worker tracks the channels
+  with a break in progress (from `ad-start` / `ad-swapped` / `ad-stripped` to `ad-end`); when it is terminated,
+  `onEvent` receives an `ad-end` for each of them, so the banner never outlives its worker.
 - Captured headers are sent to a new patched worker only if at least one is known, and broadcast to all live patched
   workers whenever they change. Workers whose `postMessage` throws, or that are terminated, are dropped from the set.
 - The `fetch` wrapper in `captureGqlHeaders` never throws into the site: header capture errors are swallowed and the

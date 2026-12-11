@@ -41,8 +41,9 @@ It works the same way as `pixeltris/TwitchAdSolutions` (vaft / video-swap).
 6. Backup streams are H.264 only. On 1440p and higher streams, which Twitch sends as HEVC, AdSwap
    first reloads the player on the H.264 qualities, so it can play the backup stream. Until the
    reload is done, the ad segments are only stripped, so the screen does not go black.
-7. When the ad break ends after a backup stream was used, AdSwap reloads the player on the original
-   stream. Without the reload, the player can get stuck on "channel offline" with only the audio playing.
+7. When the ad break ends after a backup stream was used, or after the player was reloaded on the
+   H.264 qualities, AdSwap reloads the player on the original stream. Without the reload, the player
+   can get stuck on "channel offline" with only the audio playing.
 8. If the player stops fetching the stream during an ad break (for example, stuck on "channel
    offline"), AdSwap reloads it after about 8 seconds, at most 3 times, unless you paused it.
 
@@ -101,10 +102,13 @@ To change them, edit the file and run `npm run build`; the scripts are written t
   `backupPlayers` or adding new markers.
 - The backup stream may have a lower quality, for example 720p instead of 1080p60.
 - There may be a short stutter when switching between the original and the backup stream, and the
-  player reloads (a second of buffering) when a backup stream ends or when an ad starts on a 1440p+
-  stream. During that ad break, a 1440p+ stream plays at most 1080p.
+  player reloads (a second of buffering) when a backup stream ends. On a 1440p+ stream every ad break
+  reloads the player twice, when it starts and when it ends, and during the break the stream plays
+  at most 1080p.
 - The player reload uses Twitch's internal React components; if Twitch renames them, the reload is
-  skipped (logged with `debug` on).
+  skipped (logged with `debug` on). It is also skipped while the player is paused. On a 1440p+
+  stream a skipped reload is not retried, so the ad segments are only stripped for the rest of that
+  ad break.
 - VODs are not handled, but they usually don't have ads stitched into the stream.
 
 ## Development
@@ -116,17 +120,26 @@ npm install
 npm run dev           # rebuild on every change and serve dist/ on http://127.0.0.1:8787
 npm run build         # write dist/twitch-adswap.user.js and dist/twitch-adswap-ublock.js
 npm test              # unit tests, simulated playlists and checks on the built files
+npm run test:coverage # the same tests with coverage, written to coverage/lcov.info
 npm run typecheck     # tsc
 npm run format        # prettier
-npm run check         # format check + typecheck + tests, the same as CI
+npm run format:check  # prettier, without writing
+npm run check         # format check + typecheck + tests
+```
+
+CI runs `format:check`, `typecheck`, `test:coverage` and `build`, then the SonarQube analysis.
+
+```sh
+# before pushing, the closest local equivalent of CI:
+npm run check && npm run build
 ```
 
 ### Layout
 
 - `src/worker/` runs inside Twitch's player worker: playlist parsing, backup streams, the
   `fetch` hook.
-- `src/page/` runs on the page: it replaces `Worker`, captures the GQL headers and shows the
-  banner.
+- `src/page/` runs on the page: it replaces `Worker`, captures the GQL headers, shows the banner
+  and reloads Twitch's player when the worker asks for it.
 - `scripts/build.ts` bundles both with esbuild. The worker bundle is inlined into the page
   bundle, which becomes the userscript (readable) and the uBlock Origin resource (minified).
 

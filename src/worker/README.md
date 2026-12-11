@@ -27,8 +27,7 @@ source and sets the configuration global before it runs.
     `fetchBackupPlaylist(info, playerType, wanted?): Promise<string | null>`, the media playlist of one configured
     backup player type whether it has ads or not (null if it cannot be fetched or the type is not configured).
 - `playlist.ts` (pure HLS helpers, no I/O):
-  - `interface Variant { url; height; frameRate; name; codecs }`: `codecs` is the `CODECS` attribute (empty if
-    absent).
+  - `interface Variant { url; height; frameRate; codecs }`: `codecs` is the `CODECS` attribute (empty if absent).
   - `parseAttributes(line: string): Record<string, string>`: parses a tag attribute list, including quoted values.
   - `parseMasterPlaylist(text: string): Variant[]`: one `Variant` per `#EXT-X-STREAM-INF` line followed by a URL line.
   - `isHevc(codecs: string): boolean`: true if any codec in the list starts with `hev1` or `hvc1`.
@@ -58,8 +57,6 @@ source and sets the configuration global before it runs.
   stall watchdog) outlives master playlists: each new master of a channel replaces `info` and `avcMaster` but keeps
   `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
   `avcMaster` exists, master requests are answered with `avcMaster`.
-- A master of another channel stops the watchdog of every other channel and clears their `inAd`, `swappedPlayer`
-  and `useAvcMaster`: the player has moved away from them.
 - Once a backup is swapped in during a break (`swappedPlayer`), later ad refreshes of that break only use that backup
   (`fetchBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else stripped (`ad-stripped`). If it
   cannot be fetched, `swappedPlayer` is cleared, `reload-player` is emitted and the original playlist is stripped.
@@ -70,11 +67,17 @@ source and sets the configuration global before it runs.
   reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. It is stopped when the break ends.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
-  refresh, then `ad-end` once the playlist has no ad markers.
-- `reload-player` is emitted (a) during an ad break, before the swap, the first time the requested variant is HEVC and
-  `avcMaster` exists (sets `useAvcMaster`). While the requested variant is HEVC and `avcMaster` exists, ads are only
-  stripped (`ad-stripped`), never swapped for an H.264 backup; (b) right after `ad-end` if `swappedPlayer` or `useAvcMaster` is
-  set (both are then cleared); (c) when the spliced backup is lost, and by the stall watchdog (see above). It is never emitted after a break in which ads were only stripped.
+  refresh, then `ad-end` once the playlist has no ad markers. A master playlist of another channel also ends every
+  break in progress on the other channels (the player moved away, so their playlists are no longer fetched): `ad-end`
+  is sent for each, and their `inAd`, `backupVariants`, `swappedPlayer` and `useAvcMaster` are cleared, with no
+  `reload-player`. It also stops the stall watchdog of every other channel.
+- `reload-player` is emitted (a) during an ad break, instead of a swap, the first time the requested variant is HEVC
+  and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break and never retried. While the requested
+  variant is HEVC and `avcMaster` exists, ads are only stripped (`ad-stripped`), never swapped for an H.264 backup; a
+  swap can only happen on a later refresh, once the reloaded player requests an H.264 variant. (b) right after `ad-end`
+  if `swappedPlayer` or `useAvcMaster` is set (both are then cleared). (c) when the spliced backup is lost, and by the
+  stall watchdog (see above). A break on a non-HEVC variant in which ads were only stripped emits no `reload-player`
+  at its end; a break that set `useAvcMaster` always ends with one, even if ads were only stripped.
 - `findCleanPlaylist` tries `config.backupPlayers` in configured order, except that `info.lastGoodPlayer` is tried
   first. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false. A backup is skipped without
   logging when GQL answers with an error or without a usable token, or when the usher or media playlist answers with an

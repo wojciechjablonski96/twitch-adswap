@@ -40,9 +40,10 @@ locally.
 
 - `build.ts`: reads `package.json`; `writeDist` creates `dist/` and writes `dist/twitch-adswap.user.js` and
   `dist/twitch-adswap-ublock.js`.
-- `dev.ts`: builds once at startup, then watches `src/` recursively and rebuilds with `dev: true` (100 ms debounce),
-  writing `dist/` each time; a failed build is logged (`[dev] build failed:`) and the server keeps running. Runs an
-  HTTP server on `127.0.0.1` at `PORT` (default `8787`) with `Cache-Control: no-store`.
+- `dev.ts`: starts watching `src/` recursively and starts an HTTP server on `127.0.0.1` at `PORT` (default `8787`,
+  `Cache-Control: no-store`), then runs a first build. Until that build finishes, the server returns the files of an
+  earlier build, or 503 if there are none. Every change in `src/` rebuilds with `dev: true` (100 ms debounce) and
+  writes `dist/`; a failed build is logged (`[dev] build failed:`) and the server keeps running.
 
 ## Verification
 

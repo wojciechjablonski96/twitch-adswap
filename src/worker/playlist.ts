@@ -4,7 +4,6 @@ export interface Variant {
     url: string;
     height: number;
     frameRate: number;
-    name: string;
     /** The CODECS attribute, e.g. `avc1.64002A,mp4a.40.2`. */
     codecs: string;
 }
@@ -47,7 +46,6 @@ export function parseMasterPlaylist(text: string): Variant[] {
                 url,
                 height: Number.parseInt((attrs.RESOLUTION ?? '').split('x')[1] ?? '', 10) || 0,
                 frameRate: Number.parseFloat(attrs['FRAME-RATE'] ?? '') || 0,
-                name: attrs.VIDEO ?? '',
                 codecs: attrs.CODECS ?? '',
             });
         }

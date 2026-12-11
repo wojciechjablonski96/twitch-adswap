@@ -16,7 +16,6 @@ const variant = (height: number, frameRate: number): Variant => ({
     url: `${height}p${frameRate}`,
     height,
     frameRate,
-    name: '',
     codecs: '',
 });
 
@@ -35,8 +34,8 @@ describe('parseAttributes', () => {
 describe('parseMasterPlaylist', () => {
     test('reads every variant with its resolution and frame rate', () => {
         assert.deepEqual(parseMasterPlaylist(MASTER), [
-            { url: 'https://weaver/main1080.m3u8', height: 1080, frameRate: 60, name: 'chunked', codecs: '' },
-            { url: 'https://weaver/main480.m3u8', height: 480, frameRate: 30, name: '480p30', codecs: '' },
+            { url: 'https://weaver/main1080.m3u8', height: 1080, frameRate: 60, codecs: '' },
+            { url: 'https://weaver/main480.m3u8', height: 480, frameRate: 30, codecs: '' },
         ]);
     });
 

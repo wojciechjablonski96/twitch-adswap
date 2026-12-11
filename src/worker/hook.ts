@@ -105,13 +105,17 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     }
 
     function registerMaster(url: string, channel: string, text: string): string {
-        // The player moved to this channel: the others are no longer played, forget their ad breaks.
-        for (const [name, other] of channels) {
-            if (name === channel) continue;
+        // The player moved to this channel: the others are no longer played, so their ad breaks would never see
+        // an ad-free playlist again. End them now (no reload: the player is busy with the new channel).
+        for (const other of channels.values()) {
+            if (other.info.channel === channel) continue;
             stopWatchdog(other);
+            if (!other.info.inAd) continue;
             other.info.inAd = false;
+            other.info.backupVariants.clear();
             other.swappedPlayer = null;
             other.useAvcMaster = false;
+            notify({ __adswap: 'ad-end', channel: other.info.channel });
         }
         const previous = channels.get(channel);
         const info: StreamInfo = {
