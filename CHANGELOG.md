@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.0.5...v1.1.0) (2026-12-11)
+
+
+### Features
+
+* show the script version in the ad-start console log ([#24](https://github.com/wojciechjablonski96/twitch-adswap/issues/24)) ([cbdf98e](https://github.com/wojciechjablonski96/twitch-adswap/commit/cbdf98e8eee9deb805c40ec92404ed86fe047eaf))
+
+
+### Bug Fixes
+
+* do not leave the player on "channel offline" when joining during an ad break ([#27](https://github.com/wojciechjablonski96/twitch-adswap/issues/27)) ([1d0748d](https://github.com/wojciechjablonski96/twitch-adswap/commit/1d0748de425ce008e4ae43be7708b81b936db660))
+
 ## [1.0.5](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.0.4...v1.0.5) (2026-12-11)
 
 
