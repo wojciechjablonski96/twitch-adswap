@@ -4,7 +4,7 @@
 
 Node build tooling, run directly as TypeScript by Node 24 (`npm run build`, `npm run dev`). `build.ts` bundles `src/`
 with esbuild into the userscript, the uBlock Origin resource and the Chrome and Firefox extensions; `zip.ts` packs the
-extensions; `dev.ts` rebuilds on change and serves the output locally.
+extensions; `icon.ts` draws the logo; `dev.ts` rebuilds on change and serves the output locally.
 
 ## Interface
 
@@ -13,10 +13,12 @@ extensions; `dev.ts` rebuilds on change and serves the output locally.
     `UBLOCK_FILE = 'twitch-adswap-ublock.js'`, `UBLOCK_RESOURCE = 'twitch-adswap.js'`, `UBLOCK_ALIAS = 'tas.js'`.
   - Extension constants: `BROWSERS = ['chrome', 'firefox']` (`type Browser`), `extensionZip(browser)`
     (`twitch-adswap-<browser>.zip`), `extensionDir(browser)` (`extension-<browser>`),
-    `EXTENSION_SCRIPT = 'twitch-adswap.js'`, `GECKO_ID`, `FIREFOX_MIN_VERSION = '140.0'`, `EXTENSION_DESCRIPTION`.
+    `EXTENSION_SCRIPT = 'twitch-adswap.js'`, `extensionIcon(size)` (`icons/<size>.png`), `GECKO_ID`,
+    `FIREFOX_MIN_VERSION = '140.0'`, `EXTENSION_DESCRIPTION`.
   - `interface BuildOptions { dev?: boolean }`.
-  - `interface BuildResult { userscript; ublock; extensions: Record<Browser, Record<string, string>>; workerCode }`:
-    `extensions` maps each browser to its files (`manifest.json`, `twitch-adswap.js`).
+  - `interface BuildResult { userscript; ublock; extensions; workerCode }`, where `extensions` is
+    `Record<Browser, Record<string, string | Uint8Array>>`: it maps each browser to its files
+    (`manifest.json`, `twitch-adswap.js`, `icons/<size>.png`).
   - `build(options?: BuildOptions): Promise<BuildResult>`: bundles `src/worker/main.ts` (unminified and minified),
     then bundles `src/page/main.ts` with `__WORKER_CODE__` set to the worker code and `__DEBUG__` set to `dev`.
   - `userscriptHeader(pkg, dev: boolean): string`: the `// ==UserScript==` block built from `package.json`.
@@ -24,6 +26,9 @@ extensions; `dev.ts` rebuilds on change and serves the output locally.
   - `extensionManifest(pkg, browser: Browser, dev: boolean)`: the Manifest V3 object of one extension.
   - `writeDist(result: BuildResult): Promise<void>`: writes the scripts, the extension zips and the unpacked extension
     folders to `DIST_DIR` (used by the CLI and `dev.ts`).
+- `icon.ts`: `ICON_SIZES = [16, 32, 48, 128]`, `iconPixels(size): Uint8Array` (RGBA), `iconPng(size): Buffer`, and
+  `ICON_SVG`, the same logo as SVG. `assets/logo.svg` (shown in the README) must equal `ICON_SVG`: rewrite it from
+  `ICON_SVG` when the drawing changes.
 - `zip.ts`: `zip(files: Record<string, string | Uint8Array>): Buffer`, a deflate ZIP of the files in the order given.
   - CLI: `node scripts/build.ts [--dev]` builds and writes `dist/`.
 - `dev.ts` (CLI only, no exports): `npm run dev`.
@@ -59,4 +64,5 @@ extensions; `dev.ts` rebuilds on change and serves the output locally.
 
 ## Verification
 
-- Run: `npm test` (build tests are in `test/build.test.ts`, ZIP tests in `test/zip.test.ts`)
+- Run: `npm test` (build tests are in `test/build.test.ts`, ZIP tests in `test/zip.test.ts`, logo
+  tests in `test/icon.test.ts`)

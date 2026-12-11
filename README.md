@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.svg" alt="" width="96" height="96">
+
 # Twitch AdSwap
 
 **Blocks Twitch's stitched video ads, as a userscript or a uBlock Origin scriptlet.**
@@ -240,7 +242,8 @@ sends ad-break events and asks the page to reload Twitch's player when the strea
 - `src/worker`: [`./src/worker/README.md`](./src/worker/README.md) - worker entry point, `installWorkerHook`,
   `createBackupFinder`, and pure HLS playlist helpers.
 - `scripts`: [`./scripts/README.md`](./scripts/README.md) - `build.ts` (bundling, userscript, uBO resource and
-  browser extension output to `dist/`), `zip.ts` (extension packages) and `dev.ts` (watch and local server).
+  browser extension output to `dist/`), `zip.ts` (extension packages), `icon.ts` (the logo)
+  and `dev.ts` (watch and local server).
 - `test/` holds the `node --test` suites and fixtures; it is test-only and has no contract file.
 
 ## Global Invariants

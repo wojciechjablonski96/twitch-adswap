@@ -30,7 +30,7 @@
     "dev": "node scripts/dev.ts",
     "typecheck": "tsc",
     "test": "node --test test/*.test.ts",
-    "test:coverage": "node -e \"fs.mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-include=scripts/build.ts --test-coverage-include=scripts/zip.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info test/*.test.ts",
+    "test:coverage": "node -e \"fs.mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-include=scripts/build.ts --test-coverage-include=scripts/zip.ts --test-coverage-include=scripts/icon.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info test/*.test.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run format:check && npm run typecheck && npm test"

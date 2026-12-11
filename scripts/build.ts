@@ -9,6 +9,7 @@
 import * as esbuild from 'esbuild';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { ICON_SIZES, iconPng } from './icon.ts';
 import { zip } from './zip.ts';
 
 const root = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
@@ -25,6 +26,7 @@ export const extensionZip = (browser: Browser) => `twitch-adswap-${browser}.zip`
 /** The same files, unpacked, to load in the browser while developing. */
 export const extensionDir = (browser: Browser) => `extension-${browser}`;
 export const EXTENSION_SCRIPT = 'twitch-adswap.js';
+export const extensionIcon = (size: number) => `icons/${size}.png`;
 /** Firefox identifies the add-on by this id: it must never change once published. */
 export const GECKO_ID = 'twitch-adswap@wojciechjablonski96';
 /** First Firefox with `data_collection_permissions` (AMO requires it); content scripts in world MAIN came in 128. */
@@ -50,7 +52,7 @@ export interface BuildResult {
     userscript: string;
     ublock: string;
     /** The files of each browser extension: path inside the package → content. */
-    extensions: Record<Browser, Record<string, string>>;
+    extensions: Record<Browser, Record<string, string | Uint8Array>>;
     /** Unminified worker code, exposed for tests. */
     workerCode: string;
 }
@@ -103,6 +105,7 @@ export function extensionManifest(pkg: PackageJson, browser: Browser, dev: boole
         version: pkg.version,
         description: EXTENSION_DESCRIPTION,
         homepage_url: pkg.homepage,
+        icons: Object.fromEntries(ICON_SIZES.map((size) => [String(size), extensionIcon(size)])),
         content_scripts: [
             {
                 matches: ['*://*.twitch.tv/*'],
@@ -150,9 +153,11 @@ export async function build({ dev = false }: BuildOptions = {}): Promise<BuildRe
 
     // The userscript and the extensions stay readable (stores review them); the uBO resource is minified.
     const readable = await page(workerCode, false);
+    const icons = Object.fromEntries(ICON_SIZES.map((size) => [extensionIcon(size), iconPng(size)]));
     const extension = (browser: Browser) => ({
         'manifest.json': JSON.stringify(extensionManifest(pkg, browser, dev), null, 2) + '\n',
         [EXTENSION_SCRIPT]: readable,
+        ...icons,
     });
     return {
         userscript: userscriptHeader(pkg, dev) + '\n' + readable,
@@ -171,7 +176,7 @@ export async function writeDist(result: BuildResult): Promise<void> {
         await writeFile(`${DIST_DIR}/${extensionZip(browser)}`, zip(files));
         const dir = `${DIST_DIR}/${extensionDir(browser)}`;
         await rm(dir, { recursive: true, force: true });
-        await mkdir(dir);
+        await mkdir(`${dir}/icons`, { recursive: true });
         for (const [path, content] of Object.entries(files)) await writeFile(`${dir}/${path}`, content);
     }
 }

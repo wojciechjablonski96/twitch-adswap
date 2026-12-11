@@ -7,11 +7,13 @@ import {
     build,
     EXTENSION_DESCRIPTION,
     EXTENSION_SCRIPT,
+    extensionIcon,
     GECKO_ID,
     ublockResource,
     UBLOCK_RESOURCE,
     type BuildResult,
 } from '../scripts/build.ts';
+import { ICON_SIZES } from '../scripts/icon.ts';
 import { DEFAULT_CONFIG } from '../src/config.ts';
 import { CLEAN_PLAYLIST, fakeScope, MAIN_MEDIA_URL, text, USHER_URL } from './fixtures.ts';
 
@@ -80,11 +82,13 @@ describe('uBlock Origin resource', () => {
 
 describe('browser extensions', () => {
     const manifest = (result: BuildResult, browser: (typeof BROWSERS)[number]) =>
-        JSON.parse(result.extensions[browser]['manifest.json']!) as Record<string, any>;
+        JSON.parse(result.extensions[browser]['manifest.json'] as string) as Record<string, any>;
 
-    test('hold a manifest and the page script, nothing else', () => {
+    test('hold a manifest, the page script and the icons, nothing else', () => {
+        const icons = ICON_SIZES.map(extensionIcon);
         for (const browser of BROWSERS) {
-            assert.deepEqual(Object.keys(release.extensions[browser]), ['manifest.json', EXTENSION_SCRIPT]);
+            assert.deepEqual(Object.keys(release.extensions[browser]), ['manifest.json', EXTENSION_SCRIPT, ...icons]);
+            assert.deepEqual(Object.values(manifest(release, browser).icons), icons);
         }
     });
 
@@ -110,7 +114,7 @@ describe('browser extensions', () => {
 
     test('ship the same readable code as the userscript', () => {
         for (const browser of BROWSERS) {
-            const code = release.extensions[browser][EXTENSION_SCRIPT]!;
+            const code = release.extensions[browser][EXTENSION_SCRIPT] as string;
             assert.ok(release.userscript.endsWith(code));
             assert.doesNotThrow(() => new vm.Script(code));
         }
