@@ -2,7 +2,7 @@
 
 import { debugFlagSet, DEFAULT_CONFIG } from '../config.ts';
 import { createLogger } from '../log.ts';
-import { bannerText, createBanner } from './banner.ts';
+import { bannerText, createBanner, createTwitchAdUiHider, hidesTwitchAdUi } from './banner.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
 import { reloadPlayer, shouldRecoverStall } from './player.ts';
 import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
@@ -20,6 +20,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     const config = { ...DEFAULT_CONFIG, debug: DEFAULT_CONFIG.debug || debugFlagSet(() => localStorage) };
     const log = createLogger('[AdSwap]', config.debug);
     const showBanner: (text: string | null) => void = config.showBanner ? createBanner(document) : () => {};
+    const hideTwitchAdUi = createTwitchAdUiHider(document);
 
     // Tells a pause by the user from a stuck player, which reports itself paused too.
     let lastUserInput = Number.NEGATIVE_INFINITY;
@@ -47,6 +48,8 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
             if (event.__adswap === 'ad-start') console.info(`[AdSwap v${__VERSION__}] ad detected on`, event.channel);
             if (event.__adswap === 'ad-end') console.info('[AdSwap] ad break over on', event.channel);
             showBanner(bannerText(event));
+            const hide = hidesTwitchAdUi(event);
+            if (hide !== null) hideTwitchAdUi(hide);
         },
     });
 }

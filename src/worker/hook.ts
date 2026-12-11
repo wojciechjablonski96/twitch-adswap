@@ -360,6 +360,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             if (hasAds(text, config.adMarkers)) continue;
             master.borrowed = other;
             master.serving = `playlist of player #${other.id} ${variant.height}p`;
+            notify({ __adswap: 'ad-swapped', channel: state.info.channel, playerType: 'another player' });
             return text;
         }
         master.borrowed = null;

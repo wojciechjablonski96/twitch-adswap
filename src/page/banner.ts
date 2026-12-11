@@ -38,3 +38,41 @@ export function createBanner(doc: Document): (text: string | null) => void {
         banner.textContent = text;
     };
 }
+
+/** Twitch's own ad notice on the player ("… right after this ad break") with its countdown. */
+export const TWITCH_AD_UI_CSS =
+    'div:has(> [data-a-target="video-ad-label"]), [data-a-target="video-ad-label"], ' +
+    '[data-a-target="video-ad-countdown"] { display: none !important; }';
+
+/**
+ * Whether Twitch's ad notice must be hidden after a worker event, or null to leave it as it is. It is hidden while an
+ * ad-free stream plays in place of the ad: Twitch still counts down the ad it believes is playing.
+ */
+export function hidesTwitchAdUi(event: WorkerEvent): boolean | null {
+    switch (event.__adswap) {
+        case 'ad-swapped':
+            return true;
+        case 'ad-start':
+        case 'ad-stripped':
+        case 'ad-end':
+            return false;
+        case 'reload-player':
+            return null;
+    }
+}
+
+export function createTwitchAdUiHider(doc: Document): (hide: boolean) => void {
+    let style: HTMLStyleElement | null = null;
+
+    return (hide) => {
+        if (!hide) {
+            style?.remove();
+            style = null;
+            return;
+        }
+        if (style?.isConnected) return;
+        style = doc.createElement('style');
+        style.textContent = TWITCH_AD_UI_CSS;
+        (doc.head ?? doc.documentElement).appendChild(style);
+    };
+}

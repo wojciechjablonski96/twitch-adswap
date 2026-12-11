@@ -14,7 +14,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `hookWorkerConstructor`. On `reload-player` it calls `reloadPlayer(document, log)` and leaves the banner as is; when the
   event has `stalledSince`, it calls `reloadPlayer(document, log, { force: true })` only if `shouldRecoverStall` accepts
   it (the time of the last `pointerdown` / `keydown` on the page is tracked for this). On
-  every other `WorkerEvent` it logs `ad-start` / `ad-end` and updates the banner. The build
+  every other `WorkerEvent` it logs `ad-start` / `ad-end`, updates the banner and hides or shows Twitch's ad notice
+  (`hidesTwitchAdUi`). The build
   replaces `__WORKER_CODE__` with the bundled worker code.
 - `worker-hook.ts`:
   - `interface WorkerHookOptions { config; workerCode; getHeaders; onEvent; log }`.
@@ -37,6 +38,12 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     `reload-player`.
   - `createBanner(doc: Document): (text: string | null) => void`: shows, updates or removes the notice. If no player
     element exists the text is not shown; if the player removed the notice, the next event creates a new one.
+  - `TWITCH_AD_UI_CSS`: hides Twitch's ad notice (`[data-a-target="video-ad-label"]`, its parent `div` and
+    `[data-a-target="video-ad-countdown"]`).
+  - `hidesTwitchAdUi(event: WorkerEvent): boolean | null`: true on `ad-swapped` (an ad-free stream plays, but Twitch
+    still counts down its ad), false on `ad-start`, `ad-stripped` and `ad-end`, null on `reload-player`.
+  - `createTwitchAdUiHider(doc: Document): (hide: boolean) => void`: adds one `<style>` with `TWITCH_AD_UI_CSS` to
+    `doc.head` (or the root element), removes it to show the notice again. Applied whatever `showBanner` is.
 
 - `player.ts`:
   - `findStateNode(root, match): Record<string, any> | null`: depth-first search (children before siblings) of a

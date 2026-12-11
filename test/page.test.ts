@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { debugFlagSet, DEFAULT_CONFIG } from '../src/config.ts';
-import { bannerText } from '../src/page/banner.ts';
+import { bannerText, createTwitchAdUiHider, hidesTwitchAdUi, TWITCH_AD_UI_CSS } from '../src/page/banner.ts';
 import { updateHeaders } from '../src/page/gql-headers.ts';
 import { buildWorkerSource, isTwitchWorkerUrl } from '../src/page/worker-hook.ts';
 import type { GqlHeaders } from '../src/messages.ts';
@@ -39,6 +39,48 @@ test('bannerText describes every worker event', () => {
     assert.ok(bannerText({ __adswap: 'ad-start', channel: 'c' }));
     assert.ok(bannerText({ __adswap: 'ad-stripped', channel: 'c' }));
     assert.equal(bannerText({ __adswap: 'ad-end', channel: 'c' }), null);
+});
+
+describe("Twitch's ad notice", () => {
+    test('is hidden only while an ad-free stream plays in place of the ad', () => {
+        assert.equal(hidesTwitchAdUi({ __adswap: 'ad-swapped', channel: 'c', playerType: 'embed' }), true);
+        assert.equal(hidesTwitchAdUi({ __adswap: 'ad-start', channel: 'c' }), false);
+        assert.equal(hidesTwitchAdUi({ __adswap: 'ad-stripped', channel: 'c' }), false);
+        assert.equal(hidesTwitchAdUi({ __adswap: 'ad-end', channel: 'c' }), false);
+        assert.equal(hidesTwitchAdUi({ __adswap: 'reload-player', channel: 'c' }), null);
+    });
+
+    test('the CSS hides its label and countdown', () => {
+        assert.match(TWITCH_AD_UI_CSS, /video-ad-label/);
+        assert.match(TWITCH_AD_UI_CSS, /video-ad-countdown/);
+    });
+
+    test('is hidden with one style element, removed to show it again', () => {
+        const head: unknown[] = [];
+        const doc = {
+            head: { appendChild: (el: unknown) => head.push(el) },
+            createElement: () => {
+                const el = {
+                    textContent: '',
+                    get isConnected() {
+                        return head.includes(el);
+                    },
+                    remove: () => head.splice(head.indexOf(el), 1),
+                };
+                return el;
+            },
+        } as unknown as Document;
+        const hide = createTwitchAdUiHider(doc);
+        hide(true);
+        hide(true);
+        assert.equal(head.length, 1);
+        assert.equal((head[0] as { textContent: string }).textContent, TWITCH_AD_UI_CSS);
+        hide(false);
+        assert.equal(head.length, 0);
+        hide(false);
+        hide(true);
+        assert.equal(head.length, 1);
+    });
 });
 
 describe('debugFlagSet', () => {
