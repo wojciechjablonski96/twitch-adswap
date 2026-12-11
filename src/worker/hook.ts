@@ -12,6 +12,7 @@ import {
     lastLiveSegment,
     parseMasterPlaylist,
     stripAds,
+    type Variant,
 } from './playlist.ts';
 
 /** The parts of the worker global scope the hook uses. */
@@ -30,6 +31,12 @@ const MASTER_PLAYLIST_RE = /usher\.ttvnw\.net\/api\/(?:v2\/)?channel\/hls\/([^/.
 export const STALL_TIMEOUT_MS = 8000;
 /** Reloads attempted for one stall before giving up. */
 export const MAX_STALL_RELOADS = 3;
+/**
+ * During an ad break, ad-free refreshes from other players of the channel (none of whose playlists had ads in this
+ * break) end it only after this many in a row: by then the player that had the ads is gone. Longer than the stall
+ * watchdog (~2 s a refresh), so a stuck player is reloaded before.
+ */
+export const BYSTANDER_REFRESHES = 6;
 
 function requestUrl(input: RequestInfo | URL): string {
     if (typeof input === 'string') return input;
@@ -42,6 +49,13 @@ function textResponse(res: Response, text: string): Response {
     headers.delete('content-length');
     headers.delete('content-encoding');
     return new Response(text, { status: res.status, statusText: res.statusText, headers });
+}
+
+/** One master playlist fetch: a player (re)loading the channel. */
+interface MasterPlaylist {
+    variants: Variant[];
+    /** `ChannelState.adBreak` of the last break in which one of its media playlists had ads. */
+    adBreak: number;
 }
 
 /** Per-channel state that outlives a master playlist, which the player fetches again on every reload. */
@@ -61,13 +75,17 @@ interface ChannelState {
     watchdog: unknown;
     /** Reloads sent since the last media playlist request. */
     stallReloads: number;
+    /** Counts ad breaks, to tell the players that had ads in the current one. */
+    adBreak: number;
+    /** Ad-free refreshes in a row from other players of the channel during the current ad break. */
+    bystanderRefreshes: number;
 }
 
 export function installWorkerHook(scope: WorkerScope, config: Config): void {
     const realFetch = scope.fetch.bind(scope);
     const log = createLogger('[AdSwap/worker]', config.debug);
     const channels = new Map<string, ChannelState>();
-    const channelByMediaUrl = new Map<string, string>();
+    const masterByMediaUrl = new Map<string, { channel: string; master: MasterPlaylist }>();
     let gqlHeaders: GqlHeaders = {};
 
     const notify = (event: WorkerEvent) => scope.postMessage(event);
@@ -136,11 +154,14 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             lastFetch: 0,
             watchdog: null,
             stallReloads: 0,
+            adBreak: 0,
+            bystanderRefreshes: 0,
         };
         state.info = info;
         state.avcMaster = buildAvcMaster(text);
         channels.set(channel, state);
-        for (const variant of info.variants) channelByMediaUrl.set(variant.url, channel);
+        const master: MasterPlaylist = { variants: info.variants, adBreak: -1 };
+        for (const variant of info.variants) masterByMediaUrl.set(variant.url, { channel, master });
         log('stream registered:', channel, info.variants.length, 'variants');
         return state.useAvcMaster && state.avcMaster ? state.avcMaster : text;
     }
@@ -164,9 +185,22 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         return `${out.trimEnd()}\n${state.lastLiveSegment}`;
     }
 
-    async function processMediaPlaylist(url: string, state: ChannelState, text: string): Promise<string> {
+    /** True when `master` is not the player that has the current ad break (or there is none). */
+    function isBystander(state: ChannelState, master: MasterPlaylist): boolean {
+        return state.info.inAd && master.adBreak !== state.adBreak;
+    }
+
+    async function processMediaPlaylist(
+        url: string,
+        state: ChannelState,
+        master: MasterPlaylist,
+        text: string,
+    ): Promise<string> {
         const { info } = state;
         if (!hasAds(text, config.adMarkers)) {
+            // During some ads Twitch plays the channel in a small picture-by-picture player too, ad-free: its
+            // refreshes must not end the break of the main player.
+            if (isBystander(state, master) && ++state.bystanderRefreshes < BYSTANDER_REFRESHES) return text;
             if (info.inAd) {
                 info.inAd = false;
                 info.backupVariants.clear();
@@ -184,11 +218,14 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
 
         if (!info.inAd) {
             info.inAd = true;
+            state.adBreak++;
             info.backupVariants.clear(); // fresh tokens for every ad break
             notify({ __adswap: 'ad-start', channel: info.channel });
         }
+        master.adBreak = state.adBreak;
+        state.bystanderRefreshes = 0;
 
-        const wanted = info.variants.find((v) => v.url === url);
+        const wanted = master.variants.find((v) => v.url === url);
         // Backups are H.264: an HEVC player cannot decode them, so reload it on the H.264 variants first.
         if (wanted && isHevc(wanted.codecs) && state.avcMaster) {
             if (!state.useAvcMaster) {
@@ -237,14 +274,17 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         }
 
         // Media playlist of a known stream (refreshed every ~2 seconds).
-        const channel = channelByMediaUrl.get(url);
-        const state = channel === undefined ? undefined : channels.get(channel);
-        if (state) {
+        const media = masterByMediaUrl.get(url);
+        const state = media && channels.get(media.channel);
+        if (media && state) {
             const res = await realFetch(input, init);
             if (!res.ok) return res;
+            const out = await processMediaPlaylist(url, state, media.master, await res.text());
+            // Another player of the channel during the break: it says nothing about the player with the ads (stalled
+            // or not), and its segments are no stand-in for that player's.
+            if (isBystander(state, media.master)) return textResponse(res, out);
             state.lastFetch = Date.now();
             state.stallReloads = 0;
-            const out = await processMediaPlaylist(url, state, await res.text());
             state.lastLiveSegment = lastLiveSegment(out) ?? state.lastLiveSegment;
             if (state.info.inAd) armWatchdog(state);
             else stopWatchdog(state);

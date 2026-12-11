@@ -45,7 +45,7 @@ source and sets the configuration global before it runs.
 
 - Only two kinds of request are intercepted in `installWorkerHook`: master playlists matching `MASTER_PLAYLIST_RE`
   (`usher.ttvnw.net/api/channel/hls/<channel>.m3u8` or `usher.ttvnw.net/api/v2/channel/hls/<channel>.m3u8`) and media playlist URLs previously registered in
-  `channelByMediaUrl`. Every other request is passed to the original `fetch` unchanged. Request URLs are trimmed
+  `masterByMediaUrl`. Every other request is passed to the original `fetch` unchanged. Request URLs are trimmed
   before matching, because `buildAvcMaster` pads URL lines with spaces.
 - Non-`ok` responses are returned unmodified. Rewritten responses keep status and headers but drop `content-length`
   and `content-encoding` (`textResponse`).
@@ -57,6 +57,12 @@ source and sets the configuration global before it runs.
   stall watchdog) outlives master playlists: each new master of a channel replaces `info` and `avcMaster` but keeps
   `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
   `avcMaster` exists, master requests are answered with `avcMaster`.
+- Every master fetch is a player of its own (`MasterPlaylist`: its variants and the last `adBreak` in which one of its
+  media playlists had ads); `masterByMediaUrl` maps each variant URL to it. The variant requested is looked up in
+  that player's own variants. During a break, a player with no ads in it (a bystander, e.g. the small
+  picture-by-picture player Twitch shows beside some ads, or a reloaded player whose break is already over) does not
+  end the break: only `BYSTANDER_REFRESHES` (6) ad-free bystander refreshes in a row, with no ad refresh in between,
+  do. Bystander refreshes do not touch `lastFetch`, the stall watchdog or `lastLiveSegment`.
 - Once a backup is swapped in during a break (`swappedPlayer`), later ad refreshes of that break only use that backup
   (`fetchBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else stripped (`ad-stripped`). If it
   cannot be fetched, `swappedPlayer` is cleared, `reload-player` is emitted and the original playlist is stripped.
@@ -64,11 +70,12 @@ source and sets the configuration global before it runs.
 - A playlist that stripping leaves without any `#EXTINF` segment gets the last live segment served to the player
   appended. If none was seen yet (a fresh player on an all-ads playlist, e.g. a pre-roll), the playlist is served
   unchanged and no `ad-stripped` is emitted: the ad plays, but the player never receives an empty playlist.
-- Stall watchdog: while `inAd`, every media playlist request re-arms a `STALL_TIMEOUT_MS` (8 s) timer and resets the
+- Stall watchdog: while `inAd`, every media playlist request (except a bystander's) re-arms a `STALL_TIMEOUT_MS` (8 s) timer and resets the
   reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. It is stopped when the break ends.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
-  refresh, then `ad-end` once the playlist has no ad markers. A master playlist of another channel also ends every
+  refresh, then `ad-end` once the playlist of a player that had ads in the break has no ad markers (or after
+  `BYSTANDER_REFRESHES`, see above). A master playlist of another channel also ends every
   break in progress on the other channels (the player moved away, so their playlists are no longer fetched): `ad-end`
   is sent for each, and their `inAd`, `backupVariants`, `swappedPlayer` and `useAvcMaster` are cleared, with no
   `reload-player`. It also stops the stall watchdog of every other channel.
@@ -99,8 +106,8 @@ source and sets the configuration global before it runs.
 - Posts `WorkerEvent` messages (`ad-start`, `ad-swapped`, `ad-stripped`, `ad-end`, `reload-player`) to the page via
   `scope.postMessage`.
 - Console logging through `createLogger('[AdSwap/worker]', config.debug)` when `debug` is on.
-- In-memory state only (`channels`, `channelByMediaUrl`, `gqlHeaders`, `StreamInfo` caches); no storage.
-  `channelByMediaUrl` is never pruned: it grows with each master playlist loaded by the same worker and is freed when the worker ends.
+- In-memory state only (`channels`, `masterByMediaUrl`, `gqlHeaders`, `StreamInfo` caches); no storage.
+  `masterByMediaUrl` is never pruned: it grows with each master playlist loaded by the same worker and is freed when the worker ends.
 
 ## Verification
 

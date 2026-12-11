@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { DEFAULT_CONFIG, type Config } from '../src/config.ts';
-import { installWorkerHook, MAX_STALL_RELOADS, STALL_TIMEOUT_MS } from '../src/worker/hook.ts';
+import { BYSTANDER_REFRESHES, installWorkerHook, MAX_STALL_RELOADS, STALL_TIMEOUT_MS } from '../src/worker/hook.ts';
 import {
     AD_PLAYLIST,
     CLEAN_PLAYLIST,
@@ -181,6 +181,65 @@ test('a fresh player whose playlist is all ads gets the ad, not an empty playlis
     const out = await text(scope, MAIN_MEDIA_URL);
     assert.equal(out, allAds);
     assert.deepEqual(scope.events, ['ad-start']);
+});
+
+describe('picture-by-picture player during an ad break', () => {
+    // During some ads Twitch shows the channel ad-free in a small second player, which loads its own master.
+    const PBYP_USHER_URL = USHER_URL.replace('sig=orig', 'sig=pbyp');
+    const PBYP_MEDIA_URL = 'https://weaver/pbyp360.m3u8';
+    const PBYP_MASTER =
+        '#EXTM3U\n' +
+        '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360,FRAME-RATE=30.000,VIDEO="360p30"\n' +
+        PBYP_MEDIA_URL +
+        '\n';
+
+    async function withPbyp() {
+        const scope = fakeScope();
+        const twitchFetch = scope.fetch;
+        scope.fetch = (input, init) => {
+            const url = String(input);
+            if (url === PBYP_USHER_URL) return Promise.resolve(new Response(PBYP_MASTER));
+            if (url === PBYP_MEDIA_URL) return Promise.resolve(new Response(CLEAN_PLAYLIST));
+            return twitchFetch(input, init);
+        };
+        installWorkerHook(scope, config);
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        await text(scope, PBYP_USHER_URL);
+        return scope;
+    }
+
+    test('its ad-free refreshes do not end the break of the main player', async () => {
+        const scope = await withPbyp();
+        for (let i = 0; i < 3; i++) {
+            assert.equal(await text(scope, PBYP_MEDIA_URL), CLEAN_PLAYLIST);
+            assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        }
+        assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-swapped', 'ad-swapped', 'ad-swapped']);
+        // The break ends with the main player's own playlist.
+        scope.twitch.mainHasAds = false;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
+    });
+
+    test('they do not keep a stalled main player from being reloaded', async () => {
+        const scope = await withPbyp();
+        for (let i = 0; i < 3; i++) {
+            scope.advance(STALL_TIMEOUT_MS / 4);
+            await text(scope, PBYP_MEDIA_URL);
+        }
+        scope.advance(STALL_TIMEOUT_MS / 4);
+        assert.equal(scope.lastEvent?.__adswap, 'reload-player');
+        assert.equal(typeof (scope.lastEvent as { stalledSince?: number }).stalledSince, 'number');
+    });
+
+    test('once the player with the ads is gone, they end the break', async () => {
+        const scope = await withPbyp();
+        for (let i = 1; i < BYSTANDER_REFRESHES; i++) await text(scope, PBYP_MEDIA_URL);
+        assert.ok(!scope.events.includes('ad-end'));
+        await text(scope, PBYP_MEDIA_URL);
+        assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
+    });
 });
 
 describe('stall watchdog', () => {
