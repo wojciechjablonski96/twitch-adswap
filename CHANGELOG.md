@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.3.0...v1.3.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* request the backup streams all at once, so the player waits less during an ad break ([#49](https://github.com/wojciechjablonski96/twitch-adswap/issues/49)) ([1b033c6](https://github.com/wojciechjablonski96/twitch-adswap/commit/1b033c614aa45d5188d1484b1ea7ef9336abac89))
+
 ## [1.3.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.2.3...v1.3.0) (2026-12-11)
 
 
