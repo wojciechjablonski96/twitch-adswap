@@ -25,6 +25,13 @@ describe('userscript', () => {
         assert.match(release.userscript, /\/\/ @run-at\s+document-start\n/);
     });
 
+    test('inlines the package version for the ad-start log', () => {
+        for (const code of [release.userscript, release.ublock]) {
+            assert.ok(!code.includes('__VERSION__'));
+            assert.ok(code.includes(JSON.stringify(pkg.version)) || code.includes(`v${pkg.version}]`));
+        }
+    });
+
     test('the dev build has its own name and no auto-update URLs', () => {
         assert.match(dev.userscript, /\/\/ @name\s+Twitch AdSwap \(dev\)\n/);
         assert.doesNotMatch(dev.userscript, /@updateURL|@downloadURL/);

@@ -94,7 +94,11 @@ export async function build({ dev = false }: BuildOptions = {}): Promise<BuildRe
     const workerMinified = await bundle('src/worker/main.ts', true, debug);
 
     const page = (worker: string, minify: boolean) =>
-        bundle('src/page/main.ts', minify, { ...debug, __WORKER_CODE__: JSON.stringify(worker) });
+        bundle('src/page/main.ts', minify, {
+            ...debug,
+            __WORKER_CODE__: JSON.stringify(worker),
+            __VERSION__: JSON.stringify(pkg.version),
+        });
 
     // The userscript stays readable (script stores review it); the uBO resource is minified.
     return {

@@ -37,7 +37,7 @@ configuration, the logger, and the message protocol between page and worker.
 - The page and worker communicate only through `CONFIG_GLOBAL` (set once in the worker source) and `postMessage` with
   `HeadersMessage` / `WorkerEvent`; they share no other state.
 - `Config` must stay JSON-serializable: the page embeds it in the worker source with `JSON.stringify`.
-- `__DEBUG__` and `__WORKER_CODE__` are build-time constants defined by `scripts/build.ts`; `DEFAULT_CONFIG.debug`
+- `__DEBUG__`, `__WORKER_CODE__` and `__VERSION__` are build-time constants defined by `scripts/build.ts`; `DEFAULT_CONFIG.debug`
   falls back to `false` when `__DEBUG__` is undefined.
 
 ## Side Effects
