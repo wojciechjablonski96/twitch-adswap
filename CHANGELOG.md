@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.2.0...v1.2.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* do not end the ad break on the picture-by-picture player's ad-free playlist ([#32](https://github.com/wojciechjablonski96/twitch-adswap/issues/32)) ([a4fb486](https://github.com/wojciechjablonski96/twitch-adswap/commit/a4fb486a8bff1d57223ed4cc4c55576c8c3c5d38))
+
 ## [1.2.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.1.0...v1.2.0) (2026-12-11)
 
 
