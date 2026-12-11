@@ -16,6 +16,11 @@ import {
 
 const config: Config = { ...DEFAULT_CONFIG, backupPlayers: DEFAULT_CONFIG.backupPlayers.slice(0, 2) };
 
+/** True when the playlist lists `url` as a segment (an exact line, not a substring). */
+function hasSegment(playlist: string, url: string): boolean {
+    return playlist.split('\n').some((line) => line === url);
+}
+
 async function hooked(overrides: Partial<FakeTwitch> = {}) {
     const scope = fakeScope(overrides);
     installWorkerHook(scope, config);
@@ -53,8 +58,8 @@ test('the v2 usher API is handled, and backups use the same API version', async 
 test('if the backup has ads too, ad segments are stripped', async () => {
     const scope = await hooked({ backupHasAds: true });
     const out = await text(scope, MAIN_MEDIA_URL);
-    assert.ok(!out.includes('https://ad.ts'));
-    assert.ok(out.includes('https://live.ts'));
+    assert.ok(!hasSegment(out, 'https://ad.ts'));
+    assert.ok(hasSegment(out, 'https://live.ts'));
     assert.deepEqual(scope.events, ['ad-start', 'ad-stripped']);
     // every configured player type was tried
     assert.deepEqual(
@@ -65,7 +70,7 @@ test('if the backup has ads too, ad segments are stripped', async () => {
 
 test('if GQL refuses backup tokens, ad segments are stripped', async () => {
     const scope = await hooked({ gqlFails: true });
-    assert.ok(!(await text(scope, MAIN_MEDIA_URL)).includes('https://ad.ts'));
+    assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
     assert.deepEqual(scope.events, ['ad-start', 'ad-stripped']);
 });
 
@@ -99,7 +104,7 @@ test('on an HEVC stream the player is reloaded on H.264 variants for the ad brea
     // player), also on the refreshes before the reload lands.
     for (let i = 0; i < 2; i++) {
         const stripped = await text(scope, HEVC_MEDIA_URL);
-        assert.ok(!stripped.includes('https://ad.ts') && stripped.includes('https://live.ts'));
+        assert.ok(!hasSegment(stripped, 'https://ad.ts') && hasSegment(stripped, 'https://live.ts'));
     }
     assert.equal(scope.twitch.gqlBodies.length, 0);
     assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-stripped', 'ad-stripped']);
@@ -125,7 +130,7 @@ test('once a backup is spliced in, its own ads are stripped instead of going bac
     scope.twitch.backupHasAds = true;
     const before = scope.twitch.requests.length;
     const out = await text(scope, MAIN_MEDIA_URL);
-    assert.ok(!out.includes('https://ad.ts') && out.includes('https://live.ts'));
+    assert.ok(!hasSegment(out, 'https://ad.ts') && hasSegment(out, 'https://live.ts'));
     // The backup playlist was used, and no other player type was tried.
     assert.ok(scope.twitch.requests.slice(before).some((url) => url.includes('backup720')));
     assert.equal(scope.twitch.gqlBodies.length, 1);
@@ -139,7 +144,7 @@ test('if the spliced backup is lost, the player is reloaded on the stripped orig
     const scope = await hooked();
     await text(scope, MAIN_MEDIA_URL);
     scope.twitch.backupFails = true;
-    assert.ok(!(await text(scope, MAIN_MEDIA_URL)).includes('https://ad.ts'));
+    assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
     assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'reload-player', 'ad-stripped']);
     // Back on the original stream with a fresh player: no second reload when the break ends.
     scope.twitch.mainHasAds = false;
@@ -161,7 +166,7 @@ test('a playlist left without segments by stripping keeps the last live segment'
     await text(scope, MAIN_MEDIA_URL); // live segment https://clean.ts
     mainText = allAds;
     const out = await text(scope, MAIN_MEDIA_URL);
-    assert.ok(!out.includes('https://ad.ts'));
+    assert.ok(!hasSegment(out, 'https://ad.ts'));
     assert.ok(out.endsWith('#EXTINF:2.000,live\nhttps://clean.ts'));
 });
 

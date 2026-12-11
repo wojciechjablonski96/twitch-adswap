@@ -60,13 +60,14 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
     return async (input, init) => {
         const url = String(input instanceof Request ? input.url : input);
         state.requests.push(url);
-        if (url.includes('gql.twitch.tv')) {
+        const host = new URL(url).hostname;
+        if (host === 'gql.twitch.tv') {
             state.gqlBodies.push(JSON.parse(String(init?.body)));
             state.gqlHeaders.push(new Headers(init?.headers));
             if (state.gqlFails) return new Response('', { status: 500 });
             return Response.json({ data: { streamPlaybackAccessToken: { value: 'v', signature: 's' } } });
         }
-        if (url.includes('usher.ttvnw.net')) return new Response(url.includes('sig=s') ? BACKUP_MASTER : MASTER);
+        if (host === 'usher.ttvnw.net') return new Response(url.includes('sig=s') ? BACKUP_MASTER : MASTER);
         if (url.includes('main')) return new Response(state.mainHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
         if (url.includes('backup720')) {
             if (state.backupFails) return new Response('', { status: 404 });
