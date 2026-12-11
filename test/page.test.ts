@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { DEFAULT_CONFIG } from '../src/config.ts';
+import { debugFlagSet, DEFAULT_CONFIG } from '../src/config.ts';
 import { bannerText } from '../src/page/banner.ts';
 import { updateHeaders } from '../src/page/gql-headers.ts';
 import { buildWorkerSource, isTwitchWorkerUrl } from '../src/page/worker-hook.ts';
@@ -39,4 +39,23 @@ test('bannerText describes every worker event', () => {
     assert.ok(bannerText({ __adswap: 'ad-start', channel: 'c' }));
     assert.ok(bannerText({ __adswap: 'ad-stripped', channel: 'c' }));
     assert.equal(bannerText({ __adswap: 'ad-end', channel: 'c' }), null);
+});
+
+describe('debugFlagSet', () => {
+    const storage = (value: string | null) => () => ({ getItem: () => value });
+
+    test("is on only when localStorage.adswapDebug is '1'", () => {
+        assert.equal(debugFlagSet(storage('1')), true);
+        assert.equal(debugFlagSet(storage('0')), false);
+        assert.equal(debugFlagSet(storage(null)), false);
+    });
+
+    test('is off when the storage cannot be read', () => {
+        assert.equal(
+            debugFlagSet(() => {
+                throw new Error('SecurityError');
+            }),
+            false,
+        );
+    });
 });

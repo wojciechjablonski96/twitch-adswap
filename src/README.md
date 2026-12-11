@@ -14,6 +14,8 @@ configuration, the logger, and the message protocol between page and worker.
   - `DEFAULT_CONFIG: Config`: Twitch web `clientId`, backup players `embed`/web, `popout`/web, `autoplay`/android,
     `picture-by-picture`/web, ad markers `stitched`, `twitch-stitched-ad`, `X-TV-TWITCH-AD`, `sendAuthorization: false`,
     `showBanner: true`, and `debug` true only when the build defines `__DEBUG__` as `true`.
+  - `debugFlagSet(storage)`: true when `localStorage.adswapDebug` is `'1'` (false if the storage cannot be read). The page
+    turns `debug` on when it is set, in any build.
 - `log.ts`:
   - `type Logger = (...args: unknown[]) => void`.
   - `createLogger(prefix: string, enabled: boolean): Logger`: `console.log` with the prefix, or a no-op.

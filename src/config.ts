@@ -34,3 +34,15 @@ export const DEFAULT_CONFIG: Config = {
     showBanner: true,
     debug: typeof __DEBUG__ !== 'undefined' && __DEBUG__ === true,
 };
+
+/** `localStorage` key that turns on debug logs in any build: `localStorage.adswapDebug = '1'`, then reload. */
+export const DEBUG_STORAGE_KEY = 'adswapDebug';
+
+/** Whether `storage` has the debug flag set to '1'. A storage that cannot be read (blocked, sandboxed) counts as off. */
+export function debugFlagSet(storage: () => Pick<Storage, 'getItem'>): boolean {
+    try {
+        return storage().getItem(DEBUG_STORAGE_KEY) === '1';
+    } catch {
+        return false;
+    }
+}

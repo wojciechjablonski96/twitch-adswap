@@ -81,7 +81,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `ad-end` (`banner.ts`).
 - Twitch player: `setSrc(...)` and `play()` on Twitch's React components, which makes the player fetch a new access
   token and master playlist (`player.ts`).
-- Console: `console.info` on ad start (with the script version) and end, `console.warn` when a worker cannot be read, debug logs via
+- Console: `console.info` on ad start (with the script version) and end, `console.warn` when a worker cannot be read, debug logs (on in dev builds, or with `localStorage.adswapDebug = '1'`) via
   `createLogger('[AdSwap]', config.debug)` (`player worker hooked`).
 
 ## Verification
