@@ -9,6 +9,8 @@ import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
 
 /** Replaced at build time with the bundled code of src/worker/main.ts. */
 declare const __WORKER_CODE__: string;
+/** Replaced at build time with the version in package.json. */
+declare const __VERSION__: string;
 
 const flags = globalThis as unknown as { __twitchAdSwapInstalled?: boolean };
 
@@ -42,7 +44,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
                 } else log('stalled player left alone (paused by the user, or another channel)');
                 return;
             }
-            if (event.__adswap === 'ad-start') console.info('[AdSwap] ad detected on', event.channel);
+            if (event.__adswap === 'ad-start') console.info(`[AdSwap v${__VERSION__}] ad detected on`, event.channel);
             if (event.__adswap === 'ad-end') console.info('[AdSwap] ad break over on', event.channel);
             showBanner(bannerText(event));
         },
