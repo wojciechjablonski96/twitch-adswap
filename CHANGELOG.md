@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.2](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.2.1...v1.2.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* no ad loop or stall around ad breaks ([#35](https://github.com/wojciechjablonski96/twitch-adswap/issues/35)) ([1c9a759](https://github.com/wojciechjablonski96/twitch-adswap/commit/1c9a759498e3ad5b038a06b2c92ef1ecdffd014f))
+
 ## [1.2.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.2.0...v1.2.1) (2026-12-11)
 
 
