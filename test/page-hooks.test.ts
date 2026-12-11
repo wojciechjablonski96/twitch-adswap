@@ -171,6 +171,20 @@ describe('hookWorkerConstructor', () => {
         assert.deepEqual(ended.posted, []);
     });
 
+    test('a worker terminated during an ad break ends it for the page', () => {
+        const { win, events } = setup();
+        const worker = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        worker.receive({ __adswap: 'ad-start', channel: 'a' });
+        worker.receive({ __adswap: 'ad-stripped', channel: 'a' });
+        worker.receive({ __adswap: 'ad-start', channel: 'b' });
+        worker.receive({ __adswap: 'ad-end', channel: 'b' });
+        events.length = 0;
+        worker.terminate();
+        assert.deepEqual(events, [{ __adswap: 'ad-end', channel: 'a' }]);
+        worker.terminate();
+        assert.equal(events.length, 1);
+    });
+
     test('cannot be undone by reassigning Worker', () => {
         const { win } = setup();
         const hooked = win.Worker;

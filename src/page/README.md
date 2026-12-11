@@ -55,7 +55,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   a no-op setter, so later code cannot restore the original constructor.
 - The worker `message` listener is registered in the constructor, before Twitch's listener, and stops propagation of
   any message with a string `__adswap` field, so AdSwap events never reach Twitch code. Only messages accepted by
-  `isWorkerEvent` are passed to `onEvent`; other AdSwap messages are dropped.
+  `isWorkerEvent` are passed to `onEvent`; other AdSwap messages are dropped. Each patched worker tracks the channels
+  with a break in progress (from `ad-start` / `ad-swapped` / `ad-stripped` to `ad-end`); when it is terminated,
+  `onEvent` receives an `ad-end` for each of them, so the banner never outlives its worker.
 - Captured headers are sent to a new patched worker only if at least one is known, and broadcast to all live patched
   workers whenever they change. Workers whose `postMessage` throws, or that are terminated, are dropped from the set.
 - The `fetch` wrapper in `captureGqlHeaders` never throws into the site: header capture errors are swallowed and the

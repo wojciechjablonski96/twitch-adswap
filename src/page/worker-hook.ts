@@ -66,6 +66,9 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
     }
 
     class AdSwapWorker extends RealWorker {
+        /** Channels with an ad break in progress, ended for the page if the worker goes away mid-break. */
+        readonly #inAd = new Set<string>();
+
         constructor(scriptURL: string | URL, workerOptions?: WorkerOptions) {
             const patched = patchedWorkerUrl(scriptURL);
             super(patched ?? scriptURL, workerOptions);
@@ -76,7 +79,10 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
             this.addEventListener('message', (event) => {
                 if (!isAdSwapMessage(event.data)) return;
                 event.stopImmediatePropagation();
-                if (isWorkerEvent(event.data)) onEvent(event.data);
+                if (!isWorkerEvent(event.data)) return;
+                if (event.data.__adswap === 'ad-end') this.#inAd.delete(event.data.channel);
+                else if (event.data.__adswap !== 'reload-player') this.#inAd.add(event.data.channel);
+                onEvent(event.data);
             });
             const headers = getHeaders();
             if (Object.keys(headers).length) this.postMessage(headersMessage(headers));
@@ -86,6 +92,8 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
         override terminate(): void {
             hooked.delete(this);
             super.terminate();
+            for (const channel of this.#inAd) onEvent({ __adswap: 'ad-end', channel });
+            this.#inAd.clear();
         }
     }
 

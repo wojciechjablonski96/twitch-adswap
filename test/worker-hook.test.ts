@@ -118,6 +118,19 @@ test('on an HEVC stream the player is reloaded on H.264 variants for the ad brea
     assert.equal(await text(scope, USHER_URL), HEVC_MASTER);
 });
 
+test('moving to another channel during an ad break ends it, without reloading the player', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    await text(scope, USHER_URL.replace('somechannel', 'otherchannel'));
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end']);
+    assert.deepEqual(scope.lastEvent, { __adswap: 'ad-end', channel: 'somechannel' });
+    // Back on the first channel, now ad-free: no stale break, so no reload.
+    scope.twitch.mainHasAds = false;
+    await text(scope, USHER_URL);
+    await text(scope, MAIN_MEDIA_URL);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end']);
+});
+
 test('backup tokens are reused within an ad break', async () => {
     const scope = await hooked();
     await text(scope, MAIN_MEDIA_URL);

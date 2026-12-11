@@ -56,7 +56,10 @@ source and sets the configuration global before it runs.
   `swapped`, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
   `avcMaster` exists, master requests are answered with `avcMaster`.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
-  refresh, then `ad-end` once the playlist has no ad markers.
+  refresh, then `ad-end` once the playlist has no ad markers. A master playlist of another channel also ends every
+  break in progress on the other channels (the player moved away, so their playlists are no longer fetched): `ad-end`
+  is sent for each, and their `inAd`, `backupVariants`, `swapped` and `useAvcMaster` are cleared, with no
+  `reload-player`.
 - `reload-player` is emitted (a) during an ad break, instead of a swap, the first time the requested variant is HEVC
   and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break and never retried. While the requested
   variant is HEVC and `avcMaster` exists, ads are only stripped (`ad-stripped`), never swapped for an H.264 backup; a
