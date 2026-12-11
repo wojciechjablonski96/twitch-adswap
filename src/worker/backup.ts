@@ -97,7 +97,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
     }
 
     /** Returns the first ad-free backup media playlist, or null if every backup has ads. */
-    return async function findCleanPlaylist(info: StreamInfo, wanted?: Variant): Promise<CleanPlaylist | null> {
+    async function findCleanPlaylist(info: StreamInfo, wanted?: Variant): Promise<CleanPlaylist | null> {
         // Try the player type that worked last time first.
         const order = [...config.backupPlayers].sort(
             (a, b) => Number(b.playerType === info.lastGoodPlayer) - Number(a.playerType === info.lastGoodPlayer),
@@ -107,10 +107,23 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
             if (clean) return clean;
         }
         return null;
-    };
+    }
 
-    /** The ad-free media playlist of one backup player type, or null. */
-    async function tryBackup(info: StreamInfo, backup: BackupPlayer, wanted?: Variant): Promise<CleanPlaylist | null> {
+    /**
+     * The media playlist of one backup player type, ads or not, or null if it cannot be fetched. Used to stay on the
+     * backup that was spliced in: going back to the original stream in the middle of a break stalls the player.
+     */
+    async function fetchBackupPlaylist(info: StreamInfo, playerType: string, wanted?: Variant): Promise<string | null> {
+        const backup = config.backupPlayers.find((b) => b.playerType === playerType);
+        return backup ? ((await fetchBackup(info, backup, wanted))?.text ?? null) : null;
+    }
+
+    /** The media playlist of one backup player type and its variant, or null. */
+    async function fetchBackup(
+        info: StreamInfo,
+        backup: BackupPlayer,
+        wanted?: Variant,
+    ): Promise<{ text: string; variant: Variant } | null> {
         try {
             const variants = await getBackupVariants(info, backup);
             const variant = variants && pickVariant(variants, wanted);
@@ -121,14 +134,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
                 info.backupVariants.delete(backup.playerType);
                 return null;
             }
-            const text = await res.text();
-            if (hasAds(text, config.adMarkers)) return null;
-
-            if (info.lastGoodPlayer !== backup.playerType) {
-                log('ad-free backup:', backup.playerType, `${variant.height}p`);
-            }
-            info.lastGoodPlayer = backup.playerType;
-            return { text, playerType: backup.playerType };
+            return { text: await res.text(), variant };
         } catch (err) {
             // e.g. the media playlist cannot be reached: get fresh variants next time
             info.backupVariants.delete(backup.playerType);
@@ -136,4 +142,18 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
             return null;
         }
     }
+
+    /** The ad-free media playlist of one backup player type, or null. */
+    async function tryBackup(info: StreamInfo, backup: BackupPlayer, wanted?: Variant): Promise<CleanPlaylist | null> {
+        const fetched = await fetchBackup(info, backup, wanted);
+        if (!fetched || hasAds(fetched.text, config.adMarkers)) return null;
+        const { text, variant } = fetched;
+        if (info.lastGoodPlayer !== backup.playerType) {
+            log('ad-free backup:', backup.playerType, `${variant.height}p`);
+        }
+        info.lastGoodPlayer = backup.playerType;
+        return { text, playerType: backup.playerType };
+    }
+
+    return { findCleanPlaylist, fetchBackupPlaylist };
 }

@@ -26,8 +26,12 @@ export type WorkerEvent =
     | { __adswap: 'ad-swapped'; channel: string; playerType: string }
     | { __adswap: 'ad-stripped'; channel: string }
     | { __adswap: 'ad-end'; channel: string }
-    /** Asks the page to reload Twitch's player (codec change, or back from a backup stream). */
-    | { __adswap: 'reload-player'; channel: string };
+    /**
+     * Asks the page to reload Twitch's player (codec change, or back from a backup stream). `stalledSince` is set when
+     * the player stopped fetching playlists during an ad break: the time (`Date.now()`) of its last fetch. The page
+     * then reloads it even if it reports itself paused, unless the user paused it.
+     */
+    | { __adswap: 'reload-player'; channel: string; stalledSince?: number };
 
 const WORKER_EVENT_TYPES: ReadonlySet<string> = new Set<WorkerEvent['__adswap']>([
     'ad-start',

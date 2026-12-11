@@ -49,6 +49,8 @@ export interface FakeTwitch {
     backupHasAds: boolean;
     /** Whether GQL refuses to hand out backup tokens. */
     gqlFails: boolean;
+    /** Whether the backup media playlist answers with an error. */
+    backupFails: boolean;
     requests: string[];
     gqlBodies: { variables: { playerType: string } }[];
     gqlHeaders: Headers[];
@@ -66,7 +68,10 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
         }
         if (url.includes('usher.ttvnw.net')) return new Response(url.includes('sig=s') ? BACKUP_MASTER : MASTER);
         if (url.includes('main')) return new Response(state.mainHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
-        if (url.includes('backup720')) return new Response(state.backupHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
+        if (url.includes('backup720')) {
+            if (state.backupFails) return new Response('', { status: 404 });
+            return new Response(state.backupHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
+        }
         return new Response('', { status: 404 });
     };
 }
@@ -77,6 +82,8 @@ export interface FakeScope extends WorkerScope {
     twitch: FakeTwitch;
     /** Delivers a message to the listeners, as the page would. Returns true if it was swallowed. */
     receive(data: unknown): boolean;
+    /** Moves the fake clock of `setTimeout` forward, running the timers that come due. */
+    advance(ms: number): void;
 }
 
 export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
@@ -84,12 +91,16 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
         mainHasAds: true,
         backupHasAds: false,
         gqlFails: false,
+        backupFails: false,
         requests: [],
         gqlBodies: [],
         gqlHeaders: [],
         ...overrides,
     };
     const listeners: ((event: MessageEvent) => void)[] = [];
+    const timers = new Map<number, { at: number; handler: () => void }>();
+    let now = 0;
+    let nextTimer = 1;
     const scope: FakeScope = {
         events: [],
         twitch,
@@ -109,6 +120,24 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
                 if (stopped) break;
             }
             return stopped;
+        },
+        setTimeout(handler, timeout) {
+            timers.set(nextTimer, { at: now + timeout, handler });
+            return nextTimer++;
+        },
+        clearTimeout(id) {
+            timers.delete(id as number);
+        },
+        advance(ms) {
+            const end = now + ms;
+            for (;;) {
+                const due = [...timers].filter(([, t]) => t.at <= end).sort(([, a], [, b]) => a.at - b.at)[0];
+                if (!due) break;
+                timers.delete(due[0]);
+                now = due[1].at;
+                due[1].handler();
+            }
+            now = end;
         },
     };
     return scope;

@@ -4,7 +4,7 @@ import { DEFAULT_CONFIG } from '../config.ts';
 import { createLogger } from '../log.ts';
 import { bannerText, createBanner } from './banner.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
-import { reloadPlayer } from './player.ts';
+import { reloadPlayer, shouldRecoverStall } from './player.ts';
 import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
 
 /** Replaced at build time with the bundled code of src/worker/main.ts. */
@@ -19,6 +19,13 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     const log = createLogger('[AdSwap]', config.debug);
     const showBanner: (text: string | null) => void = config.showBanner ? createBanner(document) : () => {};
 
+    // Tells a pause by the user from a stuck player, which reports itself paused too.
+    let lastUserInput = Number.NEGATIVE_INFINITY;
+    const onUserInput = () => (lastUserInput = Date.now());
+    for (const type of ['pointerdown', 'keydown']) {
+        document.addEventListener(type, onUserInput, { capture: true, passive: true });
+    }
+
     let workerHook: WorkerHook | null = null;
     const getHeaders = captureGqlHeaders(globalThis, (headers) => workerHook?.broadcastHeaders(headers));
 
@@ -29,7 +36,10 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         log,
         onEvent(event) {
             if (event.__adswap === 'reload-player') {
-                reloadPlayer(document, log);
+                if (event.stalledSince === undefined) reloadPlayer(document, log);
+                else if (shouldRecoverStall(event.channel, event.stalledSince, location.href, lastUserInput)) {
+                    reloadPlayer(document, log, { force: true });
+                } else log('stalled player left alone (paused by the user, or another channel)');
                 return;
             }
             if (event.__adswap === 'ad-start') console.info('[AdSwap] ad detected on', event.channel);

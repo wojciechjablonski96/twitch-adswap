@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { DEFAULT_CONFIG, type Config } from '../src/config.ts';
-import { installWorkerHook } from '../src/worker/hook.ts';
+import { installWorkerHook, MAX_STALL_RELOADS, STALL_TIMEOUT_MS } from '../src/worker/hook.ts';
 import {
+    AD_PLAYLIST,
     CLEAN_PLAYLIST,
     fakeScope,
     HEVC_MASTER,
@@ -116,6 +117,88 @@ test('on an HEVC stream the player is reloaded on H.264 variants for the ad brea
     await text(scope, MAIN_MEDIA_URL);
     assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
     assert.equal(await text(scope, USHER_URL), HEVC_MASTER);
+});
+
+test('once a backup is spliced in, its own ads are stripped instead of going back to the original stream', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    scope.twitch.backupHasAds = true;
+    const before = scope.twitch.requests.length;
+    const out = await text(scope, MAIN_MEDIA_URL);
+    assert.ok(!out.includes('https://ad.ts') && out.includes('https://live.ts'));
+    // The backup playlist was used, and no other player type was tried.
+    assert.ok(scope.twitch.requests.slice(before).some((url) => url.includes('backup720')));
+    assert.equal(scope.twitch.gqlBodies.length, 1);
+    scope.twitch.backupHasAds = false;
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-stripped', 'ad-swapped']);
+    assert.deepEqual(scope.lastEvent, { __adswap: 'ad-swapped', channel: 'somechannel', playerType: 'embed' });
+});
+
+test('if the spliced backup is lost, the player is reloaded on the stripped original stream', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    scope.twitch.backupFails = true;
+    assert.ok(!(await text(scope, MAIN_MEDIA_URL)).includes('https://ad.ts'));
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'reload-player', 'ad-stripped']);
+    // Back on the original stream with a fresh player: no second reload when the break ends.
+    scope.twitch.mainHasAds = false;
+    await text(scope, MAIN_MEDIA_URL);
+    assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+});
+
+test('a playlist left without segments by stripping keeps the last live segment', async () => {
+    const allAds = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
+    const scope = fakeScope({ mainHasAds: false, gqlFails: true });
+    const twitchFetch = scope.fetch;
+    let mainText: string | null = null;
+    scope.fetch = (input, init) =>
+        mainText !== null && String(input) === MAIN_MEDIA_URL
+            ? Promise.resolve(new Response(mainText))
+            : twitchFetch(input, init);
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    await text(scope, MAIN_MEDIA_URL); // live segment https://clean.ts
+    mainText = allAds;
+    const out = await text(scope, MAIN_MEDIA_URL);
+    assert.ok(!out.includes('https://ad.ts'));
+    assert.ok(out.endsWith('#EXTINF:2.000,live\nhttps://clean.ts'));
+});
+
+describe('stall watchdog', () => {
+    test('a player that stops fetching playlists during an ad break is reloaded, a few times at most', async () => {
+        const scope = await hooked();
+        await text(scope, MAIN_MEDIA_URL);
+        scope.advance(STALL_TIMEOUT_MS - 1);
+        assert.deepEqual(scope.events, ['ad-start', 'ad-swapped']);
+        scope.advance(1);
+        assert.equal(scope.lastEvent?.__adswap, 'reload-player');
+        assert.equal(typeof (scope.lastEvent as { stalledSince?: number }).stalledSince, 'number');
+        scope.advance(STALL_TIMEOUT_MS * 10);
+        assert.equal(scope.events.filter((e) => e === 'reload-player').length, MAX_STALL_RELOADS);
+    });
+
+    test('a refresh resets it, and it stops with the ad break', async () => {
+        const scope = await hooked();
+        await text(scope, MAIN_MEDIA_URL);
+        scope.advance(STALL_TIMEOUT_MS - 1);
+        await text(scope, MAIN_MEDIA_URL);
+        scope.advance(STALL_TIMEOUT_MS - 1);
+        scope.twitch.mainHasAds = false;
+        await text(scope, MAIN_MEDIA_URL);
+        const reloads = scope.events.filter((e) => e === 'reload-player').length;
+        scope.advance(STALL_TIMEOUT_MS * 10);
+        assert.equal(scope.events.filter((e) => e === 'reload-player').length, reloads);
+        assert.ok(scope.events.every((e, i) => e !== 'reload-player' || scope.events[i - 1] === 'ad-end'));
+    });
+
+    test('it stops when the player moves to another channel', async () => {
+        const scope = await hooked();
+        await text(scope, MAIN_MEDIA_URL);
+        await text(scope, USHER_URL.replace('somechannel', 'otherchannel'));
+        scope.advance(STALL_TIMEOUT_MS * 10);
+        assert.ok(!scope.events.includes('reload-player'));
+    });
 });
 
 test('backup tokens are reused within an ad break', async () => {

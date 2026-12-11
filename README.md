@@ -35,12 +35,16 @@ It works the same way as `pixeltris/TwitchAdSolutions` (vaft / video-swap).
    `playerType` (`embed`, `popout`, `autoplay`, ...). That stream is often ad-free, and the
    player gets its playlist instead of the original one.
 5. If every backup stream has ads too, AdSwap strips the ad segments. The ad isn't shown, but
-   the video may stall for as long as the ad lasts.
+   the video may stall for as long as the ad lasts. Once a backup stream is used, AdSwap stays on it
+   until the ad break ends, and strips its ad segments if it gets ads too: going back to the original
+   stream in the middle of a break leaves the player stuck on "channel offline".
 6. Backup streams are H.264 only. On 1440p and higher streams, which Twitch sends as HEVC, AdSwap
    first reloads the player on the H.264 qualities, so it can play the backup stream. Until the
    reload is done, the ad segments are only stripped, so the screen does not go black.
 7. When the ad break ends after a backup stream was used, AdSwap reloads the player on the original
    stream. Without the reload, the player can get stuck on "channel offline" with only the audio playing.
+8. If the player stops fetching the stream during an ad break (for example, stuck on "channel
+   offline"), AdSwap reloads it after about 8 seconds, at most 3 times, unless you paused it.
 
 The main thread also captures the headers the site sends to GQL (`Client-Integrity`,
 `X-Device-Id`, ...) and passes them to the worker, so Twitch accepts the backup requests.
