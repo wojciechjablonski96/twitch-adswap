@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.3](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.2.2...v1.2.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* do not leave the "Ad removed" notice on screen after an ad break ([#43](https://github.com/wojciechjablonski96/twitch-adswap/issues/43)) ([60eda0b](https://github.com/wojciechjablonski96/twitch-adswap/commit/60eda0bca934d6d2e68e508b9b2cfcf0c13e69f2))
+
 ## [1.2.2](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.2.1...v1.2.2) (2026-12-11)
 
 
