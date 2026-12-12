@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.4.0...v1.4.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* leave a lower-quality backup a while after an ad break ([#69](https://github.com/wojciechjablonski96/twitch-adswap/issues/69)) ([3fd766d](https://github.com/wojciechjablonski96/twitch-adswap/commit/3fd766d012a1702e96635111517197f457927fa0))
+* play a pre-roll with no ad-free source once, whole, with no reload after it ([#66](https://github.com/wojciechjablonski96/twitch-adswap/issues/66)) ([cc05ced](https://github.com/wojciechjablonski96/twitch-adswap/commit/cc05ced584b2b155942051a6e2b66c854ef6e332))
+
 ## [1.4.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.3.1...v1.4.0) (2026-12-12)
 
 
