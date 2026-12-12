@@ -78,3 +78,40 @@ jobs:
         run: >-
           gh release upload "$TAG" dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js
           dist/twitch-adswap-chrome.zip dist/twitch-adswap-firefox.zip
+
+  # The beta channel: every commit on main is built as version <package version>.<run number> and
+  # put in the "beta" pre-release, whose tag is moved to that commit. GitHub never counts a
+  # pre-release as the latest release, so the official userscript does not see it; the beta
+  # userscript updates from it.
+  beta:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: beta
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build the beta
+        run: node scripts/build.ts --beta "$GITHUB_RUN_NUMBER"
+      - name: Move the beta pre-release to this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(sed -n 's|^// @version *||p' dist/twitch-adswap.user.js)
+          files="dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js dist/twitch-adswap-chrome.zip dist/twitch-adswap-firefox.zip"
+          notes="Beta $version, built from $GITHUB_SHA: what is on main, before the next release. It may have bugs: install it only to try new fixes early. Install the beta or the official release, never both."
+          git push --force origin "HEAD:refs/tags/beta"
+          if gh release view beta > /dev/null 2>&1; then
+            gh release upload beta $files --clobber
+            gh release edit beta --prerelease --latest=false --title "Beta $version" --notes "$notes"
+          else
+            gh release create beta $files --prerelease --latest=false --verify-tag --title "Beta $version" --notes "$notes"
+          fi
