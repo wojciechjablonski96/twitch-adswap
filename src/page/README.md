@@ -122,4 +122,5 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 ## Verification
 
-- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-hooks.test.ts` and `test/player.test.ts`)
+- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-hooks.test.ts`, `test/pbyp-mirror.test.ts` and
+  `test/player.test.ts`)
