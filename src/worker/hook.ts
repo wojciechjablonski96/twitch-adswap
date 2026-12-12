@@ -120,9 +120,15 @@ interface MasterPlaylist {
     holding: boolean;
     /**
      * Whether its player was served ad segments in the current break ("ads left in"): Twitch then shows its ad UI
-     * (the "right after this ad break" banner, the picture-by-picture player), which our stand-in segments never end.
+     * (the "right after this ad break" banner, the picture-by-picture player). A player shown the ad from its start
+     * gets it whole, unchanged until the break ends, as with no blocker: Twitch's ad UI then closes by itself.
      */
     adsShown: boolean;
+    /**
+     * Whether those ad segments came after live ones (the ad was left in after `MAX_HOLD_MS`): the player joined the
+     * ad late and it is cut short again as soon as a source is ad-free, so Twitch's ad UI stays up until a reload.
+     */
+    adCut: boolean;
     /** `ChannelState.adBreak` of the last break in which one of its media playlists had ads. */
     adBreak: number;
 }
@@ -152,7 +158,7 @@ interface ChannelState {
     adBreak: number;
     /** Ad-free refreshes in a row from other players of the channel during the current ad break. */
     bystanderRefreshes: number;
-    /** Reloads in a row at the end of a break to clear Twitch's ad UI (`MasterPlaylist.adsShown`). */
+    /** Reloads in a row at the end of a break to clear Twitch's ad UI (`MasterPlaylist.adCut`). */
     adUiReloads: number;
     /** Media playlist requests of the channel, from all its players: a clock that only runs while they play. */
     fetches: number;
@@ -260,6 +266,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             heldSince: null,
             holding: false,
             adsShown: false,
+            adCut: false,
             adBreak: -1,
         };
         // Players gone with an ad-free playlist are kept: their playlist can stand in for a new player's ads.
@@ -292,6 +299,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         master.heldSince ??= Date.now();
         if (!master.lastLiveSegment || Date.now() - master.heldSince >= MAX_HOLD_MS) {
             if (!master.adsShown) {
+                master.adCut = master.lastLiveSegment !== null;
                 log(
                     master.lastLiveSegment
                         ? `player #${master.id}: no ad-free source for ${MAX_HOLD_MS / 1000} s: ad left in`
@@ -478,15 +486,16 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 state.swappedPlayer = null;
                 state.breakEndedAt = Date.now();
                 notify({ __adswap: 'ad-end', channel: info.channel });
-                // A player that was shown ad segments stays in Twitch's ad UI: only a reload clears it. The fresh
+                // A player shown an ad that was cut short stays in Twitch's ad UI: only a reload clears it. The fresh
                 // player may get a pre-roll, and be shown ads again if no backup is ad-free yet: once in a row only.
-                if (master.adsShown && state.adUiReloads === 0) {
+                // A player shown a whole ad needs no reload: it would only bring a new pre-roll.
+                if (master.adCut && state.adUiReloads === 0) {
                     log(`player #${master.id} was shown ads: reloading it to clear Twitch's ad UI`);
                     state.adUiReloads++;
                     reload(state, master);
                     return text;
                 }
-                if (!master.adsShown) state.adUiReloads = 0;
+                if (!master.adCut) state.adUiReloads = 0;
             }
             // No reload back to the original stream right away: Twitch would give the fresh player ads again. A player
             // on a backup (or on the H.264 variants) stays there, except that one which wants 1440p or more goes back
@@ -512,8 +521,21 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 log('pre-roll after the reload on the HEVC variants:', state.failedHevcRestores, 'so far');
             }
         }
+        if (master.adBreak !== state.adBreak) {
+            master.adsShown = false;
+            master.adCut = false;
+        }
         master.adBreak = state.adBreak;
         state.bystanderRefreshes = 0;
+
+        // A player shown the ad from its start (a pre-roll with no ad-free source) plays it to the end, as with no
+        // blocker, and Twitch's ad UI then closes by itself. Cutting it short (stripping the ad once live segments
+        // follow it, a backup, or a reload for HEVC) leaves that UI up until a reload, and a reloaded player gets a
+        // pre-roll of its own: the ad would start again.
+        if (master.adsShown && !master.adCut) {
+            master.serving = 'ads left in';
+            return text;
+        }
 
         // Backups are H.264: an HEVC player cannot decode them, so reload it on the H.264 variants first.
         if (wanted && isHevc(wanted.codecs) && state.avcMaster) {

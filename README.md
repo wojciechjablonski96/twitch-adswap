@@ -55,8 +55,10 @@ another Twitch player, so the stream keeps playing instead of the ad.
    small picture-by-picture player whose stream is ad-free: when every backup stream has ads (as on a
    pre-roll), the main player plays that stream instead, and goes back to its own once the break is
    over. The segment numbers are kept continuous across these streams, so the player never stalls on
-   a switch. If an ad was left in (see step 5), Twitch's ad overlay stays on screen after the break,
-   so AdSwap reloads the player once to clear it.
+   a switch. An ad left in from its start (see step 5, e.g. a pre-roll) plays to its end, so
+   Twitch's ad overlay closes by itself and no reload brings a new pre-roll. An ad left in after
+   10 seconds is cut as soon as a stream is ad-free: Twitch's ad overlay then stays on screen after
+   the break, so AdSwap reloads the player once to clear it.
 8. If the player stops fetching the stream during an ad break (for example, stuck on "channel
    offline"), AdSwap reloads it after about 8 seconds, at most 3 times, unless you paused it.
 
