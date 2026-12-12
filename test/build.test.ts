@@ -3,8 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { before, describe, test } from 'node:test';
 import vm from 'node:vm';
 import {
+    BETA_TAG,
     BROWSERS,
     build,
+    edition,
     EXTENSION_DESCRIPTION,
     EXTENSION_SCRIPT,
     extensionIcon,
@@ -22,8 +24,9 @@ const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url
 
 let release: BuildResult;
 let dev: BuildResult;
+let beta: BuildResult;
 before(async () => {
-    [release, dev] = await Promise.all([build(), build({ dev: true })]);
+    [release, dev, beta] = await Promise.all([build(), build({ dev: true }), build({ beta: 12 })]);
 });
 
 describe('userscript', () => {
@@ -53,6 +56,21 @@ describe('userscript', () => {
     test('the dev build has its own name and no auto-update URLs', () => {
         assert.match(dev.userscript, /\/\/ @name\s+Twitch AdSwap \(dev\)\n/);
         assert.doesNotMatch(dev.userscript, /@updateURL|@downloadURL/);
+    });
+
+    test('the beta build has its own name, a fourth version number, and updates from the beta pre-release', () => {
+        assert.match(beta.userscript, /\/\/ @name\s+Twitch AdSwap \(beta\)\n/);
+        assert.match(beta.userscript, new RegExp(`// @version\\s+${pkg.version.replaceAll('.', '\\.')}\\.12\n`));
+        for (const field of ['updateURL', 'downloadURL']) {
+            assert.match(
+                beta.userscript,
+                new RegExp(
+                    `// @${field}\\s+https://github\\.com/.+/releases/download/${BETA_TAG}/twitch-adswap\\.user\\.js\n`,
+                ),
+            );
+        }
+        // The page logs the beta version.
+        assert.ok(beta.userscript.includes(JSON.stringify(`${pkg.version}.12`)));
     });
 
     test('is valid JavaScript', () => {
@@ -143,6 +161,13 @@ describe('browser extensions', () => {
     test('the dev build has its own name', () => {
         for (const browser of BROWSERS) assert.equal(manifest(dev, browser).name, 'Twitch AdSwap (dev)');
     });
+
+    test('the beta build has its own name and version', () => {
+        for (const browser of BROWSERS) {
+            assert.equal(manifest(beta, browser).name, 'Twitch AdSwap (beta)');
+            assert.equal(manifest(beta, browser).version, `${pkg.version}.12`);
+        }
+    });
 });
 
 test('the bundled worker code hooks fetch and swaps ads', async () => {
@@ -163,4 +188,26 @@ test('the bundled worker code hooks fetch and swaps ads', async () => {
 
     await text(hookedScope, USHER_URL);
     assert.equal(await text(hookedScope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+});
+
+describe('edition', () => {
+    const pkg = { version: '1.4.1', description: '', license: '', homepage: 'https://h', bugs: { url: '' } };
+
+    test('a beta version sorts above its release and below the next one', () => {
+        const parts = (v: string) => v.split('.').map(Number);
+        const newer = (a: string, b: string) => {
+            const [x, y] = [parts(a), parts(b)];
+            for (let i = 0; i < Math.max(x.length, y.length); i++) {
+                if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+            }
+            return false;
+        };
+        const version = edition(pkg, { beta: 3 }).version;
+        assert.equal(version, '1.4.1.3');
+        assert.ok(newer(version, '1.4.1') && newer('1.4.2', version));
+    });
+
+    test('refuses a beta build number that is not a whole number', () => {
+        for (const bad of [NaN, -1, 1.5]) assert.throws(() => edition(pkg, { beta: bad }));
+    });
 });

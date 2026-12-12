@@ -107,6 +107,26 @@ The extension is not in the browser stores yet. Until then:
 - **Firefox:** use the userscript or uBlock Origin for now. Firefox only keeps add-ons signed by
   Mozilla installed.
 
+### Beta channel
+
+The [`beta` pre-release](https://github.com/wojciechjablonski96/twitch-adswap/releases/tag/beta)
+holds a build of every change merged into `main`, before it is in an official release. Use it to
+try new fixes early; it may have bugs. Install the beta or the official version, never both: turn
+the official one off first.
+
+- **Userscript:** open
+  [`twitch-adswap.user.js` from the beta pre-release](https://github.com/wojciechjablonski96/twitch-adswap/releases/download/beta/twitch-adswap.user.js).
+  It installs as **Twitch AdSwap (beta)**, with a version like `1.4.1.57` (the last release plus a
+  build number), and updates itself from the beta pre-release.
+- **uBlock Origin:** in option B, use this URL instead:
+  ```
+  https://github.com/wojciechjablonski96/twitch-adswap/releases/download/beta/twitch-adswap-ublock.js
+  ```
+- **Extension:** the beta pre-release also has `twitch-adswap-chrome.zip`, to load unpacked as in
+  option C. It does not update itself.
+
+To go back to the official version, remove the beta and install the official one as above.
+
 ## Configuration
 
 The defaults are in [`src/config.ts`](src/config.ts):
@@ -228,6 +248,10 @@ from [Conventional Commits](https://www.conventionalcommits.org/):
   the version in `package.json` and adds the changes to [`CHANGELOG.md`](CHANGELOG.md).
 - Merging that pull request tags `v<version>` and creates the GitHub release; CI attaches both
   scripts to it. Installed userscripts update from there.
+- After each push to `main`, CI also builds the beta channel
+  (`node scripts/build.ts --beta <run number>`, version `<package version>.<run number>`) and
+  puts it in the `beta` pre-release, whose tag it moves to that commit. GitHub never treats a pre-release as the
+  latest release, so official installs never get it.
 - CI also attaches the extension packages, `twitch-adswap-chrome.zip` (Chrome Web Store, Edge
   Add-ons) and `twitch-adswap-firefox.zip` (Firefox Add-ons). They are not published to the stores
   automatically: upload them from the release by hand. The Firefox add-on id

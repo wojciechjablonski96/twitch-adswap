@@ -30,7 +30,9 @@ extensions; `icon.ts` draws the logo; `dev.ts` rebuilds on change and serves the
   `ICON_SVG`, the same logo as SVG. `assets/logo.svg` (shown in the README) must equal `ICON_SVG`: rewrite it from
   `ICON_SVG` when the drawing changes.
 - `zip.ts`: `zip(files: Record<string, string | Uint8Array>): Buffer`, a deflate ZIP of the files in the order given.
-  - CLI: `node scripts/build.ts [--dev]` builds and writes `dist/`.
+  - `edition(pkg, options): Edition` (`{ name, version, downloads }`): what tells the release, dev and beta builds
+    apart. `BETA_TAG` (`beta`) is the GitHub pre-release of the beta builds.
+  - CLI: `node scripts/build.ts [--dev | --beta <n>]` builds and writes `dist/`.
 - `dev.ts` (CLI only, no exports): `npm run dev`.
 
 ## Invariants
@@ -42,11 +44,15 @@ extensions; `icon.ts` draws the logo; `dev.ts` rebuilds on change and serves the
 - Userscript header always has `@match *://*.twitch.tv/*`, `@run-at document-start`, `@inject-into page`,
   `@grant none`, and `@icon`: the logo as a 64 px PNG data URI (`USERSCRIPT_ICON_SIZE`), so no hosting is needed.
   Release builds add `@updateURL` / `@downloadURL` pointing to the latest GitHub release; dev builds are
-  named `Twitch AdSwap (dev)` and omit them.
+  named `Twitch AdSwap (dev)` and omit them. Beta builds (`beta: n`, a whole number that only grows: CI's run
+  number) are named `Twitch AdSwap (beta)`, have version `<package version>.<n>` (above that release, below the
+  next one, and valid in an extension manifest), and point the URLs to the `beta` pre-release
+  (`releases/download/beta/`). The version shown in the page log is the build's version.
 - The extensions run the same readable page code as the userscript, as one content script: `matches`
   `*://*.twitch.tv/*`, `run_at: 'document_start'`, `world: 'MAIN'`, `all_frames: true`; no `permissions` or
   `host_permissions`. Only the Firefox manifest has `browser_specific_settings.gecko` (fixed id, minimum version,
-  `data_collection_permissions: { required: ['none'] }`). Dev builds are named `Twitch AdSwap (dev)`.
+  `data_collection_permissions: { required: ['none'] }`). Dev builds are named `Twitch AdSwap (dev)`, beta builds
+  `Twitch AdSwap (beta)` with the beta version.
 - `zip` gives every entry the same fixed date (1980-01-01), so the same files always give the same bytes.
 - `ublockResource` throws if the code contains a `{{N}}` scriptlet placeholder, and removes blank lines, because uBO
   ends a resource at the first blank line.

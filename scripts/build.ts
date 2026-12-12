@@ -5,6 +5,9 @@
 // 2. src/page/main.ts is bundled with that string (__WORKER_CODE__) inlined.
 // 3. The page bundle gets the userscript header, or the uBO resource header, or goes into an extension
 //    as a content script that runs in the page (world MAIN), like the userscript.
+//
+// `--beta <n>` builds the beta channel instead: version `<package version>.<n>`, and a userscript that
+// updates from the `beta` pre-release (see BETA_TAG).
 
 import * as esbuild from 'esbuild';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -35,7 +38,7 @@ export const FIREFOX_MIN_VERSION = '140.0';
 export const EXTENSION_DESCRIPTION =
     'Blocks Twitch stitched ads by switching the player to an ad-free copy of the stream';
 
-interface PackageJson {
+export interface PackageJson {
     version: string;
     description: string;
     license: string;
@@ -43,9 +46,38 @@ interface PackageJson {
     bugs: { url: string };
 }
 
+/** The GitHub pre-release (and its tag) that CI moves to each commit on main, with the beta builds. */
+export const BETA_TAG = 'beta';
+
 export interface BuildOptions {
     /** Development build: debug logging on, no auto-update URLs. */
     dev?: boolean;
+    /**
+     * Beta build number (CI's run number, which only grows): the version becomes `<package version>.<beta>`, above
+     * the last release and below the next one, and the userscript updates from the `BETA_TAG` pre-release.
+     */
+    beta?: number;
+}
+
+/** What tells the builds of a channel apart. */
+export interface Edition {
+    name: string;
+    version: string;
+    /** The release URL the userscript updates from (`…/latest/download` or `…/download/beta`), null for none. */
+    downloads: string | null;
+}
+
+export function edition(pkg: PackageJson, { dev = false, beta }: BuildOptions = {}): Edition {
+    if (dev) return { name: 'Twitch AdSwap (dev)', version: pkg.version, downloads: null };
+    if (beta !== undefined) {
+        if (!Number.isInteger(beta) || beta < 0) throw new Error(`bad beta build number: ${beta}`);
+        return {
+            name: 'Twitch AdSwap (beta)',
+            version: `${pkg.version}.${beta}`,
+            downloads: `${pkg.homepage}/releases/download/${BETA_TAG}`,
+        };
+    }
+    return { name: 'Twitch AdSwap', version: pkg.version, downloads: `${pkg.homepage}/releases/latest/download` };
 }
 
 export interface BuildResult {
@@ -75,18 +107,18 @@ async function bundle(entry: string, minify: boolean, define: Record<string, str
 /** Size of the userscript icon (`@icon`), inlined as a PNG data URI so it needs no hosting. */
 export const USERSCRIPT_ICON_SIZE = 64;
 
-export function userscriptHeader(pkg: PackageJson, dev: boolean): string {
-    const download = `${pkg.homepage}/releases/latest/download/${USERSCRIPT_FILE}`;
+export function userscriptHeader(pkg: PackageJson, ed: Edition): string {
+    const download = `${ed.downloads}/${USERSCRIPT_FILE}`;
     const fields: [string, string][] = [
-        ['name', dev ? 'Twitch AdSwap (dev)' : 'Twitch AdSwap'],
+        ['name', ed.name],
         ['namespace', pkg.homepage],
-        ['version', pkg.version],
+        ['version', ed.version],
         ['description', pkg.description],
         ['icon', `data:image/png;base64,${iconPng(USERSCRIPT_ICON_SIZE).toString('base64')}`],
         ['license', pkg.license],
         ['homepageURL', pkg.homepage],
         ['supportURL', pkg.bugs.url],
-        ...(dev
+        ...(ed.downloads === null
             ? []
             : ([
                   ['updateURL', download],
@@ -102,11 +134,11 @@ export function userscriptHeader(pkg: PackageJson, dev: boolean): string {
 }
 
 /** Manifest V3 of the extension: the page script runs at document start in the page itself, in every frame. */
-export function extensionManifest(pkg: PackageJson, browser: Browser, dev: boolean): Record<string, unknown> {
+export function extensionManifest(pkg: PackageJson, browser: Browser, ed: Edition): Record<string, unknown> {
     return {
         manifest_version: 3,
-        name: dev ? 'Twitch AdSwap (dev)' : 'Twitch AdSwap',
-        version: pkg.version,
+        name: ed.name,
+        version: ed.version,
         description: EXTENSION_DESCRIPTION,
         homepage_url: pkg.homepage,
         icons: Object.fromEntries(ICON_SIZES.map((size) => [String(size), extensionIcon(size)])),
@@ -141,8 +173,10 @@ export function ublockResource(code: string): string {
     return [`/// ${UBLOCK_RESOURCE}`, `/// alias ${UBLOCK_ALIAS}`, ...lines].join('\n') + '\n';
 }
 
-export async function build({ dev = false }: BuildOptions = {}): Promise<BuildResult> {
+export async function build(options: BuildOptions = {}): Promise<BuildResult> {
+    const { dev = false } = options;
     const pkg = JSON.parse(await readFile(root('package.json'), 'utf8')) as PackageJson;
+    const ed = edition(pkg, options);
     const debug = { __DEBUG__: String(dev) };
 
     const workerCode = await bundle('src/worker/main.ts', false, debug);
@@ -152,19 +186,19 @@ export async function build({ dev = false }: BuildOptions = {}): Promise<BuildRe
         bundle('src/page/main.ts', minify, {
             ...debug,
             __WORKER_CODE__: JSON.stringify(worker),
-            __VERSION__: JSON.stringify(pkg.version),
+            __VERSION__: JSON.stringify(ed.version),
         });
 
     // The userscript and the extensions stay readable (stores review them); the uBO resource is minified.
     const readable = await page(workerCode, false);
     const icons = Object.fromEntries(ICON_SIZES.map((size) => [extensionIcon(size), iconPng(size)]));
     const extension = (browser: Browser) => ({
-        'manifest.json': JSON.stringify(extensionManifest(pkg, browser, dev), null, 2) + '\n',
+        'manifest.json': JSON.stringify(extensionManifest(pkg, browser, ed), null, 2) + '\n',
         [EXTENSION_SCRIPT]: readable,
         ...icons,
     });
     return {
-        userscript: userscriptHeader(pkg, dev) + '\n' + readable,
+        userscript: userscriptHeader(pkg, ed) + '\n' + readable,
         ublock: ublockResource(await page(workerMinified, true)),
         extensions: { chrome: extension('chrome'), firefox: extension('firefox') },
         workerCode,
@@ -186,7 +220,13 @@ export async function writeDist(result: BuildResult): Promise<void> {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-    await writeDist(await build({ dev: process.argv.includes('--dev') }));
+    const beta = process.argv.indexOf('--beta');
+    await writeDist(
+        await build({
+            dev: process.argv.includes('--dev'),
+            beta: beta === -1 ? undefined : Number(process.argv[beta + 1]),
+        }),
+    );
     const zips = BROWSERS.map((browser) => `dist/${extensionZip(browser)}`).join(', ');
     console.log(`built dist/${USERSCRIPT_FILE}, dist/${UBLOCK_FILE}, ${zips}`);
 }
