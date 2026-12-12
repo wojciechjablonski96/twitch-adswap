@@ -44,6 +44,11 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     still counts down its ad), false on `ad-start`, `ad-stripped`, `ad-shown` and `ad-end`, null on `reload-player`.
   - `createTwitchAdUiHider(doc: Document): (hide: boolean) => void`: adds one `<style>` with `TWITCH_AD_UI_CSS` to
     `doc.head` (or the root element), removes it to show the notice again. Applied whatever `showBanner` is.
+  - `TWITCH_DISPLAY_AD_CSS`: hides Twitch's display ads on the player (`[data-test-selector="sda-wrapper"]`,
+    `.stream-display-ad__wrapper`), e.g. the Turbo upsell band under the video. They show up with no ad break, even
+    on a channel the player just moved to, and a player reload does not remove them.
+  - `hideTwitchDisplayAds(doc: Document): void`: adds one `<style>` with `TWITCH_DISPLAY_AD_CSS` to `doc.head` (or
+    the root element), for good, at startup, whatever `showBanner` is.
 
 - `player.ts`:
   - `findStateNode(root, match): Record<string, any> | null`: depth-first search (children before siblings) of a
@@ -87,6 +92,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - Posts `HeadersMessage` (`{ __adswap: 'headers', headers }`) to patched workers.
 - DOM: appends a styled `div` to `.video-player__container, .video-player` during ad breaks and removes it on
   `ad-end` (`banner.ts`).
+- DOM: a `<style>` added at startup hides Twitch's display ads on the player for good (`hideTwitchDisplayAds`).
 - Twitch player: `setSrc(...)` and `play()` on Twitch's React components, which makes the player fetch a new access
   token and master playlist (`player.ts`).
 - Console: `console.info` on ad start (with the script version) and end, `console.warn` when a worker cannot be read, debug logs (on in dev builds, or with `localStorage.adswapDebug = '1'`) via

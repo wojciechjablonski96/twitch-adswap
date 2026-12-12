@@ -79,3 +79,16 @@ export function createTwitchAdUiHider(doc: Document): (hide: boolean) => void {
         (doc.head ?? doc.documentElement).appendChild(style);
     };
 }
+
+/**
+ * Twitch's display ads on the player (its "stream display ads", e.g. a Turbo upsell in a band under the video). They
+ * come and go with no ad break and no player reload removes them, so they are always hidden.
+ */
+export const TWITCH_DISPLAY_AD_CSS =
+    '[data-test-selector="sda-wrapper"], .stream-display-ad__wrapper { display: none !important; }';
+
+export function hideTwitchDisplayAds(doc: Document): void {
+    const style = doc.createElement('style');
+    style.textContent = TWITCH_DISPLAY_AD_CSS;
+    (doc.head ?? doc.documentElement).appendChild(style);
+}

@@ -84,10 +84,7 @@ source and sets the configuration global before it runs.
   served keeps its number; a new source continues after the last number served.
 - A player served an all-ads playlist ("ad left in", `MasterPlaylist.adsShown`) stays in Twitch's ad UI after the
   break: `reload-player` is emitted right after its `ad-end`, at most once in a row (`ChannelState.adUiReloads`, reset
-  by a break that ends without ads shown), so the pre-roll of the reloaded player cannot start a loop. That UI also
-  follows the player to another channel if the viewer moves there during such a break: the first ad-free media
-  playlist of a channel outside a break then emits `reload-player` once (`adUiLeftOver`, cleared by that reload or by
-  a break-end reload).
+  by a break that ends without ads shown), so the pre-roll of the reloaded player cannot start a loop.
 - A playlist that stripping leaves without any `#EXTINF` segment gets the last live segment served to the same player
   appended (`MasterPlaylist.lastLiveSegment`), never another player's: a segment of an earlier load of the channel,
   maybe minutes old or of another codec, makes Twitch's player fail with a network error. If none was served to it yet
@@ -107,14 +104,12 @@ source and sets the configuration global before it runs.
   stays on after the break are stripped silently, since no `ad-end` would follow. A master playlist of another channel also ends every
   break in progress on the other channels (the player moved away, so their playlists are no longer fetched): `ad-end`
   is sent for each, and their `inAd`, `backupVariants`, `swappedPlayer` and `useAvcMaster` are cleared, with no
-  `reload-player` (except on the new channel, if a player of the old one was shown ads in the break: see `adsShown`
-  above). It also stops the stall watchdog of every other channel.
+  `reload-player`. It also stops the stall watchdog of every other channel.
 - `reload-player` is emitted (a) during an ad break, instead of a swap, the first time the requested variant is HEVC
   and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break and never retried. While the requested
   variant is HEVC and `avcMaster` exists, ads are only stripped (`ad-stripped`), never swapped for an H.264 backup; a
   swap can only happen on a later refresh, once the reloaded player requests an H.264 variant. (b) right after `ad-end`
-  if the player was served an all-ads playlist in the break (`adsShown`, see above), or on the first ad-free playlist
-  of the channel the player moved to during such a break (`adUiLeftOver`); a player on a backup or on the
+  if the player was served an all-ads playlist in the break (`adsShown`, see above); a player on a backup or on the
   H.264 variants stays there. (c) when the spliced backup is lost, and by the
   stall watchdog (see above). (d) to go back to the HEVC variants: on an ad-free refresh outside a break, while
   `useAvcMaster` is set, when the requested URL has trailing spaces (an HEVC slot of `avcMaster`, so the player wants

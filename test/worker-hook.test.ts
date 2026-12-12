@@ -651,11 +651,9 @@ test('moving to another channel during an ad break ends it, without reloading th
     await text(scope, USHER_URL.replace('somechannel', 'otherchannel'));
     assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end']);
     assert.deepEqual(scope.lastEvent, { __adswap: 'ad-end', channel: 'somechannel' });
-    // Back on the first channel, now ad-free: no stale break, so no reload. Its ads were swapped, so no ad UI of
-    // Twitch's followed the player either.
+    // Back on the first channel, now ad-free: no stale break, so no reload.
     scope.twitch.mainHasAds = false;
     await text(scope, USHER_URL);
-    await text(scope, MAIN_MEDIA_URL);
     await text(scope, MAIN_MEDIA_URL);
     assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end']);
 });
@@ -751,24 +749,6 @@ describe('a player that was shown ads', () => {
         // The pre-roll of the reloaded player.
         await breakWithAdsShown(scope);
         assert.deepEqual(scope.events.slice(-1), ['ad-end']);
-        assert.equal(scope.events.filter((e) => e === 'reload-player').length, 1);
-    });
-
-    test('is reloaded once on the channel it moved to during the break', async () => {
-        const scope = withAds();
-        await text(scope, USHER_URL);
-        await text(scope, MAIN_MEDIA_URL);
-        assert.deepEqual(scope.events, ['ad-start', 'ad-shown']);
-        // The viewer moves to another channel mid-break: Twitch's ad UI follows the player there.
-        await text(scope, USHER_URL.replace('somechannel', 'otherchannel'));
-        assert.deepEqual(scope.events, ['ad-start', 'ad-shown', 'ad-end']);
-        scope.main.ads = false;
-        await text(scope, MAIN_MEDIA_URL);
-        assert.deepEqual(scope.events, ['ad-start', 'ad-shown', 'ad-end', 'reload-player']);
-        // The reloaded player is not reloaded again.
-        await text(scope, USHER_URL.replace('somechannel', 'otherchannel'));
-        await text(scope, MAIN_MEDIA_URL);
-        await text(scope, MAIN_MEDIA_URL);
         assert.equal(scope.events.filter((e) => e === 'reload-player').length, 1);
     });
 });

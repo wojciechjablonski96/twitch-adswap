@@ -168,12 +168,6 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     const masterByMediaUrl = new Map<string, { channel: string; master: MasterPlaylist }>();
     let gqlHeaders: GqlHeaders = {};
     let masterCount = 0;
-    /**
-     * Set when the player moved to another channel during a break in which it was shown ads: Twitch's ad UI (e.g. its
-     * Turbo upsell) stays up on the new channel. The first ad-free playlist of a channel outside a break then reloads
-     * its player, as at the end of a break (`MasterPlaylist.adsShown`).
-     */
-    let adUiLeftOver = false;
 
     const notify = (event: WorkerEvent) => scope.postMessage(event);
     const { findCleanPlaylist, fetchBackupPlaylist } = createBackupFinder({
@@ -216,8 +210,6 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             if (other.info.channel === channel) continue;
             stopWatchdog(other);
             if (!other.info.inAd) continue;
-            // Twitch's ad UI of a player that was shown ads follows it to the new channel.
-            if (other.masters.some((m) => m.adsShown && m.adBreak === other.adBreak)) adUiLeftOver = true;
             other.info.inAd = false;
             other.info.backupVariants.clear();
             other.swappedPlayer = null;
@@ -468,13 +460,6 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             log(`player #${master.id}:`, ads ? 'playlist with ads' : 'ad-free playlist');
         }
         const wanted = master.variants.find((v) => v.url === url);
-        if (!ads && adUiLeftOver && !info.inAd) {
-            adUiLeftOver = false;
-            log(`player #${master.id}: Twitch's ad UI of the channel left during a break is still up: reloading it`);
-            state.adUiReloads++;
-            reload(state, master);
-            return text;
-        }
         if (!ads) {
             // During some ads Twitch plays the channel in a small picture-by-picture player too, ad-free: its
             // refreshes must not end the break of the main player.
@@ -497,7 +482,6 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 // player may get a pre-roll, and be shown ads again if no backup is ad-free yet: once in a row only.
                 if (master.adsShown && state.adUiReloads === 0) {
                     log(`player #${master.id} was shown ads: reloading it to clear Twitch's ad UI`);
-                    adUiLeftOver = false;
                     state.adUiReloads++;
                     reload(state, master);
                     return text;
