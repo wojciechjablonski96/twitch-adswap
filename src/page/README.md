@@ -46,7 +46,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     `doc.head` (or the root element), removes it to show the notice again. Applied whatever `showBanner` is.
   - `TWITCH_DISPLAY_AD_CSS`: hides Twitch's display ads on the player (`[data-test-selector="sda-wrapper"]`,
     `.stream-display-ad__wrapper`), e.g. the Turbo upsell band under the video. They show up with no ad break, even
-    on a channel the player just moved to, and a player reload does not remove them.
+    on a channel the player just moved to, and a player reload does not remove them. It also gives the video the whole
+    player back: Twitch shrinks and shifts it to make room for them (`video-player--stream-display-ad_*` classes,
+    reset to `inset: 0`, full size, no transform).
   - `hideTwitchDisplayAds(doc: Document): void`: adds one `<style>` with `TWITCH_DISPLAY_AD_CSS` to `doc.head` (or
     the root element), for good, at startup, whatever `showBanner` is.
 

@@ -90,8 +90,9 @@ describe("Twitch's ad notice", () => {
     });
 });
 
-test("Twitch's display ads (the Turbo band under the video) are hidden with one style element", () => {
+test("Twitch's display ads (the Turbo band under the video) are hidden and the video regains the player, with one style element", () => {
     assert.match(TWITCH_DISPLAY_AD_CSS, /sda-wrapper/);
+    assert.match(TWITCH_DISPLAY_AD_CSS, /video-player--stream-display-ad/);
     const head: { textContent: string }[] = [];
     const doc = {
         head: { appendChild: (el: { textContent: string }) => head.push(el) },
