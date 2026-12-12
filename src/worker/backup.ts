@@ -99,13 +99,20 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
     /**
      * Returns the first ad-free backup media playlist, in order of preference, or null if every backup has ads. The
      * backups are all requested at once: one after the other, four backups with ads took seconds (as on a pre-roll),
-     * and the player waits for its playlist all that time.
+     * and the player waits for its playlist all that time. `except` leaves out one player type: the backup a player
+     * is on, which got ads of its own.
      */
-    async function findCleanPlaylist(info: StreamInfo, wanted?: Variant): Promise<CleanPlaylist | null> {
+    async function findCleanPlaylist(
+        info: StreamInfo,
+        wanted?: Variant,
+        except?: string,
+    ): Promise<CleanPlaylist | null> {
         // Prefer the player type that worked last time.
-        const order = [...config.backupPlayers].sort(
-            (a, b) => Number(b.playerType === info.lastGoodPlayer) - Number(a.playerType === info.lastGoodPlayer),
-        );
+        const order = config.backupPlayers
+            .filter((b) => b.playerType !== except)
+            .sort(
+                (a, b) => Number(b.playerType === info.lastGoodPlayer) - Number(a.playerType === info.lastGoodPlayer),
+            );
         const pending = order.map((backup) => fetchBackup(info, backup, wanted));
         for (const [i, backup] of order.entries()) {
             const clean = accept(info, backup, await pending[i]!);

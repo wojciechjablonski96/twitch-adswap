@@ -47,6 +47,8 @@ export interface FakeTwitch {
     /** Whether the main stream / the backup stream currently carry ads. */
     mainHasAds: boolean;
     backupHasAds: boolean;
+    /** Backup player types whose stream carries ads, whatever `backupHasAds` says. */
+    adPlayerTypes: string[];
     /** Whether GQL refuses to hand out backup tokens. */
     gqlFails: boolean;
     /** Whether the backup media playlist answers with an error. */
@@ -65,13 +67,21 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
             state.gqlBodies.push(JSON.parse(String(init?.body)));
             state.gqlHeaders.push(new Headers(init?.headers));
             if (state.gqlFails) return new Response('', { status: 500 });
-            return Response.json({ data: { streamPlaybackAccessToken: { value: 'v', signature: 's' } } });
+            // The token names the player type, so each backup gets its own media playlist URL.
+            const value = `v-${JSON.parse(String(init?.body)).variables.playerType}`;
+            return Response.json({ data: { streamPlaybackAccessToken: { value, signature: 's' } } });
         }
-        if (host === 'usher.ttvnw.net') return new Response(url.includes('sig=s') ? BACKUP_MASTER : MASTER);
+        if (host === 'usher.ttvnw.net') {
+            if (!url.includes('sig=s')) return new Response(MASTER);
+            const playerType = new URL(url).searchParams.get('token')!.slice(2);
+            return new Response(BACKUP_MASTER.replace('backup720.m3u8', `backup720.m3u8?type=${playerType}`));
+        }
         if (url.includes('main')) return new Response(state.mainHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
         if (url.includes('backup720')) {
             if (state.backupFails) return new Response('', { status: 404 });
-            return new Response(state.backupHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
+            const playerType = new URL(url).searchParams.get('type') ?? '';
+            const ads = state.backupHasAds || state.adPlayerTypes.includes(playerType);
+            return new Response(ads ? AD_PLAYLIST : CLEAN_PLAYLIST);
         }
         return new Response('', { status: 404 });
     };
@@ -91,6 +101,7 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
     const twitch: FakeTwitch = {
         mainHasAds: true,
         backupHasAds: false,
+        adPlayerTypes: [],
         gqlFails: false,
         backupFails: false,
         requests: [],

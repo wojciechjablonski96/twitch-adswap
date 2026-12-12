@@ -221,7 +221,7 @@ describe('a pre-roll on a fresh HEVC player', () => {
     });
 });
 
-test('once a backup is spliced in, its own ads are stripped instead of going back to the original stream', async () => {
+test('once a backup is spliced in, with every backup on ads its ads are stripped, not the original stream', async () => {
     const scope = await hooked();
     await text(scope, MAIN_MEDIA_URL);
     scope.twitch.backupHasAds = true;
@@ -229,13 +229,30 @@ test('once a backup is spliced in, its own ads are stripped instead of going bac
     const tokens = scope.twitch.gqlBodies.length;
     const out = await text(scope, MAIN_MEDIA_URL);
     assert.ok(!hasSegment(out, 'https://ad.ts') && hasSegment(out, 'https://live.ts'));
-    // The backup playlist was used, and no other player type was tried.
-    assert.ok(scope.twitch.requests.slice(before).some((url) => url.includes('backup720')));
+    // The backup playlist was used, with no new token: the other player types were tried on the tokens they have.
+    assert.ok(scope.twitch.requests.slice(before).some((url) => url.endsWith('type=embed')));
     assert.equal(scope.twitch.gqlBodies.length, tokens);
     scope.twitch.backupHasAds = false;
     assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
     assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-stripped', 'ad-swapped']);
     assert.deepEqual(scope.lastEvent, { __adswap: 'ad-swapped', channel: 'somechannel', playerType: 'embed' });
+});
+
+test('when the spliced backup gets ads of its own, the player moves to another ad-free backup', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL); // on embed
+    scope.twitch.adPlayerTypes = ['embed'];
+    const out = await text(scope, MAIN_MEDIA_URL);
+    // Not stripped down to the last live segment (a spinner until the embed ads are over): popout is ad-free.
+    assert.ok(hasSegment(out, 'https://clean.ts') && !hasSegment(out, 'https://ad.ts'));
+    assert.deepEqual(scope.lastEvent, { __adswap: 'ad-swapped', channel: 'somechannel', playerType: 'popout' });
+    // The player stays on popout, even once embed is ad-free again.
+    scope.twitch.adPlayerTypes = [];
+    const tokens = scope.twitch.gqlBodies.length;
+    await text(scope, MAIN_MEDIA_URL);
+    assert.equal(scope.twitch.gqlBodies.length, tokens);
+    assert.ok(scope.twitch.requests.at(-1)!.endsWith('type=popout'));
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-swapped', 'ad-swapped']);
 });
 
 test('if the spliced backup is lost, the player is reloaded on the stripped original stream', async () => {
