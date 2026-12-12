@@ -10,6 +10,7 @@ import {
     TWITCH_DISPLAY_AD_CSS,
 } from '../src/page/banner.ts';
 import { updateHeaders } from '../src/page/gql-headers.ts';
+import { PBYP_HIDDEN_CSS, pbypMirrorAction } from '../src/page/pbyp-mirror.ts';
 import { buildWorkerSource, isTwitchWorkerUrl } from '../src/page/worker-hook.ts';
 import type { GqlHeaders } from '../src/messages.ts';
 
@@ -100,6 +101,24 @@ test("Twitch's display ads (the Turbo band under the video) are hidden and the v
     } as unknown as Document;
     hideTwitchDisplayAds(doc);
     assert.deepEqual(head, [{ textContent: TWITCH_DISPLAY_AD_CSS }]);
+});
+
+describe('the live of the picture-by-picture player, mirrored over an ad left in whole', () => {
+    test('starts when the ad is shown, stops on an ad-free stream or a reload, ends with the break', () => {
+        assert.equal(pbypMirrorAction({ __adswap: 'ad-shown', channel: 'c' }), 'start');
+        assert.equal(pbypMirrorAction({ __adswap: 'ad-start', channel: 'c' }), 'stop');
+        assert.equal(pbypMirrorAction({ __adswap: 'ad-swapped', channel: 'c', playerType: 'embed' }), 'stop');
+        assert.equal(pbypMirrorAction({ __adswap: 'ad-stripped', channel: 'c' }), 'stop');
+        assert.equal(pbypMirrorAction({ __adswap: 'reload-player', channel: 'c' }), 'stop');
+        assert.equal(pbypMirrorAction({ __adswap: 'ad-end', channel: 'c' }), 'end');
+    });
+
+    test('hides the small player without stopping its video', () => {
+        assert.match(PBYP_HIDDEN_CSS, /picture-by-picture-player/);
+        assert.match(PBYP_HIDDEN_CSS, /opacity: 0/);
+        assert.match(PBYP_HIDDEN_CSS, /position: absolute/);
+        assert.doesNotMatch(PBYP_HIDDEN_CSS, /display|visibility/);
+    });
 });
 
 describe('debugFlagSet', () => {
