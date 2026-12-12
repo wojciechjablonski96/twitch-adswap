@@ -46,7 +46,10 @@ another Twitch player, so the stream keeps playing instead of the ad.
    stream in the middle of a break leaves the player stuck on "channel offline".
 6. Backup streams are H.264 only. On 1440p and higher streams, which Twitch sends as HEVC, AdSwap
    first reloads the player on the H.264 qualities, so it can play the backup stream. Until the
-   reload is done, the ad segments are only stripped, so the screen does not go black.
+   reload is done, the ad segments are only stripped, so the screen does not go black. Two minutes
+   after the break, if no ad came, the player is reloaded back on 1440p+. If Twitch answers that
+   reload with a pre-roll, the player goes back to H.264 for it and the next try waits twice as long;
+   after three such pre-rolls the channel stays on H.264.
 7. When the ad break ends, a player on a backup stream stays on it: reloading it on the original
    stream would get a fresh pre-roll from Twitch. During some ads Twitch also plays the channel in a
    small picture-by-picture player whose stream is ad-free: when every backup stream has ads (as on a
@@ -130,8 +133,9 @@ localStorage.adswapDebug = '1';
   `backupPlayers` or adding new markers.
 - The backup stream may have a lower quality, for example 720p instead of 1080p60.
 - There may be a short stutter when switching between the original and the backup stream. On a
-  1440p+ stream the player is reloaded on the H.264 qualities when the first ad break starts, and
-  from then on plays at most 1080p. While the main player plays the picture-by-picture stream, the
+  1440p+ stream the player is reloaded on the H.264 qualities when an ad break starts, and plays at
+  most 1080p until it is reloaded back on 1440p+ a while after the break. If that reload gets a
+  pre-roll, the ad can show for a moment, until the player is back on H.264. While the main player plays the picture-by-picture stream, the
   quality is 360p at most.
 - The player reload uses Twitch's internal React components; if Twitch renames them, the reload is
   skipped (logged with `debug` on). It is also skipped while the player is paused. On a 1440p+

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { describe, mock, test } from 'node:test';
 import { DEFAULT_CONFIG, type Config } from '../src/config.ts';
 import {
     BYSTANDER_REFRESHES,
+    HEVC_RESTORE_MS,
     installWorkerHook,
+    MAX_HEVC_RESTORES,
     MAX_HOLD_MS,
     MAX_STALL_RELOADS,
+    PRE_ROLL_WINDOW_MS,
     STALL_TIMEOUT_MS,
 } from '../src/worker/hook.ts';
 import {
@@ -169,6 +172,109 @@ test('on an HEVC stream the player is reloaded on H.264 variants for the ad brea
     await text(scope, MAIN_MEDIA_URL);
     assert.deepEqual(scope.events.slice(-1), ['ad-end']);
     assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
+});
+
+describe('after an ad break on an HEVC stream', () => {
+    /** A 1440p player (padded URL) of the H.264 master. */
+    const AVC_1440 = MAIN_MEDIA_URL + ' '.repeat(3);
+
+    /** An HEVC player moved to the H.264 variants for an ad break that has just ended, at `Date.now()` 0. */
+    async function afterBreak() {
+        mock.timers.enable({ apis: ['Date'], now: 0 });
+        const scope = fakeScope();
+        const twitchFetch = scope.fetch;
+        scope.fetch = (input, init) =>
+            String(input).includes('sig=orig') ? Promise.resolve(new Response(HEVC_MASTER)) : twitchFetch(input, init);
+        installWorkerHook(scope, config);
+        await text(scope, USHER_URL);
+        await text(scope, HEVC_MEDIA_URL);
+        await text(scope, USHER_URL);
+        await text(scope, AVC_1440);
+        scope.twitch.mainHasAds = false;
+        await text(scope, AVC_1440);
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+        return scope;
+    }
+
+    const reloads = (scope: { events: string[] }) => scope.events.filter((e) => e === 'reload-player').length;
+
+    test('a 1440p player goes back to the HEVC variants once no ad came for a while', async (t) => {
+        t.after(() => mock.timers.reset());
+        const scope = await afterBreak();
+        const before = reloads(scope);
+        mock.timers.tick(HEVC_RESTORE_MS - 1);
+        await text(scope, AVC_1440);
+        assert.equal(reloads(scope), before);
+        assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
+
+        mock.timers.tick(1);
+        await text(scope, AVC_1440);
+        assert.equal(reloads(scope), before + 1);
+        assert.ok((await text(scope, USHER_URL)).includes('hvc1'));
+        // Once only.
+        await text(scope, HEVC_MEDIA_URL);
+        assert.equal(reloads(scope), before + 1);
+    });
+
+    test('a player at 1080p or less (no padded URL) stays on the H.264 variants', async (t) => {
+        t.after(() => mock.timers.reset());
+        const scope = await afterBreak();
+        const before = reloads(scope);
+        mock.timers.tick(HEVC_RESTORE_MS * 10);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), before);
+        assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
+    });
+
+    test('a pre-roll right after going back doubles the wait, and after a few the channel stays on H.264', async (t) => {
+        t.after(() => mock.timers.reset());
+        const scope = await afterBreak();
+        for (let failed = 0; failed < MAX_HEVC_RESTORES; failed++) {
+            const wait = HEVC_RESTORE_MS * 2 ** failed;
+            mock.timers.tick(wait - 1);
+            const before = reloads(scope);
+            await text(scope, AVC_1440);
+            assert.equal(reloads(scope), before, `no reload before ${wait} ms`);
+            mock.timers.tick(1);
+            await text(scope, AVC_1440);
+            assert.equal(reloads(scope), before + 1, `reload after ${wait} ms`);
+
+            // The fresh HEVC player gets a pre-roll: back on H.264 for it.
+            await text(scope, USHER_URL);
+            mock.timers.tick(PRE_ROLL_WINDOW_MS - 1);
+            scope.twitch.mainHasAds = true;
+            await text(scope, HEVC_MEDIA_URL);
+            assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
+            await text(scope, AVC_1440);
+            scope.twitch.mainHasAds = false;
+            await text(scope, AVC_1440);
+            assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+        }
+        const before = reloads(scope);
+        mock.timers.tick(HEVC_RESTORE_MS * 2 ** (MAX_HEVC_RESTORES + 2));
+        await text(scope, AVC_1440);
+        assert.equal(reloads(scope), before);
+    });
+
+    test('a mid-roll long after going back does not count against it', async (t) => {
+        t.after(() => mock.timers.reset());
+        const scope = await afterBreak();
+        mock.timers.tick(HEVC_RESTORE_MS);
+        await text(scope, AVC_1440);
+        await text(scope, USHER_URL);
+        mock.timers.tick(PRE_ROLL_WINDOW_MS);
+        scope.twitch.mainHasAds = true;
+        await text(scope, HEVC_MEDIA_URL);
+        await text(scope, USHER_URL);
+        await text(scope, AVC_1440);
+        scope.twitch.mainHasAds = false;
+        await text(scope, AVC_1440);
+        // Same wait as the first time.
+        const before = reloads(scope);
+        mock.timers.tick(HEVC_RESTORE_MS);
+        await text(scope, AVC_1440);
+        assert.equal(reloads(scope), before + 1);
+    });
 });
 
 describe('a pre-roll on a fresh HEVC player', () => {
