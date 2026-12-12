@@ -41,7 +41,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   - `TWITCH_AD_UI_CSS`: hides Twitch's ad notice (`[data-a-target="video-ad-label"]`, its parent `div` and
     `[data-a-target="video-ad-countdown"]`).
   - `hidesTwitchAdUi(event: WorkerEvent): boolean | null`: true on `ad-swapped` (an ad-free stream plays, but Twitch
-    still counts down its ad), false on `ad-start`, `ad-stripped` and `ad-end`, null on `reload-player`.
+    still counts down its ad), false on `ad-start`, `ad-stripped`, `ad-shown` and `ad-end`, null on `reload-player`.
   - `createTwitchAdUiHider(doc: Document): (hide: boolean) => void`: adds one `<style>` with `TWITCH_AD_UI_CSS` to
     `doc.head` (or the root element), removes it to show the notice again. Applied whatever `showBanner` is.
 
@@ -68,7 +68,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - The worker `message` listener is registered in the constructor, before Twitch's listener, and stops propagation of
   any message with a string `__adswap` field, so AdSwap events never reach Twitch code. Only messages accepted by
   `isWorkerEvent` are passed to `onEvent`; other AdSwap messages are dropped. Each patched worker tracks the channels
-  with a break in progress (from `ad-start` / `ad-swapped` / `ad-stripped` to `ad-end`); when it is terminated,
+  with a break in progress (from `ad-start` / `ad-swapped` / `ad-stripped` / `ad-shown` to `ad-end`); when it is terminated,
   `onEvent` receives an `ad-end` for each of them, so the banner never outlives its worker.
 - Captured headers are sent to a new patched worker only if at least one is known, and broadcast to all live patched
   workers whenever they change. Workers whose `postMessage` throws, or that are terminated, are dropped from the set.

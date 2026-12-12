@@ -25,6 +25,8 @@ export type WorkerEvent =
     | { __adswap: 'ad-start'; channel: string }
     | { __adswap: 'ad-swapped'; channel: string; playerType: string }
     | { __adswap: 'ad-stripped'; channel: string }
+    /** No ad-free source: the player is served the ad. */
+    | { __adswap: 'ad-shown'; channel: string }
     | { __adswap: 'ad-end'; channel: string }
     /**
      * Asks the page to reload Twitch's player (codec change, or back from a backup stream). `stalledSince` is set when
@@ -37,6 +39,7 @@ const WORKER_EVENT_TYPES: ReadonlySet<string> = new Set<WorkerEvent['__adswap']>
     'ad-start',
     'ad-swapped',
     'ad-stripped',
+    'ad-shown',
     'ad-end',
     'reload-player',
 ]);

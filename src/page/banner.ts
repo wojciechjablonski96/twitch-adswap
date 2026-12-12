@@ -11,6 +11,8 @@ export function bannerText(event: WorkerEvent): string | null {
             return `Ad blocked (backup stream: ${event.playerType})`;
         case 'ad-stripped':
             return 'Ad removed: the video may pause for a few seconds';
+        case 'ad-shown':
+            return 'No ad-free stream right now: the ad plays';
         case 'ad-end':
         case 'reload-player':
             return null;
@@ -54,6 +56,7 @@ export function hidesTwitchAdUi(event: WorkerEvent): boolean | null {
             return true;
         case 'ad-start':
         case 'ad-stripped':
+        case 'ad-shown':
         case 'ad-end':
             return false;
         case 'reload-player':
