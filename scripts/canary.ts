@@ -1,0 +1,169 @@
+// Checks, with no browser, that Twitch still answers the requests the worker makes the way the worker expects:
+// access tokens for the site and for every backup player type, master and media playlists, and ad markers.
+// Run by the scheduled Canary workflow, so a change on Twitch's side shows as a failed run.
+
+import { appendFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { DEFAULT_CONFIG, type Config } from '../src/config.ts';
+import { createBackupFinder, type StreamInfo } from '../src/worker/backup.ts';
+import { hasAds, parseMasterPlaylist } from '../src/worker/playlist.ts';
+
+/** The player type and platform of the twitch.tv player itself: the stream ads are stitched into. */
+export const SITE_PLAYER = { playerType: 'site', platform: 'web' } as const;
+
+/** How many of the top live channels are tried before giving up. */
+export const MAX_CHANNELS = 3;
+
+const TOP_STREAMS_QUERY = 'query { streams(first: 5) { edges { node { broadcaster { login } } } } }';
+
+export type Level = 'ok' | 'warn' | 'fail';
+
+export interface Check {
+    level: Level;
+    message: string;
+}
+
+export interface CanaryDeps {
+    fetch: typeof globalThis.fetch;
+    config?: Config;
+    /** Channels to check instead of the top live ones. */
+    channels?: string[];
+}
+
+/** The master playlist URL the site requests (the worker replaces its token and signature). */
+export function masterUrl(channel: string): string {
+    return (
+        `https://usher.ttvnw.net/api/channel/hls/${channel}.m3u8` +
+        '?allow_source=true&fast_bread=true&player_backend=mediaplayer&playlist_include_framerate=true' +
+        '&supported_codecs=avc1&sig=&token='
+    );
+}
+
+/** Logins of the top live channels, from the public GQL API. */
+export async function topChannels(fetch: typeof globalThis.fetch, clientId: string): Promise<string[]> {
+    const res = await fetch('https://gql.twitch.tv/gql', {
+        method: 'POST',
+        headers: { 'Client-ID': clientId, 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({ query: TOP_STREAMS_QUERY }),
+    });
+    if (!res.ok) throw new Error(`top streams query answered ${res.status}`);
+    const json = (await res.json()) as {
+        data?: { streams?: { edges?: { node?: { broadcaster?: { login?: string } | null } }[] } };
+    };
+    return (json.data?.streams?.edges ?? []).flatMap((e) => e.node?.broadcaster?.login ?? []);
+}
+
+/** `#EXTINF` lines of a media playlist, and how many of them are titled `live` (ad segments are not). */
+export function segments(text: string): { total: number; live: number } {
+    const lines = text.split('\n').filter((l) => l.startsWith('#EXTINF'));
+    return { total: lines.length, live: lines.filter((l) => l.includes(',live')).length };
+}
+
+/** Checks one channel. Returns null if its site stream cannot be fetched (it may have gone offline). */
+export async function checkChannel(
+    channel: string,
+    fetch: typeof globalThis.fetch,
+    config: Config,
+): Promise<Check[] | null> {
+    const players = [SITE_PLAYER, ...config.backupPlayers];
+    const errors: string[] = [];
+    const finder = createBackupFinder({
+        config: { ...config, backupPlayers: players },
+        fetch,
+        getHeaders: () => ({}),
+        log: (...args) => errors.push(args.map(String).join(' ')),
+    });
+    const info: StreamInfo = {
+        channel,
+        masterUrl: masterUrl(channel),
+        variants: [],
+        backupVariants: new Map(),
+        lastGoodPlayer: null,
+        inAd: false,
+    };
+    const fetched = await Promise.all(players.map((p) => finder.fetchBackupPlaylist(info, p.playerType)));
+    const site = fetched[0];
+    if (!site) return null;
+
+    const checks: Check[] = [];
+    const add = (level: Level, message: string) => checks.push({ level, message });
+
+    const siteVariants = info.backupVariants.get(SITE_PLAYER.playerType) ?? [];
+    add(
+        siteVariants.every((v) => v.height > 0) ? 'ok' : 'fail',
+        `${channel}: site master playlist has ${siteVariants.length} variants (${siteVariants.map((v) => v.height).join(', ')}p)`,
+    );
+
+    const cleanBackups: string[] = [];
+    for (const [i, player] of players.entries()) {
+        const playlist = fetched[i];
+        const name = `${channel} ${player.playerType}/${player.platform}`;
+        if (!playlist) {
+            add('fail', `${name}: no media playlist (token, master or media request failed)`);
+            continue;
+        }
+        const ads = hasAds(playlist.text, config.adMarkers);
+        const { total, live } = segments(playlist.text);
+        if (total === 0) {
+            add('fail', `${name}: media playlist has no #EXTINF segment`);
+            continue;
+        }
+        // Segments not titled `live` are ads: the markers must see them, or the worker lets them through; and
+        // stripping ads keeps only `live` segments, so a format change there would empty every playlist.
+        if (live < total && !ads) {
+            add('fail', `${name}: ${total - live} of ${total} segments are not titled live, but no ad marker matches`);
+            continue;
+        }
+        if (player !== SITE_PLAYER && !ads) cleanBackups.push(player.playerType);
+        add('ok', `${name}: ${playlist.height}p, ${total} segments, ${ads ? 'ads' : 'no ads'}`);
+    }
+
+    if (!hasAds(site.text, config.adMarkers)) {
+        add('warn', `${channel}: the site stream has no ad right now: ad detection was not exercised`);
+    } else if (cleanBackups.length === 0) {
+        add('warn', `${channel}: the site stream has ads and no backup is ad-free: the ad would be left in`);
+    } else {
+        add('ok', `${channel}: the site stream has ads; ad-free backups: ${cleanBackups.join(', ')}`);
+    }
+    for (const error of errors) add('warn', `${channel}: ${error}`);
+    return checks;
+}
+
+/** Runs every check: the top live channels (or `channels`) are tried in turn until one can be played. */
+export async function runCanary({ fetch, config = DEFAULT_CONFIG, channels }: CanaryDeps): Promise<Check[]> {
+    let candidates = channels;
+    if (!candidates) {
+        try {
+            candidates = await topChannels(fetch, config.clientId);
+        } catch (err) {
+            return [{ level: 'fail', message: `cannot list live channels: ${String(err)}` }];
+        }
+    }
+    const tried: string[] = [];
+    for (const channel of candidates.slice(0, MAX_CHANNELS)) {
+        tried.push(channel);
+        const checks = await checkChannel(channel, fetch, config);
+        if (checks) return checks;
+    }
+    return [
+        {
+            level: 'fail',
+            message: `no site stream could be fetched (tried: ${tried.join(', ') || 'no live channel'})`,
+        },
+    ];
+}
+
+/** The checks as a Markdown list, for the job summary. */
+export function report(checks: readonly Check[]): string {
+    const icon: Record<Level, string> = { ok: '✅', warn: '⚠️', fail: '❌' };
+    return ['## Twitch canary', '', ...checks.map((c) => `- ${icon[c.level]} ${c.message}`), ''].join('\n');
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+    const channels = process.argv.slice(2);
+    const checks = await runCanary({ fetch, channels: channels.length ? channels : undefined });
+    const text = report(checks);
+    console.log(text);
+    if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text);
+    if (checks.some((c) => c.level === 'fail')) process.exitCode = 1;
+}

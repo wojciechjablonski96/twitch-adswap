@@ -1,0 +1,29 @@
+name: Canary
+
+# Checks, with no browser, that Twitch still answers the requests the worker makes the way the worker expects
+# (scripts/canary.ts). A failed run means Twitch changed something: GitHub emails the failure, and the job summary
+# lists the checks.
+on:
+  schedule:
+    - cron: '17 6 * * *' # every day, 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      channels:
+        description: Channels to check, separated by spaces (default the top live ones)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check Twitch
+        env:
+          CHANNELS: ${{ inputs.channels }}
+        run: node scripts/canary.ts $CHANNELS

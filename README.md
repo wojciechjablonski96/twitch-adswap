@@ -183,6 +183,7 @@ npm run typecheck     # tsc
 npm run format        # prettier
 npm run format:check  # prettier, without writing
 npm run check         # format check + typecheck + tests
+npm run canary        # live check of Twitch's APIs and playlists (needs network)
 ```
 
 CI runs `format:check`, `typecheck`, `test:coverage` and `build`, then the SonarQube analysis.
@@ -191,6 +192,12 @@ CI runs `format:check`, `typecheck`, `test:coverage` and `build`, then the Sonar
 # before pushing, the closest local equivalent of CI:
 npm run check && npm run build
 ```
+
+The **Canary** workflow (`.github/workflows/canary.yml`) runs `scripts/canary.ts` every day, and on demand from
+the Actions tab. With no browser, it asks Twitch for the site's stream and for each backup player type of a top live
+channel, the same way the worker does, and checks the access tokens, the playlists, the `live` segment titles and the
+ad markers. A failed run means Twitch changed something the worker relies on; the job summary lists the checks. It
+cannot see the page (selectors, the player, the banner): check those on Twitch with `localStorage.adswapDebug = '1'`.
 
 ### Layout
 
