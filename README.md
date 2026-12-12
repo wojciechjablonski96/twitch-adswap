@@ -51,7 +51,9 @@ another Twitch player, so the stream keeps playing instead of the ad.
    reload with a pre-roll, the player goes back to H.264 for it and the next try waits twice as long;
    after three such pre-rolls the channel stays on H.264.
 7. When the ad break ends, a player on a backup stream stays on it: reloading it on the original
-   stream would get a fresh pre-roll from Twitch. During some ads Twitch also plays the channel in a
+   stream would get a fresh pre-roll from Twitch. If that backup has a lower quality than the one
+   picked (e.g. 360p instead of 1080p), the player is reloaded on the original stream two minutes
+   after the break, with the same waits as the return to 1440p+ (step 6). During some ads Twitch also plays the channel in a
    small picture-by-picture player whose stream is ad-free: when every backup stream has ads (as on a
    pre-roll), the main player plays that stream instead, and goes back to its own once the break is
    over. The segment numbers are kept continuous across these streams, so the player never stalls on

@@ -16,8 +16,13 @@ export interface StreamInfo {
     inAd: boolean;
 }
 
-export interface CleanPlaylist {
+/** A backup media playlist, and the height of its variant (a backup may not have the quality the player asks). */
+export interface BackupPlaylist {
     text: string;
+    height: number;
+}
+
+export interface CleanPlaylist extends BackupPlaylist {
     playerType: string;
 }
 
@@ -125,9 +130,14 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
      * The media playlist of one backup player type, ads or not, or null if it cannot be fetched. Used to stay on the
      * backup that was spliced in: going back to the original stream in the middle of a break stalls the player.
      */
-    async function fetchBackupPlaylist(info: StreamInfo, playerType: string, wanted?: Variant): Promise<string | null> {
+    async function fetchBackupPlaylist(
+        info: StreamInfo,
+        playerType: string,
+        wanted?: Variant,
+    ): Promise<BackupPlaylist | null> {
         const backup = config.backupPlayers.find((b) => b.playerType === playerType);
-        return backup ? ((await fetchBackup(info, backup, wanted))?.text ?? null) : null;
+        const fetched = backup ? await fetchBackup(info, backup, wanted) : null;
+        return fetched && { text: fetched.text, height: fetched.variant.height };
     }
 
     /** The media playlist of one backup player type and its variant, or null. */
@@ -170,7 +180,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
             log('ad-free backup:', backup.playerType, `${variant.height}p`);
         }
         info.lastGoodPlayer = backup.playerType;
-        return { text, playerType: backup.playerType };
+        return { text, height: variant.height, playerType: backup.playerType };
     }
 
     return { findCleanPlaylist, fetchBackupPlaylist };

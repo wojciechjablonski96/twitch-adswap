@@ -83,7 +83,7 @@ test('the backups are all requested at once, not one after the other', async () 
     await text(scope, MAIN_MEDIA_URL);
     const requests = scope.twitch.requests.slice(before);
     const lastToken = requests.length - 1 - [...requests].reverse().findIndex((url) => url.includes('gql.twitch.tv'));
-    const firstPlaylist = requests.findIndex((url) => url.includes('backup720'));
+    const firstPlaylist = requests.findIndex((url) => url.includes('backup.m3u8'));
     assert.equal(scope.twitch.gqlBodies.length, 2);
     assert.ok(lastToken < firstPlaylist, 'both tokens are requested before any backup playlist');
 });
@@ -110,7 +110,7 @@ test('after the break the player stays on the backup, with no reload that would 
     for (let i = 0; i < 3; i++) {
         const before = scope.twitch.requests.length;
         assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
-        assert.ok(scope.twitch.requests.slice(before).some((url) => url.includes('backup720')));
+        assert.ok(scope.twitch.requests.slice(before).some((url) => url.includes('backup.m3u8')));
     }
     // The backup gets ads after the break: they are stripped, with no notice (no ad-end would take it down).
     scope.twitch.backupHasAds = true;
@@ -179,9 +179,9 @@ describe('after an ad break on an HEVC stream', () => {
     const AVC_1440 = MAIN_MEDIA_URL + ' '.repeat(3);
 
     /** An HEVC player moved to the H.264 variants for an ad break that has just ended, at `Date.now()` 0. */
-    async function afterBreak() {
+    async function afterBreak(overrides: Partial<FakeTwitch> = {}) {
         mock.timers.enable({ apis: ['Date'], now: 0 });
-        const scope = fakeScope();
+        const scope = fakeScope(overrides);
         const twitchFetch = scope.fetch;
         scope.fetch = (input, init) =>
             String(input).includes('sig=orig') ? Promise.resolve(new Response(HEVC_MASTER)) : twitchFetch(input, init);
@@ -218,7 +218,8 @@ describe('after an ad break on an HEVC stream', () => {
 
     test('a player at 1080p or less (no padded URL) stays on the H.264 variants', async (t) => {
         t.after(() => mock.timers.reset());
-        const scope = await afterBreak();
+        // A backup as good as the player asks: nothing to go back for.
+        const scope = await afterBreak({ backupHeight: 1080 });
         const before = reloads(scope);
         mock.timers.tick(HEVC_RESTORE_MS * 10);
         await text(scope, MAIN_MEDIA_URL);
@@ -274,6 +275,74 @@ describe('after an ad break on an HEVC stream', () => {
         mock.timers.tick(HEVC_RESTORE_MS);
         await text(scope, AVC_1440);
         assert.equal(reloads(scope), before + 1);
+    });
+});
+
+describe('after an ad break on a backup of a lower quality than the player asks', () => {
+    /** A 1080p player left on the 720p backup by an ad break that has just ended, at `Date.now()` 0. */
+    async function afterBreak(overrides: Partial<FakeTwitch> = {}) {
+        mock.timers.enable({ apis: ['Date'], now: 0 });
+        const scope = await hooked(overrides);
+        await text(scope, MAIN_MEDIA_URL);
+        scope.twitch.mainHasAds = false;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end']);
+        return scope;
+    }
+
+    const reloads = (scope: { events: string[] }) => scope.events.filter((e) => e === 'reload-player').length;
+
+    test('the player is reloaded on the original stream once no ad came for a while', async (t) => {
+        t.after(() => mock.timers.reset());
+        const scope = await afterBreak();
+        mock.timers.tick(HEVC_RESTORE_MS - 1);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), 0);
+
+        mock.timers.tick(1);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), 1);
+        // Once only, until the reload lands.
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), 1);
+
+        // The reloaded player plays the original stream.
+        await text(scope, USHER_URL);
+        const before = scope.twitch.requests.length;
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.ok(!scope.twitch.requests.slice(before).some((url) => url.includes('backup')));
+    });
+
+    test('a player on a backup as good as it asks stays on it', async (t) => {
+        t.after(() => mock.timers.reset());
+        const scope = await afterBreak({ backupHeight: 1080 });
+        mock.timers.tick(HEVC_RESTORE_MS * 10);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), 0);
+    });
+
+    test('a pre-roll right after the reload doubles the wait', async (t) => {
+        t.after(() => mock.timers.reset());
+        const scope = await afterBreak();
+        mock.timers.tick(HEVC_RESTORE_MS);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), 1);
+
+        // The fresh player gets a pre-roll, played on the backup again.
+        await text(scope, USHER_URL);
+        mock.timers.tick(PRE_ROLL_WINDOW_MS - 1);
+        scope.twitch.mainHasAds = true;
+        await text(scope, MAIN_MEDIA_URL);
+        scope.twitch.mainHasAds = false;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.deepEqual(scope.events.slice(-3), ['ad-start', 'ad-swapped', 'ad-end']);
+
+        mock.timers.tick(2 * HEVC_RESTORE_MS - 1);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), 1);
+        mock.timers.tick(1);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), 2);
     });
 });
 
@@ -698,7 +767,7 @@ for (const [what, broken] of [
     test(`if the backup stream ${what}, ad segments are stripped`, async () => {
         const scope = fakeScope();
         const twitchFetch = scope.fetch;
-        scope.fetch = (input, init) => (String(input).includes('backup720') ? broken() : twitchFetch(input, init));
+        scope.fetch = (input, init) => (String(input).includes('backup.m3u8') ? broken() : twitchFetch(input, init));
         installWorkerHook(scope, config);
         await text(scope, USHER_URL);
 

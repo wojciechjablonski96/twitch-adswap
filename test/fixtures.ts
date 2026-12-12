@@ -25,10 +25,14 @@ export const HEVC_MASTER =
     MAIN_MEDIA_URL +
     '\n';
 
-export const BACKUP_MASTER =
-    '#EXTM3U\n' +
-    '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,FRAME-RATE=30.000,VIDEO="720p30"\n' +
-    'https://weaver/backup720.m3u8\n';
+/** The master playlist of a backup stream, with one variant `height` high, for the player type `playerType`. */
+export function backupMaster(height: number, playerType: string): string {
+    return (
+        '#EXTM3U\n' +
+        `#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=${(height * 16) / 9}x${height},FRAME-RATE=30.000,VIDEO="${height}p30"\n` +
+        `https://weaver/backup.m3u8?type=${playerType}\n`
+    );
+}
 
 export const AD_PLAYLIST =
     '#EXTM3U\n' +
@@ -53,6 +57,8 @@ export interface FakeTwitch {
     gqlFails: boolean;
     /** Whether the backup media playlist answers with an error. */
     backupFails: boolean;
+    /** The height of the only variant of the backup streams. */
+    backupHeight: number;
     requests: string[];
     gqlBodies: { variables: { playerType: string } }[];
     gqlHeaders: Headers[];
@@ -74,10 +80,10 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
         if (host === 'usher.ttvnw.net') {
             if (!url.includes('sig=s')) return new Response(MASTER);
             const playerType = new URL(url).searchParams.get('token')!.slice(2);
-            return new Response(BACKUP_MASTER.replace('backup720.m3u8', `backup720.m3u8?type=${playerType}`));
+            return new Response(backupMaster(state.backupHeight, playerType));
         }
         if (url.includes('main')) return new Response(state.mainHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
-        if (url.includes('backup720')) {
+        if (url.includes('backup.m3u8')) {
             if (state.backupFails) return new Response('', { status: 404 });
             const playerType = new URL(url).searchParams.get('type') ?? '';
             const ads = state.backupHasAds || state.adPlayerTypes.includes(playerType);
@@ -104,6 +110,7 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
         adPlayerTypes: [],
         gqlFails: false,
         backupFails: false,
+        backupHeight: 720,
         requests: [],
         gqlBodies: [],
         gqlHeaders: [],
