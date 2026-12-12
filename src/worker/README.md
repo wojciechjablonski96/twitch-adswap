@@ -23,7 +23,8 @@ source and sets the configuration global before it runs.
   - `interface CleanPlaylist { text; playerType }`.
   - `interface BackupDeps { config; fetch; getHeaders; log }`.
   - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, fetchBackupPlaylist }`:
-    `findCleanPlaylist(info: StreamInfo, wanted?: Variant): Promise<CleanPlaylist | null>`, and
+    `findCleanPlaylist(info: StreamInfo, wanted?: Variant, except?: string): Promise<CleanPlaylist | null>` (`except`
+    leaves out one player type: the backup a player is on, which got ads of its own), and
     `fetchBackupPlaylist(info, playerType, wanted?): Promise<string | null>`, the media playlist of one configured
     backup player type whether it has ads or not (null if it cannot be fetched or the type is not configured).
 - `playlist.ts` (pure HLS helpers, no I/O):
@@ -65,7 +66,9 @@ source and sets the configuration global before it runs.
   do. Bystander refreshes do not touch `lastFetch` or the stall watchdog.
 - Once a backup is swapped in during a break (`swappedPlayer`, and `MasterPlaylist.backup` for that player), later ad
   refreshes only use that backup (`fetchBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else
-  the ad-free playlist of another player (below), else stripped (`ad-stripped`). If it cannot be fetched,
+  another ad-free backup (`findCleanPlaylist` without that player type), which becomes the player's backup
+  (`ad-swapped`; `renumber` keeps the segment numbers continuous), else the ad-free playlist of another player
+  (below), else stripped (`ad-stripped`). If it cannot be fetched,
   `swappedPlayer` is cleared, `reload-player` is emitted and the original playlist is stripped. The original playlist
   is never served after a backup without a `reload-player` first: a player stays on its backup after the break too,
   as long as the backup answers (`ownOrBackup`; two failures in a row clear it and emit `reload-player`).

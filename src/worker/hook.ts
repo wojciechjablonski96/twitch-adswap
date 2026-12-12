@@ -3,7 +3,7 @@
 import type { Config } from '../config.ts';
 import { createLogger } from '../log.ts';
 import { isAdSwapMessage, type GqlHeaders, type HeadersMessage, type WorkerEvent } from '../messages.ts';
-import { createBackupFinder, type StreamInfo } from './backup.ts';
+import { createBackupFinder, type CleanPlaylist, type StreamInfo } from './backup.ts';
 import {
     buildAvcMaster,
     createSequenceTrack,
@@ -464,7 +464,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         }
 
         // Once a backup is spliced in, stay on it: going back to the original stream in the middle of a break leaves
-        // the player stuck on "channel offline". When the backup gets ads too, strip them.
+        // the player stuck on "channel offline". When the backup gets ads of its own, move to another ad-free backup
+        // (`renumber` keeps the segment numbers continuous), else to another player's ad-free playlist, else strip
+        // them: stripping holds the player on its last live segment, with a spinner, until those ads are over.
         const swapped = master.backup ?? state.swappedPlayer;
         if (swapped) {
             const backup = await fetchBackupPlaylist(info, swapped, wanted);
@@ -473,6 +475,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 master.backup = swapped;
                 state.swappedPlayer ??= swapped;
                 if (hasAds(backup, config.adMarkers)) {
+                    const clean = await findCleanPlaylist(info, wanted, swapped);
+                    if (clean) return swapTo(state, master, wanted, clean);
                     return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, backup);
                 }
                 notify({ __adswap: 'ad-swapped', channel: info.channel, playerType: swapped });
@@ -490,14 +494,22 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         }
 
         const clean = await findCleanPlaylist(info, wanted);
-        if (clean) {
-            state.swappedPlayer = clean.playerType;
-            master.backup = clean.playerType;
-            master.serving = describe(clean.playerType, wanted);
-            notify({ __adswap: 'ad-swapped', channel: info.channel, playerType: clean.playerType });
-            return clean.text;
-        }
+        if (clean) return swapTo(state, master, wanted, clean);
         return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, text);
+    }
+
+    /** Puts `master` on the ad-free backup `clean`, which the player then stays on. */
+    function swapTo(
+        state: ChannelState,
+        master: MasterPlaylist,
+        wanted: Variant | undefined,
+        clean: CleanPlaylist,
+    ): string {
+        state.swappedPlayer = clean.playerType;
+        master.backup = clean.playerType;
+        master.serving = describe(clean.playerType, wanted);
+        notify({ __adswap: 'ad-swapped', channel: state.info.channel, playerType: clean.playerType });
+        return clean.text;
     }
 
     scope.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

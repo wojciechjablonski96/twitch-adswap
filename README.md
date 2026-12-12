@@ -36,8 +36,9 @@ another Twitch player, so the stream keeps playing instead of the ad.
 5. If every backup stream has ads too, AdSwap strips the ad segments. The ad isn't shown, but
    the video may stall for as long as the ad lasts. If the stream has nothing but ads (for example
    a pre-roll right after loading the page), the ad is left in: removing it would leave the player
-   on "channel offline". Once a backup stream is used, AdSwap stays on it
-   until the ad break ends, and strips its ad segments if it gets ads too: going back to the original
+   on "channel offline". Once a backup stream is used, AdSwap does not go back
+   to the original stream until the ad break ends. If that backup gets ads too, AdSwap moves to another ad-free
+   backup stream, and strips the ads only when none is left: going back to the original
    stream in the middle of a break leaves the player stuck on "channel offline".
 6. Backup streams are H.264 only. On 1440p and higher streams, which Twitch sends as HEVC, AdSwap
    first reloads the player on the H.264 qualities, so it can play the backup stream. Until the
