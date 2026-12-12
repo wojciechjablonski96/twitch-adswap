@@ -54,8 +54,8 @@ source and sets the configuration global before it runs.
 - `StreamInfo.backupVariants` is kept from one ad break to the next: a freshly requested backup playlist starts with a
   pre-roll of its own, an older one is past it. A backup entry is deleted when its media playlist answers with an error
   or a request for that backup throws, and is requested again next time.
-- Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `swappedPlayer`, and the
-  stall watchdog) outlives master playlists: each new master of a channel replaces `info` and `avcMaster` but keeps
+- Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `breakEndedAt`, `hevcRestoredAt`,
+  `failedHevcRestores`, `swappedPlayer`, and the stall watchdog) outlives master playlists: each new master of a channel replaces `info` and `avcMaster` but keeps
   `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
   `avcMaster` exists, master requests are answered with `avcMaster`.
 - Every master fetch is a player of its own (`MasterPlaylist`: its variants and the last `adBreak` in which one of its
@@ -106,7 +106,12 @@ source and sets the configuration global before it runs.
   swap can only happen on a later refresh, once the reloaded player requests an H.264 variant. (b) right after `ad-end`
   if the player was served an all-ads playlist in the break (`adsShown`, see above); a player on a backup or on the
   H.264 variants stays there. (c) when the spliced backup is lost, and by the
-  stall watchdog (see above). A break in which no ad was left in emits no `reload-player` at its end.
+  stall watchdog (see above). (d) to go back to the HEVC variants: on an ad-free refresh outside a break, while
+  `useAvcMaster` is set, when the requested URL has trailing spaces (an HEVC slot of `avcMaster`, so the player wants
+  1440p or more) and `HEVC_RESTORE_MS * 2 ** failedHevcRestores` (2 min, doubled per failure) have passed since
+  `breakEndedAt`. It clears `useAvcMaster` and sets `hevcRestoredAt`. An ad break that starts less than
+  `PRE_ROLL_WINDOW_MS` (60 s) after it counts as a pre-roll caused by it (`failedHevcRestores`); after
+  `MAX_HEVC_RESTORES` (3) the channel stays on H.264 until it is left. A break in which no ad was left in emits no `reload-player` at its end.
 - `findCleanPlaylist` requests every backup in `config.backupPlayers` at once, and returns the first ad-free one in
   configured order, except that `info.lastGoodPlayer` comes first. It returns as soon as that one is known: the
   requests still pending go on, and only fill the variant cache. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false. A backup is skipped without
