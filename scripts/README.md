@@ -4,7 +4,8 @@
 
 Node build tooling, run directly as TypeScript by Node 24 (`npm run build`, `npm run dev`). `build.ts` bundles `src/`
 with esbuild into the userscript, the uBlock Origin resource and the Chrome and Firefox extensions; `zip.ts` packs the
-extensions; `icon.ts` draws the logo; `dev.ts` rebuilds on change and serves the output locally.
+extensions; `icon.ts` draws the logo; `dev.ts` rebuilds on change and serves the output locally; `canary.ts` checks
+that Twitch still answers the worker's requests as expected.
 
 ## Interface
 
@@ -34,6 +35,20 @@ extensions; `icon.ts` draws the logo; `dev.ts` rebuilds on change and serves the
     apart. `BETA_TAG` (`beta`) is the GitHub pre-release of the beta builds.
   - CLI: `node scripts/build.ts [--dev | --beta <n>]` builds and writes `dist/`.
 - `dev.ts` (CLI only, no exports): `npm run dev`.
+- `canary.ts`:
+  - `SITE_PLAYER` (`site`/`web`, the stream ads are stitched into), `MAX_CHANNELS = 3`.
+  - `type Level = 'ok' | 'warn' | 'fail'`, `interface Check { level; message }`,
+    `interface CanaryDeps { fetch; config?; channels? }`.
+  - `masterUrl(channel)`: the usher master playlist URL of a channel.
+  - `topChannels(fetch, clientId): Promise<string[]>`: logins of the top live channels (public GQL `streams`).
+  - `segments(text)`: `{ total, live }`, the `#EXTINF` lines of a media playlist and those titled `live`.
+  - `checkChannel(channel, fetch, config): Promise<Check[] | null>`: fetches the media playlist of `SITE_PLAYER`
+    and of every backup player type through the worker's `createBackupFinder`; null if the site's cannot be fetched.
+  - `runCanary(deps): Promise<Check[]>`: `checkChannel` on `channels` (default `topChannels`) until one is playable,
+    at most `MAX_CHANNELS`.
+  - `report(checks): string`: the checks as a Markdown list.
+  - CLI: `node scripts/canary.ts [channel...]` (`npm run canary`) prints the report, appends it to
+    `$GITHUB_STEP_SUMMARY` if set, and exits 1 if a check failed.
 
 ## Invariants
 
@@ -64,6 +79,8 @@ extensions; `icon.ts` draws the logo; `dev.ts` rebuilds on change and serves the
 
 - `build.ts`: reads `package.json`; `writeDist` creates `dist/` and writes `dist/twitch-adswap.user.js`,
   `dist/twitch-adswap-ublock.js`, `dist/twitch-adswap-<browser>.zip`, and replaces `dist/extension-<browser>/`.
+- `canary.ts` (CLI): requests to `gql.twitch.tv` (top streams, access tokens), usher and the playlist hosts, with
+  the public Client-ID only: no login and none of the site's headers. Appends to `$GITHUB_STEP_SUMMARY` if set.
 - `dev.ts`: starts watching `src/` recursively and starts an HTTP server on `127.0.0.1` at `PORT` (default `8787`,
   `Cache-Control: no-store`), then runs a first build. Until that build finishes, the server returns the files of an
   earlier build, or 503 if there are none. Every change in `src/` rebuilds with `dev: true` (100 ms debounce) and
@@ -72,4 +89,4 @@ extensions; `icon.ts` draws the logo; `dev.ts` rebuilds on change and serves the
 ## Verification
 
 - Run: `npm test` (build tests are in `test/build.test.ts`, ZIP tests in `test/zip.test.ts`, logo
-  tests in `test/icon.test.ts`)
+  tests in `test/icon.test.ts`, canary tests in `test/canary.test.ts`); `npm run canary` against live Twitch
