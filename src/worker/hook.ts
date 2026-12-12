@@ -43,6 +43,15 @@ export const MAX_STALL_RELOADS = 3;
 export const BYSTANDER_REFRESHES = 6;
 /** Players of a channel kept after they are gone, for their ad-free playlist. */
 const MAX_MASTERS = 4;
+/**
+ * After an ad break, a player moved to the H.264 variants for it (at most 1080p) is reloaded on the HEVC ones (1440p
+ * and up) once this long has passed with no ad. Twitch usually holds pre-rolls back for a while after a mid-roll.
+ */
+export const HEVC_RESTORE_MS = 2 * 60_000;
+/** A break that starts this soon after that reload is the fresh player's pre-roll: the next wait doubles. */
+export const PRE_ROLL_WINDOW_MS = 60_000;
+/** Pre-rolls after such reloads before a channel stays on the H.264 variants until the page is reloaded. */
+export const MAX_HEVC_RESTORES = 3;
 
 /** The token fields of a master playlist URL that tell the player type and the ads, for the debug log. */
 function describeToken(url: string): string {
@@ -115,6 +124,12 @@ interface ChannelState {
     avcMaster: string | null;
     /** Whether master playlist requests are answered with `avcMaster`. */
     useAvcMaster: boolean;
+    /** `Date.now()` at the end of the last ad break. */
+    breakEndedAt: number;
+    /** `Date.now()` of the last reload back on the HEVC variants. */
+    hevcRestoredAt: number;
+    /** Reloads back on the HEVC variants that were met by a pre-roll. */
+    failedHevcRestores: number;
     /** The player type of the backup spliced in during the current ad break, if any. */
     swappedPlayer: string | null;
     /** `Date.now()` of the last media playlist request. */
@@ -205,6 +220,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             info,
             avcMaster: null,
             useAvcMaster: false,
+            breakEndedAt: 0,
+            hevcRestoredAt: -Infinity,
+            failedHevcRestores: 0,
             swappedPlayer: null,
             lastFetch: 0,
             watchdog: null,
@@ -293,6 +311,21 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     function reload(state: ChannelState, master: MasterPlaylist): void {
         state.masters = state.masters.filter((m) => m !== master);
         notify({ __adswap: 'reload-player', channel: state.info.channel });
+    }
+
+    /**
+     * True when the player of a channel moved to the H.264 variants for an ad break should go back to the HEVC ones:
+     * it asks for a variant that is HEVC in the original master (`wantsHevc`), and the break has been over for
+     * `HEVC_RESTORE_MS`, doubled for each earlier attempt that a pre-roll met.
+     */
+    function shouldRestoreHevc(state: ChannelState, wantsHevc: boolean): boolean {
+        return (
+            wantsHevc &&
+            state.useAvcMaster &&
+            !state.info.inAd &&
+            state.failedHevcRestores < MAX_HEVC_RESTORES &&
+            Date.now() - state.breakEndedAt >= HEVC_RESTORE_MS * 2 ** state.failedHevcRestores
+        );
     }
 
     /** "<type> <height>p", for the debug log. */
@@ -394,6 +427,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         state: ChannelState,
         master: MasterPlaylist,
         text: string,
+        wantsHevc: boolean,
     ): Promise<string> {
         const { info } = state;
         master.serving = 'original';
@@ -419,6 +453,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 );
                 info.inAd = false;
                 state.swappedPlayer = null;
+                state.breakEndedAt = Date.now();
                 notify({ __adswap: 'ad-end', channel: info.channel });
                 // A player that was shown ad segments stays in Twitch's ad UI: only a reload clears it. The fresh
                 // player may get a pre-roll, and be shown ads again if no backup is ad-free yet: once in a row only.
@@ -430,8 +465,15 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 }
                 if (!master.adsShown) state.adUiReloads = 0;
             }
-            // No reload back to the original stream: Twitch would give the fresh player ads again. A player on a
-            // backup (or on the H.264 variants) stays there.
+            // No reload back to the original stream right away: Twitch would give the fresh player ads again. A player
+            // on a backup (or on the H.264 variants) stays there, except that one which wants 1440p or more goes back
+            // to the HEVC variants after a while. It plays its current stream until the reload lands.
+            if (shouldRestoreHevc(state, wantsHevc)) {
+                log(`player #${master.id}: no ad for a while, reloading it on the HEVC variants`);
+                state.useAvcMaster = false;
+                state.hevcRestoredAt = Date.now();
+                reload(state, master);
+            }
             return ownOrBackup(state, master, wanted, text);
         }
 
@@ -442,6 +484,10 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             // an older one is past it. One that expired fails, and is then requested again.
             notify({ __adswap: 'ad-start', channel: info.channel });
             log(`break started by player #${master.id}`);
+            if (Date.now() - state.hevcRestoredAt < PRE_ROLL_WINDOW_MS) {
+                state.failedHevcRestores++;
+                log('pre-roll after the reload on the HEVC variants:', state.failedHevcRestores, 'so far');
+            }
         }
         master.adBreak = state.adBreak;
         state.bystanderRefreshes = 0;
@@ -513,8 +559,10 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     }
 
     scope.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-        // The H.264 master pads URLs with spaces to keep them unique; fetch drops them, the lookup must too.
-        const url = requestUrl(input).trim();
+        // The H.264 master pads URLs with spaces to keep them unique; fetch drops them, the lookup must too. Only
+        // the HEVC variants it points to H.264 ones get them: a padded URL is a player that wants 1440p or more.
+        const requested = requestUrl(input);
+        const url = requested.trim();
 
         // Master playlist of a live channel: remember its variants.
         const master = MASTER_PLAYLIST_RE.exec(url);
@@ -534,7 +582,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             const text = await res.text();
             let out = text;
             try {
-                out = await processMediaPlaylist(url, state, media.master, text);
+                out = await processMediaPlaylist(url, state, media.master, text, requested !== url);
             } catch (err) {
                 // A bug here must not break the stream: the player gets the original playlist.
                 log(`player #${media.master.id}: error`, err);
