@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { DEFAULT_CONFIG, type Config } from '../src/config.ts';
-import { BYSTANDER_REFRESHES, installWorkerHook, MAX_STALL_RELOADS, STALL_TIMEOUT_MS } from '../src/worker/hook.ts';
+import {
+    BYSTANDER_REFRESHES,
+    installWorkerHook,
+    MAX_HOLD_MS,
+    MAX_STALL_RELOADS,
+    STALL_TIMEOUT_MS,
+} from '../src/worker/hook.ts';
 import {
     AD_PLAYLIST,
     CLEAN_PLAYLIST,
@@ -190,7 +196,7 @@ describe('a pre-roll on a fresh HEVC player', () => {
         await text(scope, USHER_URL);
         // Nothing to strip down to: the ad is left in until the reload lands.
         assert.equal(await text(scope, HEVC_MEDIA_URL), ALL_ADS);
-        assert.deepEqual(scope.events, ['ad-start', 'reload-player']);
+        assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-shown']);
 
         // The reloaded H.264 player gets the pre-roll too: the backup is spliced in.
         assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
@@ -198,7 +204,7 @@ describe('a pre-roll on a fresh HEVC player', () => {
         scope.main.ads = false;
         await text(scope, MAIN_MEDIA_URL);
         await text(scope, MAIN_MEDIA_URL);
-        assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-swapped', 'ad-end']);
+        assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-shown', 'ad-swapped', 'ad-end']);
         assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
     });
 
@@ -285,6 +291,61 @@ test('a playlist left without segments by stripping keeps the last live segment'
     assert.ok(out.endsWith('#EXTINF:2.000,live\nhttps://clean.ts'));
 });
 
+test('a player held on its last live segment for too long gets the ad, and the ad-free stream back once it is', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const allAds = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
+    const scope = fakeScope({ mainHasAds: false, gqlFails: true });
+    const twitchFetch = scope.fetch;
+    let mainText: string | null = null;
+    scope.fetch = (input, init) =>
+        mainText !== null && String(input) === MAIN_MEDIA_URL
+            ? Promise.resolve(new Response(mainText))
+            : twitchFetch(input, init);
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    await text(scope, MAIN_MEDIA_URL); // live segment https://clean.ts
+    mainText = allAds;
+    assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    t.mock.timers.tick(MAX_HOLD_MS - 1);
+    assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    assert.deepEqual(scope.events, ['ad-start', 'ad-stripped', 'ad-stripped']);
+
+    // No source has been ad-free for MAX_HOLD_MS: the ad plays rather than a frozen video.
+    t.mock.timers.tick(1);
+    assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    assert.deepEqual(scope.events.slice(3), ['ad-shown']);
+
+    // The break ends: the player is reloaded once to clear Twitch's ad UI.
+    mainText = null;
+    assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://clean.ts'));
+    assert.deepEqual(scope.events.slice(4), ['ad-end', 'reload-player']);
+});
+
+test('a player is held on its last live segment again for MAX_HOLD_MS after an ad-free playlist', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const allAds = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
+    const scope = fakeScope({ mainHasAds: false, gqlFails: true });
+    const twitchFetch = scope.fetch;
+    let mainText: string | null = null;
+    scope.fetch = (input, init) =>
+        mainText !== null && String(input) === MAIN_MEDIA_URL
+            ? Promise.resolve(new Response(mainText))
+            : twitchFetch(input, init);
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    await text(scope, MAIN_MEDIA_URL);
+    mainText = allAds;
+    await text(scope, MAIN_MEDIA_URL);
+    t.mock.timers.tick(MAX_HOLD_MS - 1);
+    mainText = null;
+    await text(scope, MAIN_MEDIA_URL);
+    mainText = allAds;
+    t.mock.timers.tick(1);
+    assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    assert.ok(!scope.events.includes('ad-shown'));
+});
+
 test("a reloaded player whose playlist is all ads gets the ad, not the previous player's last segment", async () => {
     // The previous player's segment may be minutes old, or of another codec: Twitch's player fails on it.
     const allAds = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
@@ -315,7 +376,7 @@ test('a fresh player whose playlist is all ads gets the ad, not an empty playlis
     await text(scope, USHER_URL);
     const out = await text(scope, MAIN_MEDIA_URL);
     assert.equal(out, allAds);
-    assert.deepEqual(scope.events, ['ad-start']);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-shown']);
 });
 
 describe('picture-by-picture player during an ad break', () => {
@@ -573,7 +634,7 @@ describe('a player that was shown ads', () => {
     test('is reloaded once the break is over', async () => {
         const scope = withAds();
         await breakWithAdsShown(scope);
-        assert.deepEqual(scope.events, ['ad-start', 'ad-end', 'reload-player']);
+        assert.deepEqual(scope.events, ['ad-start', 'ad-shown', 'ad-end', 'reload-player']);
     });
 
     test('is not reloaded twice in a row, so a pre-roll after the reload cannot start a loop', async () => {

@@ -36,6 +36,12 @@ export const STALL_TIMEOUT_MS = 8000;
 /** Reloads attempted for one stall before giving up. */
 export const MAX_STALL_RELOADS = 3;
 /**
+ * How long a player is held on its last live segment (every source has ads, so they are stripped) before it is
+ * served the ad instead: a frozen video with a spinner is worse than the ad. Long enough for a backup to become
+ * ad-free again in the meantime, as after a short ad.
+ */
+export const MAX_HOLD_MS = 10_000;
+/**
  * During an ad break, ad-free refreshes from other players of the channel (none of whose playlists had ads in this
  * break) end it only after this many in a row: by then the player that had the ads is gone. Longer than the stall
  * watchdog (~2 s a refresh), so a stuck player is reloaded before.
@@ -99,6 +105,10 @@ interface MasterPlaylist {
      * error").
      */
     lastLiveSegment: string | null;
+    /** `Date.now()` when its player was first held on `lastLiveSegment`, while it still is; else null. */
+    heldSince: number | null;
+    /** Whether the playlist served to its player on the current request was held or ads left in by `strip`. */
+    holding: boolean;
     /**
      * Whether its player was served ad segments in the current break ("ads left in"): Twitch then shows its ad UI
      * (the "right after this ad break" banner, the picture-by-picture player), which our stand-in segments never end.
@@ -229,6 +239,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             borrowed: null,
             sequence: createSequenceTrack(),
             lastLiveSegment: null,
+            heldSince: null,
+            holding: false,
             adsShown: false,
             adBreak: -1,
         };
@@ -245,10 +257,11 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
 
     /**
      * `stripAds`, but a playlist left without segments keeps the last live one, so the player does not give up. With
-     * no live segment to keep (a fresh player whose playlist is all ads, as on a pre-roll), the playlist is served
-     * as is: an empty one shows "channel offline" until the break ends, the ad at least plays. `ad-stripped` is only
-     * sent during a break: after it (a player that stays on its backup, whose own ads are stripped) no `ad-end` would
-     * follow to take the notice down.
+     * no live segment to keep (a fresh player whose playlist is all ads, as on a pre-roll), or once the player has been
+     * held on it for `MAX_HOLD_MS`, the playlist is served as is (`ad-shown`): no source is ad-free, and the ad at least
+     * plays, where an empty playlist shows "channel offline" and a held one a frozen video. `ad-stripped` is only sent
+     * during a break: after it (a player that stays on its backup, whose own ads are stripped) no `ad-end` would follow
+     * to take the notice down.
      */
     function strip(state: ChannelState, master: MasterPlaylist, text: string): string {
         const out = stripAds(text);
@@ -257,8 +270,17 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             master.serving += ' (ads stripped)';
             return out;
         }
-        if (!master.lastLiveSegment) {
-            log('only ads and no live segment to keep: ad left in');
+        master.holding = true;
+        master.heldSince ??= Date.now();
+        if (!master.lastLiveSegment || Date.now() - master.heldSince >= MAX_HOLD_MS) {
+            if (!master.adsShown) {
+                log(
+                    master.lastLiveSegment
+                        ? `player #${master.id}: no ad-free source for ${MAX_HOLD_MS / 1000} s: ad left in`
+                        : 'only ads and no live segment to keep: ad left in',
+                );
+                if (state.info.inAd) notify({ __adswap: 'ad-shown', channel: state.info.channel });
+            }
             master.serving = 'ads left in';
             master.adsShown = true;
             return text;
@@ -397,6 +419,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     ): Promise<string> {
         const { info } = state;
         master.serving = 'original';
+        master.holding = false;
         const ads = hasAds(text, config.adMarkers);
         if (master.hadAds !== ads) {
             master.hadAds = ads;
@@ -535,6 +558,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             let out = text;
             try {
                 out = await processMediaPlaylist(url, state, media.master, text);
+                if (!media.master.holding) media.master.heldSince = null;
             } catch (err) {
                 // A bug here must not break the stream: the player gets the original playlist.
                 log(`player #${media.master.id}: error`, err);

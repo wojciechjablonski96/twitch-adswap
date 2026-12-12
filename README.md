@@ -34,9 +34,13 @@ another Twitch player, so the stream keeps playing instead of the ad.
    `playerType` (`embed`, `popout`, `autoplay`, ...). That stream is often ad-free, and the
    player gets its playlist instead of the original one.
 5. If every backup stream has ads too, AdSwap strips the ad segments. The ad isn't shown, but
-   the video may stall for as long as the ad lasts. If the stream has nothing but ads (for example
-   a pre-roll right after loading the page), the ad is left in: removing it would leave the player
-   on "channel offline". Once a backup stream is used, AdSwap does not go back
+   the video may pause while it waits for a backup stream to become ad-free again. **If no stream
+   without ads is found within 10 seconds, AdSwap lets the ad play**: an ad is better than a
+   frozen video with a spinner for the whole break. It keeps checking the backup streams, and
+   switches to one as soon as it is ad-free. If the stream has nothing but ads from the start (for
+   example a pre-roll right after loading the page), the ad is left in at once: removing it would
+   leave the player on "channel offline". The banner then says "No ad-free stream right now: the
+   ad plays". Once a backup stream is used, AdSwap does not go back
    to the original stream until the ad break ends. If that backup gets ads too, AdSwap moves to another ad-free
    backup stream, and strips the ads only when none is left: going back to the original
    stream in the middle of a break leaves the player stuck on "channel offline".

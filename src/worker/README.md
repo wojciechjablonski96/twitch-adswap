@@ -68,7 +68,7 @@ source and sets the configuration global before it runs.
   refreshes only use that backup (`fetchBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else
   another ad-free backup (`findCleanPlaylist` without that player type), which becomes the player's backup
   (`ad-swapped`; `renumber` keeps the segment numbers continuous), else the ad-free playlist of another player
-  (below), else stripped (`ad-stripped`). If it cannot be fetched,
+  (below), else stripped (`ad-stripped`; its ads are left in once the player has been held for `MAX_HOLD_MS`, below). If it cannot be fetched,
   `swappedPlayer` is cleared, `reload-player` is emitted and the original playlist is stripped. The original playlist
   is never served after a backup without a `reload-player` first: a player stays on its backup after the break too,
   as long as the backup answers (`ownOrBackup`; two failures in a row clear it and emit `reload-player`).
@@ -89,12 +89,17 @@ source and sets the configuration global before it runs.
   appended (`MasterPlaylist.lastLiveSegment`), never another player's: a segment of an earlier load of the channel,
   maybe minutes old or of another codec, makes Twitch's player fail with a network error. If none was served to it yet
   (a fresh player on an all-ads playlist, e.g. a pre-roll or a reload during a break), the playlist is served unchanged
-  and no `ad-stripped` is emitted: the ad plays, but the player never receives an empty playlist.
+  ("ads left in", `ad-shown` during a break): the ad plays, but the player never receives an empty playlist.
+- A player is held on its last live segment (a frozen video) for at most `MAX_HOLD_MS` (10 s), counted from the first
+  held refresh (`MasterPlaylist.heldSince`, cleared by any refresh served something else, `MasterPlaylist.holding`).
+  After that its playlist is served unchanged ("ads left in", `adsShown`, one `ad-shown`): with no ad-free source, the
+  ad is better than a spinner for the whole break. Every refresh still tries the backups first (`findCleanPlaylist`,
+  then another player's ad-free playlist), so the player leaves the ad as soon as a source is ad-free.
 - Stall watchdog: while `inAd`, every media playlist request (except a bystander's) re-arms a `STALL_TIMEOUT_MS` (8 s) timer and resets the
   reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. It is stopped when the break ends.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
-  refresh, then `ad-end` once the playlist of a player that had ads in the break has no ad markers (or after
+  refresh (or `ad-shown` once, when its ads are left in), then `ad-end` once the playlist of a player that had ads in the break has no ad markers (or after
   `BYSTANDER_REFRESHES`, see above). No `ad-stripped` is emitted outside a break: the ads of a backup that a player
   stays on after the break are stripped silently, since no `ad-end` would follow. A master playlist of another channel also ends every
   break in progress on the other channels (the player moved away, so their playlists are no longer fetched): `ad-end`
@@ -125,7 +130,7 @@ source and sets the configuration global before it runs.
 - Network: `POST https://gql.twitch.tv/gql` (`PlaybackAccessToken_Template`) with `Client-ID: config.clientId`, then
   `GET` of the original master playlist URL (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) with the token, then the chosen backup media playlist
   (`backup.ts`).
-- Posts `WorkerEvent` messages (`ad-start`, `ad-swapped`, `ad-stripped`, `ad-end`, `reload-player`) to the page via
+- Posts `WorkerEvent` messages (`ad-start`, `ad-swapped`, `ad-stripped`, `ad-shown`, `ad-end`, `reload-player`) to the page via
   `scope.postMessage`.
 - Console logging through `createLogger('[AdSwap/worker]', config.debug)` when `debug` is on.
 - In-memory state only (`channels`, `masterByMediaUrl`, `gqlHeaders`, `StreamInfo` caches); no storage.
