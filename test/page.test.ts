@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { debugFlagSet, DEFAULT_CONFIG } from '../src/config.ts';
-import { bannerText, createTwitchAdUiHider, hidesTwitchAdUi, TWITCH_AD_UI_CSS } from '../src/page/banner.ts';
+import {
+    bannerText,
+    createTwitchAdUiHider,
+    hidesTwitchAdUi,
+    hideTwitchDisplayAds,
+    TWITCH_AD_UI_CSS,
+    TWITCH_DISPLAY_AD_CSS,
+} from '../src/page/banner.ts';
 import { updateHeaders } from '../src/page/gql-headers.ts';
 import { buildWorkerSource, isTwitchWorkerUrl } from '../src/page/worker-hook.ts';
 import type { GqlHeaders } from '../src/messages.ts';
@@ -81,6 +88,18 @@ describe("Twitch's ad notice", () => {
         hide(true);
         assert.equal(head.length, 1);
     });
+});
+
+test("Twitch's display ads (the Turbo band under the video) are hidden and the video regains the player, with one style element", () => {
+    assert.match(TWITCH_DISPLAY_AD_CSS, /sda-wrapper/);
+    assert.match(TWITCH_DISPLAY_AD_CSS, /video-player--stream-display-ad/);
+    const head: { textContent: string }[] = [];
+    const doc = {
+        head: { appendChild: (el: { textContent: string }) => head.push(el) },
+        createElement: () => ({ textContent: '' }),
+    } as unknown as Document;
+    hideTwitchDisplayAds(doc);
+    assert.deepEqual(head, [{ textContent: TWITCH_DISPLAY_AD_CSS }]);
 });
 
 describe('debugFlagSet', () => {

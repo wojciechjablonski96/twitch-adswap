@@ -281,7 +281,8 @@ sends ad-break events and asks the page to reload Twitch's player when the strea
 - During ad breaks, network requests to `https://gql.twitch.tv/gql` (playback access tokens),
   `https://usher.ttvnw.net` (backup master playlists) and the selected backup media playlist URL.
 - DOM banner on the video player and console logging. While an ad-free stream plays in place of an ad, a `<style>`
-  element hides Twitch's own ad notice and countdown.
+  element hides Twitch's own ad notice and countdown. Another `<style>`, always on, hides Twitch's display ads on the
+  player, such as the Turbo upsell band under the video.
 - Reloads Twitch's player (React `setSrc` with a fresh access token) when the worker sends `reload-player`.
 - Build tooling writes `dist/`; `npm run dev` serves it on `http://127.0.0.1:8787` by default.
 
