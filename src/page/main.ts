@@ -4,6 +4,7 @@ import { debugFlagSet, DEFAULT_CONFIG } from '../config.ts';
 import { createLogger } from '../log.ts';
 import { bannerText, createBanner, createTwitchAdUiHider, hidesTwitchAdUi, hideTwitchDisplayAds } from './banner.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
+import { createPbypMirror, PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
 import { reloadPlayer, shouldRecoverStall } from './player.ts';
 import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
 
@@ -22,6 +23,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     const showBanner: (text: string | null) => void = config.showBanner ? createBanner(document) : () => {};
     const hideTwitchAdUi = createTwitchAdUiHider(document);
     hideTwitchDisplayAds(document);
+    const mirrorPbyp = createPbypMirror(document, log, (on) => showBanner(on ? PBYP_MIRROR_TEXT : null));
 
     // Tells a pause by the user from a stuck player, which reports itself paused too.
     let lastUserInput = Number.NEGATIVE_INFINITY;
@@ -39,6 +41,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         getHeaders,
         log,
         onEvent(event) {
+            mirrorPbyp(event);
             if (event.__adswap === 'reload-player') {
                 if (event.stalledSince === undefined) reloadPlayer(document, log);
                 else if (shouldRecoverStall(event.channel, event.stalledSince, location.href, lastUserInput)) {

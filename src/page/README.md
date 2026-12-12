@@ -15,7 +15,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   event has `stalledSince`, it calls `reloadPlayer(document, log, { force: true })` only if `shouldRecoverStall` accepts
   it (the time of the last `pointerdown` / `keydown` on the page is tracked for this). On
   every other `WorkerEvent` it logs `ad-start` / `ad-end`, updates the banner and hides or shows Twitch's ad notice
-  (`hidesTwitchAdUi`). The build
+  (`hidesTwitchAdUi`). Every event also goes to the picture-by-picture mirror (`createPbypMirror`), which sets the
+  banner to `PBYP_MIRROR_TEXT` while it shows the live and removes it when it stops. The build
   replaces `__WORKER_CODE__` with the bundled worker code.
 - `worker-hook.ts`:
   - `interface WorkerHookOptions { config; workerCode; getHeaders; onEvent; log }`.
@@ -51,6 +52,21 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     reset to `inset: 0`, full size, no transform).
   - `hideTwitchDisplayAds(doc: Document): void`: adds one `<style>` with `TWITCH_DISPLAY_AD_CSS` to `doc.head` (or
     the root element), for good, at startup, whatever `showBanner` is.
+- `pbyp-mirror.ts`: during a pre-roll the worker leaves in whole (no ad-free source), Twitch can play the live in a
+  small picture-by-picture player (`PBYP_VIDEO_SELECTOR`) in the chat column. Its video is shown over the main one.
+  - `pbypMirrorAction(event)`: `start` on `ad-shown`, `stop` on `ad-start` / `ad-swapped` / `ad-stripped` /
+    `reload-player`, `end` on `ad-end`.
+  - `createPbypMirror(doc, log, onMirror?)`: returns the event handler. Once started it checks the page every 250 ms:
+    when the small player plays (not paused, `videoWidth` > 0, `readyState` >= 2) it inserts a `<video>` with its
+    `captureStream()` (sound included) right after the main video (`MAIN_VIDEO_SELECTOR`), under Twitch's controls,
+    hides the small player with `PBYP_HIDDEN_CSS` and silences the main video through a Web Audio gain node at 0, so
+    Twitch's volume and mute stay free and the overlay follows them (`volumechange`). If Web Audio is not running (no
+    user gesture yet) it mutes the main video instead and turns an unmute into an unmute of the overlay. The mirror
+    is removed when the small player stops or is replaced, on `stop`, 15 s after `end`, or 10 min after `start`.
+    `onMirror(true / false)` reports it shown and removed.
+  - `PBYP_HIDDEN_CSS`: the small player at opacity 0, without pointer events, out of the flow (`position: absolute`,
+    full width, `z-index: -1`) so the chat takes its room back. Never `display: none`, zero size or off screen: its
+    video must keep playing.
 
 - `player.ts`:
   - `findStateNode(root, match): Record<string, any> | null`: depth-first search (children before siblings) of a
@@ -81,7 +97,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   workers whenever they change. Workers whose `postMessage` throws, or that are terminated, are dropped from the set.
 - The `fetch` wrapper in `captureGqlHeaders` never throws into the site: header capture errors are swallowed and the
   original `fetch` is always called with the same `this`, input and init.
-- With `config.showBanner` false, no DOM changes are made.
+- With `config.showBanner` false, no banner is shown. Twitch's ad notice, its display ads and the picture-by-picture
+  mirror are handled whatever `showBanner` is.
 - `reloadPlayer` never throws: it returns false when the root, player or state cannot be found, when the player is
   paused (`isPaused()` or `core.paused`) and `force` is not set (logged as `reload skipped: player paused`), or when
   Twitch code throws (logged as `reload failed:`).
@@ -95,6 +112,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - DOM: appends a styled `div` to `.video-player__container, .video-player` during ad breaks and removes it on
   `ad-end` (`banner.ts`).
 - DOM: a `<style>` added at startup hides Twitch's display ads on the player for good (`hideTwitchDisplayAds`).
+- DOM and audio, during a pre-roll left in whole with a picture-by-picture player: an overlay `<video>` after the main
+  video, a `<style>` hiding the small player, and the main video routed for good through a Web Audio gain node, at 0
+  while mirrored and 1 otherwise (`pbyp-mirror.ts`).
 - Twitch player: `setSrc(...)` and `play()` on Twitch's React components, which makes the player fetch a new access
   token and master playlist (`player.ts`).
 - Console: `console.info` on ad start (with the script version) and end, `console.warn` when a worker cannot be read, debug logs (on in dev builds, or with `localStorage.adswapDebug = '1'`) via
@@ -102,4 +122,5 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 ## Verification
 
-- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-hooks.test.ts` and `test/player.test.ts`)
+- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-hooks.test.ts`, `test/pbyp-mirror.test.ts` and
+  `test/player.test.ts`)
