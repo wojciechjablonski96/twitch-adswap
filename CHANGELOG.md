@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.4.1...v1.4.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* show the live of Twitch's small player over a pre-roll with no ad-free source ([#72](https://github.com/wojciechjablonski96/twitch-adswap/issues/72)) ([6dbaab8](https://github.com/wojciechjablonski96/twitch-adswap/commit/6dbaab81b48fc0612dde732ae6053e2fe6f53ee0))
+
 ## [1.4.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.4.0...v1.4.1) (2026-12-12)
 
 
