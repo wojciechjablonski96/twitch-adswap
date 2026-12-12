@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.4.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.3.1...v1.4.0) (2026-12-12)
+
+
+### Features
+
+* go back to 1440p+ (HEVC) a while after an ad break ([#60](https://github.com/wojciechjablonski96/twitch-adswap/issues/60)) ([f1c774a](https://github.com/wojciechjablonski96/twitch-adswap/commit/f1c774a30666d44f67fe17680b16208691e736a3))
+
+
+### Bug Fixes
+
+* hide Twitch's ad countdown while an ad-free stream plays ([#52](https://github.com/wojciechjablonski96/twitch-adswap/issues/52)) ([a9e03b4](https://github.com/wojciechjablonski96/twitch-adswap/commit/a9e03b46a5a7bfa4c677cc08e552fedede8bca93))
+* hide Twitch's display ads (Turbo band under the video) ([#64](https://github.com/wojciechjablonski96/twitch-adswap/issues/64)) ([a26f56a](https://github.com/wojciechjablonski96/twitch-adswap/commit/a26f56a8879a2c2e28ed3daa667408ce242f1393))
+* let the ad play when no ad-free source is found within 10 s ([#62](https://github.com/wojciechjablonski96/twitch-adswap/issues/62)) ([afba0e2](https://github.com/wojciechjablonski96/twitch-adswap/commit/afba0e2bfe47d5503dfa7dea6896eebdf17d01b8))
+* move to another ad-free backup when the one in use gets ads, instead of a spinner ([#58](https://github.com/wojciechjablonski96/twitch-adswap/issues/58)) ([5ad7fe0](https://github.com/wojciechjablonski96/twitch-adswap/commit/5ad7fe092973a0d38c87d985935661c2bff132a3))
+* never give a player another player's last live segment ([#56](https://github.com/wojciechjablonski96/twitch-adswap/issues/56)) ([9afc542](https://github.com/wojciechjablonski96/twitch-adswap/commit/9afc542536f26e9e091aaea4c335a7cc66d6a32a))
+
 ## [1.3.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.3.0...v1.3.1) (2026-12-11)
 
 
