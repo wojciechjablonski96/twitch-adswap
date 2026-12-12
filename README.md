@@ -193,7 +193,7 @@ CI runs `format:check`, `typecheck`, `test:coverage` and `build`, then the Sonar
 npm run check && npm run build
 ```
 
-The **Canary** workflow (`.github/workflows/canary.yml`) runs `scripts/canary.ts` every Monday, and on demand from
+The **Canary** workflow (`.github/workflows/canary.yml`) runs `scripts/canary.ts` every day, and on demand from
 the Actions tab. With no browser, it asks Twitch for the site's stream and for each backup player type of a top live
 channel, the same way the worker does, and checks the access tokens, the playlists, the `live` segment titles and the
 ad markers. A failed run means Twitch changed something the worker relies on; the job summary lists the checks. It
