@@ -51,12 +51,14 @@ export const BYSTANDER_REFRESHES = 6;
 const MAX_MASTERS = 4;
 /**
  * After an ad break, a player moved to the H.264 variants for it (at most 1080p) is reloaded on the HEVC ones (1440p
- * and up) once this long has passed with no ad. Twitch usually holds pre-rolls back for a while after a mid-roll.
+ * and up), and a player left on a backup of a lower quality than it asks (e.g. autoplay, 360p at most) is reloaded on
+ * the original stream, once this long has passed with no ad. Twitch usually holds pre-rolls back for a while after a
+ * mid-roll.
  */
 export const HEVC_RESTORE_MS = 2 * 60_000;
-/** A break that starts this soon after that reload is the fresh player's pre-roll: the next wait doubles. */
+/** A break that starts this soon after such a reload is the fresh player's pre-roll: the next wait doubles. */
 export const PRE_ROLL_WINDOW_MS = 60_000;
-/** Pre-rolls after such reloads before a channel stays on the H.264 variants until the page is reloaded. */
+/** Pre-rolls after such reloads before a channel stays where the break left it until the page is reloaded. */
 export const MAX_HEVC_RESTORES = 3;
 
 /** The token fields of a master playlist URL that tell the player type and the ads, for the debug log. */
@@ -101,6 +103,8 @@ interface MasterPlaylist {
      * original stream needs a reload, and Twitch gives a freshly loaded player ads again.
      */
     backup: string | null;
+    /** The height of the variant of `backup` last served to its player (it can be lower than the one it asks). */
+    backupHeight: number;
     /**
      * The other player (of the channel) whose ad-free playlist its player plays, if any. It stays on it, even once
      * that player is gone: an older playlist session stays ad-free while a fresh one gets a pre-roll.
@@ -142,10 +146,10 @@ interface ChannelState {
     useAvcMaster: boolean;
     /** `Date.now()` at the end of the last ad break. */
     breakEndedAt: number;
-    /** `Date.now()` of the last reload back on the HEVC variants. */
-    hevcRestoredAt: number;
-    /** Reloads back on the HEVC variants that were met by a pre-roll. */
-    failedHevcRestores: number;
+    /** `Date.now()` of the last reload back on the HEVC variants or off a lower-quality backup. */
+    restoredAt: number;
+    /** Reloads back on the HEVC variants or off a lower-quality backup that were met by a pre-roll. */
+    failedRestores: number;
     /** The player type of the backup spliced in during the current ad break, if any. */
     swappedPlayer: string | null;
     /** `Date.now()` of the last media playlist request. */
@@ -237,8 +241,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             avcMaster: null,
             useAvcMaster: false,
             breakEndedAt: 0,
-            hevcRestoredAt: -Infinity,
-            failedHevcRestores: 0,
+            restoredAt: -Infinity,
+            failedRestores: 0,
             swappedPlayer: null,
             lastFetch: 0,
             watchdog: null,
@@ -260,6 +264,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             served: null,
             serving: '',
             backup: null,
+            backupHeight: 0,
             borrowed: null,
             sequence: createSequenceTrack(),
             lastLiveSegment: null,
@@ -349,18 +354,33 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
      * `HEVC_RESTORE_MS`, doubled for each earlier attempt that a pre-roll met.
      */
     function shouldRestoreHevc(state: ChannelState, wantsHevc: boolean): boolean {
+        return wantsHevc && state.useAvcMaster && mayRestore(state);
+    }
+
+    /**
+     * True when a player left on a backup of a lower quality than it asks for (`wanted`) should go back to the
+     * original stream, with the same wait as `shouldRestoreHevc`.
+     */
+    function shouldLeaveBackup(master: MasterPlaylist, wanted: Variant | undefined): boolean {
+        return master.backup !== null && wanted !== undefined && master.backupHeight < wanted.height;
+    }
+
+    /**
+     * True once the break has been over for `HEVC_RESTORE_MS`, doubled for each earlier reload a pre-roll met, and no
+     * such reload was sent since: the player keeps fetching until it lands.
+     */
+    function mayRestore(state: ChannelState): boolean {
         return (
-            wantsHevc &&
-            state.useAvcMaster &&
             !state.info.inAd &&
-            state.failedHevcRestores < MAX_HEVC_RESTORES &&
-            Date.now() - state.breakEndedAt >= HEVC_RESTORE_MS * 2 ** state.failedHevcRestores
+            state.restoredAt < state.breakEndedAt &&
+            state.failedRestores < MAX_HEVC_RESTORES &&
+            Date.now() - state.breakEndedAt >= HEVC_RESTORE_MS * 2 ** state.failedRestores
         );
     }
 
-    /** "<type> <height>p", for the debug log. */
-    function describe(playerType: string, wanted: Variant | undefined): string {
-        return `backup ${playerType} ${wanted ? `${wanted.height}p` : '?'}`;
+    /** "<type> <height>p" of the backup served to `master`, for the debug log. */
+    function describe(playerType: string, height: number): string {
+        return `backup ${playerType} ${height}p`;
     }
 
     /**
@@ -393,8 +413,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             reload(state, master);
             return text;
         }
-        master.serving = `${describe(type, wanted)} (own playlist ad-free)`;
-        return hasAds(backup, config.adMarkers) ? strip(state, master, backup) : backup;
+        master.backupHeight = backup.height;
+        master.serving = `${describe(type, backup.height)} (own playlist ad-free)`;
+        return hasAds(backup.text, config.adMarkers) ? strip(state, master, backup.text) : backup.text;
     }
 
     /**
@@ -503,7 +524,14 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             if (shouldRestoreHevc(state, wantsHevc)) {
                 log(`player #${master.id}: no ad for a while, reloading it on the HEVC variants`);
                 state.useAvcMaster = false;
-                state.hevcRestoredAt = Date.now();
+                state.restoredAt = Date.now();
+                reload(state, master);
+            } else if (shouldLeaveBackup(master, wanted) && mayRestore(state)) {
+                log(
+                    `player #${master.id}: no ad for a while, reloading it off backup ${master.backup}`,
+                    `(${master.backupHeight}p, asks ${wanted?.height}p)`,
+                );
+                state.restoredAt = Date.now();
                 reload(state, master);
             }
             return ownOrBackup(state, master, wanted, text);
@@ -516,9 +544,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             // an older one is past it. One that expired fails, and is then requested again.
             notify({ __adswap: 'ad-start', channel: info.channel });
             log(`break started by player #${master.id}`);
-            if (Date.now() - state.hevcRestoredAt < PRE_ROLL_WINDOW_MS) {
-                state.failedHevcRestores++;
-                log('pre-roll after the reload on the HEVC variants:', state.failedHevcRestores, 'so far');
+            if (Date.now() - state.restoredAt < PRE_ROLL_WINDOW_MS) {
+                state.failedRestores++;
+                log('pre-roll after the reload for a better quality:', state.failedRestores, 'so far');
             }
         }
         if (master.adBreak !== state.adBreak) {
@@ -561,17 +589,18 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         const swapped = master.backup ?? state.swappedPlayer;
         if (swapped) {
             const backup = await fetchBackupPlaylist(info, swapped, wanted);
-            master.serving = describe(swapped, wanted);
             if (backup !== null) {
                 master.backup = swapped;
+                master.backupHeight = backup.height;
+                master.serving = describe(swapped, backup.height);
                 state.swappedPlayer ??= swapped;
-                if (hasAds(backup, config.adMarkers)) {
+                if (hasAds(backup.text, config.adMarkers)) {
                     const clean = await findCleanPlaylist(info, wanted, swapped);
-                    if (clean) return swapTo(state, master, wanted, clean);
-                    return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, backup);
+                    if (clean) return swapTo(state, master, clean);
+                    return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, backup.text);
                 }
                 notify({ __adswap: 'ad-swapped', channel: info.channel, playerType: swapped });
-                return backup;
+                return backup.text;
             }
             if (master.backup) {
                 // The backup is gone: the player must start afresh on the original stream.
@@ -585,20 +614,16 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         }
 
         const clean = await findCleanPlaylist(info, wanted);
-        if (clean) return swapTo(state, master, wanted, clean);
+        if (clean) return swapTo(state, master, clean);
         return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, text);
     }
 
     /** Puts `master` on the ad-free backup `clean`, which the player then stays on. */
-    function swapTo(
-        state: ChannelState,
-        master: MasterPlaylist,
-        wanted: Variant | undefined,
-        clean: CleanPlaylist,
-    ): string {
+    function swapTo(state: ChannelState, master: MasterPlaylist, clean: CleanPlaylist): string {
         state.swappedPlayer = clean.playerType;
         master.backup = clean.playerType;
-        master.serving = describe(clean.playerType, wanted);
+        master.backupHeight = clean.height;
+        master.serving = describe(clean.playerType, clean.height);
         notify({ __adswap: 'ad-swapped', channel: state.info.channel, playerType: clean.playerType });
         return clean.text;
     }
