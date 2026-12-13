@@ -58,6 +58,11 @@ const MAX_MASTERS = 4;
 export const HEVC_RESTORE_MS = 2 * 60_000;
 /** A break that starts this soon after such a reload is the fresh player's pre-roll: the next wait doubles. */
 export const PRE_ROLL_WINDOW_MS = 60_000;
+/**
+ * With debug logs on, while a player is shown a pre-roll whole, the backups are checked this often, for the log
+ * only: does a backup become ad-free before the pre-roll is over?
+ */
+export const PROBE_MS = 10_000;
 /** Pre-rolls after such reloads before a channel stays where the break left it until the page is reloaded. */
 export const MAX_HEVC_RESTORES = 3;
 
@@ -166,6 +171,10 @@ interface ChannelState {
     adUiReloads: number;
     /** Whether the page was last told (`ad-free-player`) that another player plays an ad-free playlist. */
     adFreePlayer: boolean;
+    /** `Date.now()` of the last backup check while a pre-roll is shown whole, with debug logs on (`probeBackups`). */
+    probedAt: number;
+    /** `Date.now()` when the current ad break started. */
+    breakStartedAt: number;
     /** Media playlist requests of the channel, from all its players: a clock that only runs while they play. */
     fetches: number;
     /** The masters of the channel whose players may still be playing. */
@@ -253,6 +262,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             bystanderRefreshes: 0,
             adUiReloads: 0,
             adFreePlayer: false,
+            probedAt: 0,
+            breakStartedAt: 0,
             fetches: 0,
             masters: [],
         };
@@ -559,6 +570,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             // The backup playlists are kept from one break to the next: a fresh one starts with a pre-roll of its own,
             // an older one is past it. One that expired fails, and is then requested again.
             state.adFreePlayer = false;
+            state.breakStartedAt = Date.now();
+            // The backups are checked when the break starts: the first probe comes `PROBE_MS` after.
+            state.probedAt = state.breakStartedAt;
             notify({ __adswap: 'ad-start', channel: info.channel });
             log(`break started by player #${master.id}`);
             if (Date.now() - state.restoredAt < PRE_ROLL_WINDOW_MS) {
@@ -579,6 +593,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         // pre-roll of its own: the ad would start again.
         if (master.adsShown && !master.adCut) {
             master.serving = 'ads left in';
+            if (config.debug) probeBackups(state, wanted);
             return text;
         }
 
@@ -633,6 +648,27 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         const clean = await findCleanPlaylist(info, wanted);
         if (clean) return swapTo(state, master, clean);
         return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, text);
+    }
+
+    /**
+     * While a pre-roll is shown whole, checks the backups every `PROBE_MS` and only logs the result: the player is
+     * not moved. Tells whether a backup becomes ad-free before the pre-roll is over. Not awaited: the player gets its
+     * playlist at once.
+     */
+    function probeBackups(state: ChannelState, wanted: Variant | undefined): void {
+        const now = Date.now();
+        if (now - state.probedAt < PROBE_MS) return;
+        state.probedAt = now;
+        const since = `${Math.round((now - state.breakStartedAt) / 1000)} s into the break`;
+        void findCleanPlaylist(state.info, wanted).then(
+            (clean) =>
+                log(
+                    clean
+                        ? `probe, ${since}: backup ${clean.playerType} ${clean.height}p is ad-free, not used (pre-roll shown whole)`
+                        : `probe, ${since}: every backup still has ads`,
+                ),
+            (err: unknown) => log('probe failed:', err),
+        );
     }
 
     /** Puts `master` on the ad-free backup `clean`, which the player then stays on. */
