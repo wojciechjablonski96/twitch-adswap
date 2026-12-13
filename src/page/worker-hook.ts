@@ -83,7 +83,9 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
                 if (event.data.__adswap === 'log' && typeof line === 'string') recordLogLine(line);
                 if (!isWorkerEvent(event.data)) return;
                 if (event.data.__adswap === 'ad-end') this.#inAd.delete(event.data.channel);
-                else if (event.data.__adswap !== 'reload-player') this.#inAd.add(event.data.channel);
+                else if (event.data.__adswap !== 'reload-player' && event.data.__adswap !== 'ad-free-player') {
+                    this.#inAd.add(event.data.channel);
+                }
                 onEvent(event.data);
             });
             const headers = getHeaders();

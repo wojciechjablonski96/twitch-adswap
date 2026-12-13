@@ -42,6 +42,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         log,
         onEvent(event) {
             mirrorPbyp(event);
+            if (event.__adswap === 'ad-free-player') return;
             if (event.__adswap === 'reload-player') {
                 if (event.stalledSince === undefined) reloadPlayer(document, log);
                 else if (shouldRecoverStall(event.channel, event.stalledSince, location.href, lastUserInput)) {

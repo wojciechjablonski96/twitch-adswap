@@ -24,8 +24,9 @@ configuration, the logger, and the message protocol between page and worker.
   - `GQL_HEADER_NAMES`: `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`, `Authorization`.
   - `type GqlHeaderName`, `type GqlHeaders = Partial<Record<GqlHeaderName, string>>`.
   - `interface HeadersMessage { __adswap: 'headers'; headers: GqlHeaders }` (page to worker).
-  - `type WorkerEvent`: `ad-start`, `ad-swapped` (with `playerType`), `ad-stripped`, `ad-shown` (its ads are left in: no source is ad-free), `ad-end`, `reload-player` (with an optional `stalledSince`), each
+  - `type WorkerEvent`: `ad-start`, `ad-swapped` (with `playerType`), `ad-stripped`, `ad-shown` (its ads are left in: no source is ad-free), `ad-end`, `ad-free-player` (with `available`: during a break, whether another player of the channel plays an ad-free playlist), `reload-player` (with an optional `stalledSince`), each
     with `channel` (worker to page). `reload-player` asks the page to reload Twitch's player.
+  - `type NoticeEvent`: every `WorkerEvent` but `ad-free-player`, the ones the banner and Twitch's ad notice follow.
   - `isAdSwapMessage(data: unknown): data is { __adswap: string }`.
   - `isWorkerEvent(data: unknown): data is WorkerEvent`: an AdSwap message whose type is one of the five events.
 - Subdirectories:

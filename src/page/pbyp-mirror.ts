@@ -2,7 +2,8 @@
 // Twitch's ad UI would stay up until a reload, and a reloaded player gets a pre-roll of its own). Twitch may then open
 // a small "picture-by-picture" player beside the chat with the live, muted. The live is mirrored over the main player,
 // its sound included, and the small player hidden: the ad plays on under it, silenced, and Twitch closes the small player
-// and its ad UI by itself once the ad is over.
+// and its ad UI by itself once the ad is over. The small player can get an ad of its own: it is only mirrored while the
+// worker reports its playlist ad-free (`ad-free-player`), and mirrored again once it is.
 
 import type { Logger } from '../log.ts';
 import type { WorkerEvent } from '../messages.ts';
@@ -26,10 +27,13 @@ const MAX_ARMED_MS = 10 * 60_000;
 
 /**
  * What a worker event does to the mirror: `start` once the main player is served the ad, `stop` when it is served an
- * ad-free stream instead or is reloaded, `end` (stop once Twitch closes the small player) when the break is over.
+ * ad-free stream instead or is reloaded, `end` (stop once Twitch closes the small player) when the break is over,
+ * `clean` and `ads` when the small player's playlist becomes ad-free or gets an ad.
  */
-export function pbypMirrorAction(event: WorkerEvent): 'start' | 'stop' | 'end' {
+export function pbypMirrorAction(event: WorkerEvent): 'start' | 'stop' | 'end' | 'clean' | 'ads' {
     switch (event.__adswap) {
+        case 'ad-free-player':
+            return event.available ? 'clean' : 'ads';
         case 'ad-shown':
             return 'start';
         case 'ad-start':
@@ -68,6 +72,8 @@ export function createPbypMirror(
     let endBy = Number.POSITIVE_INFINITY;
     let mirror: Mirror | null = null;
     let starting = false;
+    /** Whether the worker reports the small player's playlist ad-free. */
+    let clean = false;
     let audio: AudioContext | null = null;
     const gains = new WeakMap<HTMLVideoElement, GainNode>();
 
@@ -106,7 +112,7 @@ export function createPbypMirror(
             return;
         }
         const gain = await gainOf(main);
-        if (timer === null || mirror !== null) {
+        if (timer === null || mirror !== null || !clean) {
             for (const track of stream.getTracks()) track.stop();
             return;
         }
@@ -181,7 +187,7 @@ export function createPbypMirror(
             if (closed) return disarm();
         }
         if (Date.now() > endBy) return disarm();
-        if (!mirror && !starting && small && main && small.readyState >= 2) {
+        if (!mirror && !starting && clean && small && main && small.readyState >= 2) {
             starting = true;
             void begin(main, small).finally(() => (starting = false));
         }
@@ -189,6 +195,16 @@ export function createPbypMirror(
 
     return (event) => {
         const action = pbypMirrorAction(event);
+        if (event.__adswap === 'ad-start') clean = false;
+        if (action === 'clean' || action === 'ads') {
+            clean = action === 'clean';
+            if (!clean && mirror) {
+                log('the picture-by-picture player has an ad too: not showing it');
+                unmirror();
+            }
+            if (clean && timer !== null) tick();
+            return;
+        }
         if (action === 'stop') return disarm();
         if (action === 'end') {
             if (timer !== null) endBy = Date.now() + END_GRACE_MS;
