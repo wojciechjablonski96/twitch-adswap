@@ -93,6 +93,11 @@ class FakePage {
         (on) => this.mirrored.push(on),
     );
 
+    constructor() {
+        // The small player's playlist is ad-free, unless a test says otherwise.
+        this.onEvent(adFree(true));
+    }
+
     get overlay(): FakeVideo | undefined {
         return this.main.next.at(-1);
     }
@@ -124,6 +129,7 @@ class FakeAudioContext {
 }
 
 const event = (type: WorkerEvent['__adswap']) => ({ __adswap: type, channel: 'c' }) as WorkerEvent;
+const adFree = (available: boolean): WorkerEvent => ({ __adswap: 'ad-free-player', channel: 'c', available });
 /** Lets the mirror's async start finish. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -312,5 +318,54 @@ describe('createPbypMirror', () => {
         await settle();
         mock.timers.tick(10 * 60_000 + 250);
         assert.equal(page.overlay!.isConnected, false);
+    });
+
+    test('shows the small player only while its playlist is ad-free', async () => {
+        const page = new FakePage();
+        page.onEvent(adFree(false));
+        page.onEvent(event('ad-shown'));
+        await settle();
+        mock.timers.tick(1000);
+        await settle();
+        assert.equal(page.overlay, undefined);
+
+        page.onEvent(adFree(true));
+        await settle();
+        const first = page.overlay!;
+        assert.ok(first.isConnected);
+
+        // The small player gets an ad of its own: the main player's ad is shown again, and the mirror stays armed.
+        page.onEvent(adFree(false));
+        assert.equal(first.isConnected, false);
+        assert.ok(page.logs.includes('the picture-by-picture player has an ad too: not showing it'));
+        mock.timers.tick(1000);
+        await settle();
+        assert.equal(page.main.next.length, 1);
+
+        page.onEvent(adFree(true));
+        await settle();
+        assert.ok(page.overlay !== first && page.overlay!.isConnected);
+        assert.deepEqual(page.mirrored, [true, false, true]);
+    });
+
+    test('forgets an ad-free small player when a new break starts', async () => {
+        const page = new FakePage();
+        page.onEvent(event('ad-start'));
+        page.onEvent(event('ad-shown'));
+        await settle();
+        assert.equal(page.overlay, undefined);
+        page.onEvent(adFree(true));
+        await settle();
+        assert.ok(page.overlay!.isConnected);
+    });
+
+    test('drops a capture when the small player gets an ad while Web Audio starts', async () => {
+        FakeAudioContext.state = 'suspended';
+        const page = new FakePage();
+        page.onEvent(event('ad-shown'));
+        page.onEvent(adFree(false));
+        await settle();
+        assert.equal(page.overlay, undefined);
+        assert.equal(page.small!.stopped, 2);
     });
 });

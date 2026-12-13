@@ -96,6 +96,8 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
 export interface FakeScope extends WorkerScope {
     events: WorkerEvent['__adswap'][];
     lastEvent?: WorkerEvent;
+    /** `available` of each `ad-free-player` event. */
+    adFreeReports: boolean[];
     twitch: FakeTwitch;
     /** Delivers a message to the listeners, as the page would. Returns true if it was swallowed. */
     receive(data: unknown): boolean;
@@ -122,11 +124,14 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
     let nextTimer = 1;
     const scope: FakeScope = {
         events: [],
+        adFreeReports: [],
         twitch,
         fetch: fakeTwitchFetch(twitch),
         postMessage(message) {
             scope.lastEvent = message as WorkerEvent;
             scope.events.push((message as WorkerEvent).__adswap);
+            const event = message as WorkerEvent;
+            if (event.__adswap === 'ad-free-player') scope.adFreeReports.push(event.available);
         },
         addEventListener(_type, listener) {
             listeners.push(listener);

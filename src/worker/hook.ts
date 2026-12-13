@@ -164,6 +164,8 @@ interface ChannelState {
     bystanderRefreshes: number;
     /** Reloads in a row at the end of a break to clear Twitch's ad UI (`MasterPlaylist.adCut`). */
     adUiReloads: number;
+    /** Whether the page was last told (`ad-free-player`) that another player plays an ad-free playlist. */
+    adFreePlayer: boolean;
     /** Media playlist requests of the channel, from all its players: a clock that only runs while they play. */
     fetches: number;
     /** The masters of the channel whose players may still be playing. */
@@ -250,6 +252,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             adBreak: 0,
             bystanderRefreshes: 0,
             adUiReloads: 0,
+            adFreePlayer: false,
             fetches: 0,
             masters: [],
         };
@@ -340,6 +343,19 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         return state.masters.some(
             (m) => m !== master && m.hadAds === true && m.adBreak === state.adBreak && isPlaying(state, m),
         );
+    }
+
+    /**
+     * During a break, tells the page when a player of the channel starts or stops playing an ad-free playlist: the
+     * small picture-by-picture player, which can get an ad of its own while the main player plays one.
+     */
+    function reportAdFreePlayer(state: ChannelState): void {
+        if (!state.info.inAd) return;
+        const available = state.masters.some((m) => m.hadAds === false && isPlaying(state, m));
+        if (available === state.adFreePlayer) return;
+        state.adFreePlayer = available;
+        log(available ? 'a player of the channel is ad-free' : 'no player of the channel is ad-free');
+        notify({ __adswap: 'ad-free-player', channel: state.info.channel, available });
     }
 
     /** Asks for a reload of the player of `master`, whose ads then no longer hold the break. */
@@ -542,6 +558,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             state.adBreak++;
             // The backup playlists are kept from one break to the next: a fresh one starts with a pre-roll of its own,
             // an older one is past it. One that expired fails, and is then requested again.
+            state.adFreePlayer = false;
             notify({ __adswap: 'ad-start', channel: info.channel });
             log(`break started by player #${master.id}`);
             if (Date.now() - state.restoredAt < PRE_ROLL_WINDOW_MS) {
@@ -654,6 +671,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             try {
                 out = await processMediaPlaylist(url, state, media.master, text, requested !== url);
                 if (!media.master.holding) media.master.heldSince = null;
+                reportAdFreePlayer(state);
             } catch (err) {
                 // A bug here must not break the stream: the player gets the original playlist.
                 log(`player #${media.master.id}: error`, err);

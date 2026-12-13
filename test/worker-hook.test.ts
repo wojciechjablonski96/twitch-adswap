@@ -589,7 +589,14 @@ describe('picture-by-picture player during an ad break', () => {
             assert.equal(await text(scope, PBYP_MEDIA_URL), CLEAN_PLAYLIST);
             assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
         }
-        assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-swapped', 'ad-swapped', 'ad-swapped']);
+        assert.deepEqual(scope.events, [
+            'ad-start',
+            'ad-swapped',
+            'ad-free-player',
+            'ad-swapped',
+            'ad-swapped',
+            'ad-swapped',
+        ]);
         // The break ends with the main player's own playlist.
         scope.twitch.mainHasAds = false;
         await text(scope, MAIN_MEDIA_URL);
@@ -626,6 +633,26 @@ describe('picture-by-picture player during an ad break', () => {
         assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
         assert.deepEqual(scope.events.slice(-1), ['ad-end']);
         assert.ok(!scope.events.includes('reload-player'));
+    });
+
+    test('the page hears when it is ad-free, and when it gets an ad of its own', async () => {
+        const scope = await withPbyp();
+        await text(scope, PBYP_MEDIA_URL);
+        await text(scope, PBYP_MEDIA_URL);
+        assert.deepEqual(scope.adFreeReports, [true]);
+        scope.pbyp.hasAds = true;
+        await text(scope, PBYP_MEDIA_URL);
+        assert.deepEqual(scope.lastEvent, { __adswap: 'ad-free-player', channel: 'somechannel', available: false });
+        scope.pbyp.hasAds = false;
+        await text(scope, PBYP_MEDIA_URL);
+        assert.deepEqual(scope.adFreeReports, [true, false, true]);
+        // Nothing more once the break is over.
+        scope.twitch.mainHasAds = false;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(scope.lastEvent?.__adswap, 'ad-end');
+        await text(scope, PBYP_MEDIA_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.deepEqual(scope.adFreeReports, [true, false, true]);
     });
 
     test('they do not keep a stalled main player from being reloaded', async () => {

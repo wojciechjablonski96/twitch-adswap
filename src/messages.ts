@@ -29,6 +29,11 @@ export type WorkerEvent =
     | { __adswap: 'ad-shown'; channel: string }
     | { __adswap: 'ad-end'; channel: string }
     /**
+     * During a break, whether another player of the channel (the small picture-by-picture one) plays an ad-free
+     * playlist: sent when that changes, so the page shows that player's live only while it has no ad of its own.
+     */
+    | { __adswap: 'ad-free-player'; channel: string; available: boolean }
+    /**
      * Asks the page to reload Twitch's player (codec change, or back from a backup stream). `stalledSince` is set when
      * the player stopped fetching playlists during an ad break: the time (`Date.now()`) of its last fetch. The page
      * then reloads it even if it reports itself paused, unless the user paused it.
@@ -41,8 +46,12 @@ const WORKER_EVENT_TYPES: ReadonlySet<string> = new Set<WorkerEvent['__adswap']>
     'ad-stripped',
     'ad-shown',
     'ad-end',
+    'ad-free-player',
     'reload-player',
 ]);
+
+/** The worker events that change the notice and Twitch's ad UI (all but `ad-free-player`). */
+export type NoticeEvent = Exclude<WorkerEvent, { __adswap: 'ad-free-player' }>;
 
 /** True for the events the worker sends to the page. */
 export function isWorkerEvent(data: unknown): data is WorkerEvent {

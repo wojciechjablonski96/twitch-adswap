@@ -14,6 +14,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `hookWorkerConstructor`. On `reload-player` it calls `reloadPlayer(document, log)` and leaves the banner as is; when the
   event has `stalledSince`, it calls `reloadPlayer(document, log, { force: true })` only if `shouldRecoverStall` accepts
   it (the time of the last `pointerdown` / `keydown` on the page is tracked for this). On
+  `ad-free-player` it does nothing more. On
   every other `WorkerEvent` it logs `ad-start` / `ad-end`, updates the banner and hides or shows Twitch's ad notice
   (`hidesTwitchAdUi`). Every event also goes to the picture-by-picture mirror (`createPbypMirror`), which sets the
   banner to `PBYP_MIRROR_TEXT` while it shows the live and removes it when it stops. The build
@@ -41,7 +42,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     element exists the text is not shown; if the player removed the notice, the next event creates a new one.
   - `TWITCH_AD_UI_CSS`: hides Twitch's ad notice (`[data-a-target="video-ad-label"]`, its parent `div` and
     `[data-a-target="video-ad-countdown"]`).
-  - `hidesTwitchAdUi(event: WorkerEvent): boolean | null`: true on `ad-swapped` (an ad-free stream plays, but Twitch
+  - `hidesTwitchAdUi(event: NoticeEvent): boolean | null`: true on `ad-swapped` (an ad-free stream plays, but Twitch
     still counts down its ad), false on `ad-start`, `ad-stripped`, `ad-shown` and `ad-end`, null on `reload-player`.
   - `createTwitchAdUiHider(doc: Document): (hide: boolean) => void`: adds one `<style>` with `TWITCH_AD_UI_CSS` to
     `doc.head` (or the root element), removes it to show the notice again. Applied whatever `showBanner` is.
@@ -55,7 +56,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - `pbyp-mirror.ts`: during a pre-roll the worker leaves in whole (no ad-free source), Twitch can play the live in a
   small picture-by-picture player (`PBYP_VIDEO_SELECTOR`) in the chat column. Its video is shown over the main one.
   - `pbypMirrorAction(event)`: `start` on `ad-shown`, `stop` on `ad-start` / `ad-swapped` / `ad-stripped` /
-    `reload-player`, `end` on `ad-end`.
+    `reload-player`, `end` on `ad-end`, `clean` / `ads` on `ad-free-player` with `available` true / false.
+    The small player is mirrored only after a `clean` (forgotten on `ad-start`): an `ads` removes the mirror and keeps it
+    armed, and the next `clean` mirrors it again, so the small player's own ad is never shown over the main one.
   - `createPbypMirror(doc, log, onMirror?)`: returns the event handler. Once started it checks the page every 250 ms:
     when the small player plays (not paused, `videoWidth` > 0, `readyState` >= 2) it inserts a `<video>` with its
     `captureStream()` (sound included) right after the main video (`MAIN_VIDEO_SELECTOR`), under Twitch's controls,
@@ -91,7 +94,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - The worker `message` listener is registered in the constructor, before Twitch's listener, and stops propagation of
   any message with a string `__adswap` field, so AdSwap events never reach Twitch code. Only messages accepted by
   `isWorkerEvent` are passed to `onEvent`; other AdSwap messages are dropped. Each patched worker tracks the channels
-  with a break in progress (from `ad-start` / `ad-swapped` / `ad-stripped` / `ad-shown` to `ad-end`); when it is terminated,
+  with a break in progress (from `ad-start` / `ad-swapped` / `ad-stripped` / `ad-shown` to `ad-end`; `ad-free-player` and `reload-player` change nothing); when it is terminated,
   `onEvent` receives an `ad-end` for each of them, so the banner never outlives its worker.
 - Captured headers are sent to a new patched worker only if at least one is known, and broadcast to all live patched
   workers whenever they change. Workers whose `postMessage` throws, or that are terminated, are dropped from the set.

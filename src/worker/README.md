@@ -108,7 +108,9 @@ source and sets the configuration global before it runs.
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. It is stopped when the break ends.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
   refresh (or `ad-shown` once, when its ads are left in), then `ad-end` once the playlist of a player that had ads in the break has no ad markers (or after
-  `BYSTANDER_REFRESHES`, see above). No `ad-stripped` is emitted outside a break: the ads of a backup that a player
+  `BYSTANDER_REFRESHES`, see above). During a break, after each media playlist request, `ad-free-player` is sent when
+  whether some playing master (`hadAds` false, `isPlaying`) is ad-free changes (`ChannelState.adFreePlayer`, false at
+  the start of each break): the page shows the small picture-by-picture player only while it has no ad. No `ad-stripped` is emitted outside a break: the ads of a backup that a player
   stays on after the break are stripped silently, since no `ad-end` would follow. A master playlist of another channel also ends every
   break in progress on the other channels (the player moved away, so their playlists are no longer fetched): `ad-end`
   is sent for each, and their `inAd`, `backupVariants`, `swappedPlayer` and `useAvcMaster` are cleared, with no
@@ -145,7 +147,7 @@ source and sets the configuration global before it runs.
 - Network: `POST https://gql.twitch.tv/gql` (`PlaybackAccessToken_Template`) with `Client-ID: config.clientId`, then
   `GET` of the original master playlist URL (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) with the token, then the chosen backup media playlist
   (`backup.ts`).
-- Posts `WorkerEvent` messages (`ad-start`, `ad-swapped`, `ad-stripped`, `ad-shown`, `ad-end`, `reload-player`) to the page via
+- Posts `WorkerEvent` messages (`ad-start`, `ad-swapped`, `ad-stripped`, `ad-shown`, `ad-end`, `ad-free-player`, `reload-player`) to the page via
   `scope.postMessage`.
 - Console logging through `createLogger('[AdSwap/worker]', config.debug)` when `debug` is on.
 - In-memory state only (`channels`, `masterByMediaUrl`, `gqlHeaders`, `StreamInfo` caches); no storage.

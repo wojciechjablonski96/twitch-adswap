@@ -1,9 +1,9 @@
 // Small notice shown on the player during ad breaks.
 
-import type { WorkerEvent } from '../messages.ts';
+import type { NoticeEvent } from '../messages.ts';
 
 /** Text to show for a worker event; null hides the notice. */
-export function bannerText(event: WorkerEvent): string | null {
+export function bannerText(event: NoticeEvent): string | null {
     switch (event.__adswap) {
         case 'ad-start':
             return 'Ad detected, looking for a clean stream…';
@@ -50,7 +50,7 @@ export const TWITCH_AD_UI_CSS =
  * Whether Twitch's ad notice must be hidden after a worker event, or null to leave it as it is. It is hidden while an
  * ad-free stream plays in place of the ad: Twitch still counts down the ad it believes is playing.
  */
-export function hidesTwitchAdUi(event: WorkerEvent): boolean | null {
+export function hidesTwitchAdUi(event: NoticeEvent): boolean | null {
     switch (event.__adswap) {
         case 'ad-swapped':
             return true;
