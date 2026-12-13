@@ -55,6 +55,8 @@ export interface FakeTwitch {
     adPlayerTypes: string[];
     /** Whether GQL refuses to hand out backup tokens. */
     gqlFails: boolean;
+    /** Whether GQL refuses backup tokens asked for without a `Client-Integrity` header. */
+    gqlNeedsIntegrity: boolean;
     /** Whether the backup media playlist answers with an error. */
     backupFails: boolean;
     /** The height of the only variant of the backup streams. */
@@ -73,6 +75,9 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
             state.gqlBodies.push(JSON.parse(String(init?.body)));
             state.gqlHeaders.push(new Headers(init?.headers));
             if (state.gqlFails) return new Response('', { status: 500 });
+            if (state.gqlNeedsIntegrity && !new Headers(init?.headers).has('Client-Integrity')) {
+                return Response.json({ errors: [{ message: 'integrity check failed' }] });
+            }
             // The token names the player type, so each backup gets its own media playlist URL.
             const value = `v-${JSON.parse(String(init?.body)).variables.playerType}`;
             return Response.json({ data: { streamPlaybackAccessToken: { value, signature: 's' } } });
@@ -111,6 +116,7 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
         backupHasAds: false,
         adPlayerTypes: [],
         gqlFails: false,
+        gqlNeedsIntegrity: false,
         backupFails: false,
         backupHeight: 720,
         requests: [],

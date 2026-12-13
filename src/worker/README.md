@@ -135,8 +135,12 @@ source and sets the configuration global before it runs.
   logging when GQL answers with an error or without a usable token, or when the usher or media playlist answers with an
   error or the backup master playlist has no variants (such a playlist is not cached). Thrown errors are logged
   (`backup failed:`) and also skip that backup.
-- The `Authorization` header is forwarded to GQL only when `config.sendAuthorization` is true. `Client-Integrity`,
-  `X-Device-Id`, `Client-Version` and `Client-Session-Id` are forwarded when known (`FORWARDED_HEADERS`).
+- Backup tokens are first requested with only `Client-ID`: with the session headers (`SESSION_HEADERS`:
+  `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`) Twitch counts a backup as one more view of
+  the session and can give it a pre-roll of its own. Only when GQL refuses that token, and some session header is known,
+  is the same token requested again with the known ones (logged as
+  `backup token refused without the session headers, asking with them:`). `Authorization` goes with them only when
+  `config.sendAuthorization` is true.
 - The `message` listener calls `stopImmediatePropagation()` on every message with a string `__adswap` field, so these
   messages never reach Twitch's own worker code (it must be registered before Twitch's listener).
 - Only live streams are handled: the access token query is sent with `isLive: true`, `isVod: false`.

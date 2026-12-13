@@ -762,17 +762,56 @@ test('backup tokens are reused within an ad break', async () => {
     assert.equal(scope.twitch.gqlBodies.length, tokens);
 });
 
-test('headers from the page are forwarded to GQL, without Authorization by default', async () => {
+test('backup tokens are asked for without the session headers the page knows', async () => {
     const scope = await hooked();
     const swallowed = scope.receive({
         __adswap: 'headers',
-        headers: { 'Client-Integrity': 'integrity', Authorization: 'OAuth secret' },
+        headers: { 'Client-Integrity': 'integrity', 'X-Device-Id': 'device', Authorization: 'OAuth secret' },
     });
     assert.equal(swallowed, true);
     await text(scope, MAIN_MEDIA_URL);
-    const sent = scope.twitch.gqlHeaders[0]!;
-    assert.equal(sent.get('Client-Integrity'), 'integrity');
-    assert.equal(sent.get('Authorization'), null);
+    assert.ok(scope.twitch.gqlHeaders.length > 0);
+    for (const sent of scope.twitch.gqlHeaders) {
+        assert.equal(sent.get('Client-Integrity'), null);
+        assert.equal(sent.get('X-Device-Id'), null);
+        assert.equal(sent.get('Authorization'), null);
+    }
+});
+
+test('a backup token refused without the session headers is asked for again with them, without Authorization by default', async () => {
+    const scope = await hooked();
+    scope.twitch.gqlNeedsIntegrity = true;
+    scope.receive({
+        __adswap: 'headers',
+        headers: { 'Client-Integrity': 'integrity', 'X-Device-Id': 'device', Authorization: 'OAuth secret' },
+    });
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped']);
+    const sent = scope.twitch.gqlHeaders;
+    assert.equal(sent[0]!.get('Client-Integrity'), null);
+    const retried = sent.find((headers) => headers.has('Client-Integrity'));
+    assert.equal(retried?.get('Client-Integrity'), 'integrity');
+    assert.equal(retried?.get('X-Device-Id'), 'device');
+    assert.equal(retried?.get('Authorization'), null);
+});
+
+test('Authorization goes with the session headers when sendAuthorization is on', async () => {
+    const scope = fakeScope({ gqlNeedsIntegrity: true });
+    installWorkerHook(scope, { ...config, sendAuthorization: true });
+    await text(scope, USHER_URL);
+    scope.receive({ __adswap: 'headers', headers: { 'Client-Integrity': 'integrity', Authorization: 'OAuth secret' } });
+    await text(scope, MAIN_MEDIA_URL);
+    const sent = scope.twitch.gqlHeaders;
+    assert.equal(sent[0]!.get('Authorization'), null);
+    assert.equal(sent.find((headers) => headers.has('Client-Integrity'))?.get('Authorization'), 'OAuth secret');
+});
+
+test('a refused backup token is not asked for again when the page knows no session headers', async () => {
+    const scope = await hooked();
+    scope.twitch.gqlNeedsIntegrity = true;
+    await text(scope, MAIN_MEDIA_URL);
+    const tokenAsks = scope.twitch.gqlBodies.map((body) => body.variables.playerType);
+    assert.equal(new Set(tokenAsks).size, tokenAsks.length);
 });
 
 test("Twitch's own messages are not swallowed", async () => {

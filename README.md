@@ -64,8 +64,10 @@ another Twitch player, so the stream keeps playing instead of the ad.
 8. If the player stops fetching the stream during an ad break (for example, stuck on "channel
    offline"), AdSwap reloads it after about 8 seconds, at most 3 times, unless you paused it.
 
-The main thread also captures the headers the site sends to GQL (`Client-Integrity`,
-`X-Device-Id`, ...) and passes them to the worker, so Twitch accepts the backup requests.
+Backup streams are requested without your session headers, so Twitch does not count them as
+extra views of your session and give them a pre-roll of their own. The main thread still
+captures the headers the site sends to GQL (`Client-Integrity`, `X-Device-Id`, ...) and passes
+them to the worker, which sends them only if Twitch refuses a backup request without them.
 
 ## Installation
 
