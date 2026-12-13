@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.5.0...v1.6.0) (2026-12-13)
+
+
+### Features
+
+* move a pre-roll to an ad-free backup by default ([#80](https://github.com/wojciechjablonski96/twitch-adswap/issues/80)) ([a2bfea3](https://github.com/wojciechjablonski96/twitch-adswap/commit/a2bfea35f649d18df61dbcfd74a7d593c2e60492))
+
 ## [1.5.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.4.2...v1.5.0) (2026-12-13)
 
 
