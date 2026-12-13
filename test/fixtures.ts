@@ -103,6 +103,8 @@ export interface FakeScope extends WorkerScope {
     lastEvent?: WorkerEvent;
     /** `available` of each `ad-free-player` event. */
     adFreeReports: boolean[];
+    /** The worker's debug log lines (`log` messages, which are not in `events`). */
+    logs: string[];
     twitch: FakeTwitch;
     /** Delivers a message to the listeners, as the page would. Returns true if it was swallowed. */
     receive(data: unknown): boolean;
@@ -131,9 +133,14 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
     const scope: FakeScope = {
         events: [],
         adFreeReports: [],
+        logs: [],
         twitch,
         fetch: fakeTwitchFetch(twitch),
         postMessage(message) {
+            if ((message as { __adswap?: unknown }).__adswap === 'log') {
+                scope.logs.push((message as { line: string }).line);
+                return;
+            }
             scope.lastEvent = message as WorkerEvent;
             scope.events.push((message as WorkerEvent).__adswap);
             const event = message as WorkerEvent;

@@ -88,6 +88,8 @@ source and sets the configuration global before it runs.
   `MasterPlaylist.adsShown` without `adCut`) gets every later media playlist of that break unchanged, live segments
   after the ad included, and no `reload-player` at its end: the ad plays whole, as with no blocker, and Twitch's ad UI
   closes by itself. Stripping, swapping or a reload for HEVC would cut it short, and a reload brings a new pre-roll.
+  With `config.debug` on, the backups are still checked every `PROBE_MS` (10 s) from the start of the break
+  (`probeBackups`, not awaited), for the log only (`probe, <n> s into the break: ...`): the player is not moved.
 - A player shown the ad after live segments (left in after `MAX_HOLD_MS`, `MasterPlaylist.adCut`) has it cut short as
   soon as a source is ad-free, and stays in Twitch's ad UI after the break: `reload-player` is emitted right after its
   `ad-end`, at most once in a row (`ChannelState.adUiReloads`, reset by a break that ends without an ad cut short), so

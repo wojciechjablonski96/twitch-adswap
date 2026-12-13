@@ -9,6 +9,7 @@ import {
     MAX_HOLD_MS,
     MAX_STALL_RELOADS,
     PRE_ROLL_WINDOW_MS,
+    PROBE_MS,
     STALL_TIMEOUT_MS,
 } from '../src/worker/hook.ts';
 import {
@@ -852,13 +853,13 @@ describe('a player shown a pre-roll with no ad-free source', () => {
     // itself once it is over. Cutting it short leaves that UI up, and the reload that clears it brings a new pre-roll.
     const ALL_ADS = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
 
-    function withAds() {
-        const scope = fakeScope({ gqlFails: true });
+    function withAds(overrides: Partial<FakeTwitch> = { gqlFails: true }, hookConfig: Config = config) {
+        const scope = fakeScope(overrides);
         const main = { text: ALL_ADS };
         const twitchFetch = scope.fetch;
         scope.fetch = (input, init) =>
             String(input) === MAIN_MEDIA_URL ? Promise.resolve(new Response(main.text)) : twitchFetch(input, init);
-        installWorkerHook(scope, config);
+        installWorkerHook(scope, hookConfig);
         return Object.assign(scope, { main });
     }
 
@@ -878,6 +879,41 @@ describe('a player shown a pre-roll with no ad-free source', () => {
         scope.main.text = CLEAN_PLAYLIST;
         await text(scope, MAIN_MEDIA_URL);
         assert.deepEqual(scope.events, ['ad-start', 'ad-shown', 'ad-end']);
+    });
+
+    test('with debug logs on, has the backups checked every PROBE_MS, for the log only', async (t) => {
+        mock.timers.enable({ apis: ['Date'], now: 0 });
+        t.after(() => mock.timers.reset());
+        mock.method(console, 'log', () => {});
+        const scope = withAds({ backupHasAds: true }, { ...config, debug: true });
+        await text(scope, USHER_URL);
+        const settled = () => new Promise((resolve) => setImmediate(resolve));
+        const probe = async (ms: number) => {
+            mock.timers.tick(ms);
+            assert.equal(await text(scope, MAIN_MEDIA_URL), ALL_ADS);
+            await settled();
+        };
+        assert.equal(await text(scope, MAIN_MEDIA_URL), ALL_ADS);
+        const asked = scope.twitch.requests.length;
+
+        await probe(PROBE_MS - 1);
+        assert.equal(scope.twitch.requests.length, asked);
+        await probe(1);
+        assert.ok(scope.logs.at(-1)?.endsWith('probe, 10 s into the break: every backup still has ads'));
+
+        scope.twitch.backupHasAds = false;
+        await probe(PROBE_MS);
+        assert.match(scope.logs.at(-1)!, /probe, 20 s into the break: backup \S+ 720p is ad-free, not used/);
+        assert.deepEqual(scope.events, ['ad-start', 'ad-shown']);
+    });
+
+    test('has no backup checked while it plays it, with debug logs off', async () => {
+        const scope = withAds({ backupHasAds: true });
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        const asked = scope.twitch.requests.length;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(scope.twitch.requests.length, asked);
     });
 
     test('has the ads of a later break stripped again', async () => {
