@@ -593,7 +593,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         // follow it, a backup, or a reload for HEVC) leaves that UI up until a reload, and a reloaded player gets a
         // pre-roll of its own: the ad would start again.
         //
-        // With `config.prerollSwap` (experimental), the player is moved to a backup as soon as one is ad-free, with no
+        // With `config.prerollSwap` (on by default), the player is moved to a backup as soon as one is ad-free, with no
         // reload: the page keeps Twitch's ad UI hidden from then on, until the next break. Not an HEVC player: backups
         // are H.264, and the reload to the H.264 variants would bring a new pre-roll.
         const prerollSwap = config.prerollSwap && !(wanted && isHevc(wanted.codecs));

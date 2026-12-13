@@ -1,6 +1,6 @@
 // Entry point of the userscript / uBO scriptlet, running in the page.
 
-import { debugFlagSet, DEFAULT_CONFIG, PREROLL_SWAP_STORAGE_KEY, storageFlagSet } from '../config.ts';
+import { debugFlagSet, DEFAULT_CONFIG, prerollSwapOn } from '../config.ts';
 import { createLogger } from '../log.ts';
 import {
     bannerText,
@@ -29,7 +29,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     const config = {
         ...DEFAULT_CONFIG,
         debug: DEFAULT_CONFIG.debug || debugFlagSet(() => localStorage),
-        prerollSwap: storageFlagSet(() => localStorage, PREROLL_SWAP_STORAGE_KEY),
+        prerollSwap: DEFAULT_CONFIG.prerollSwap && prerollSwapOn(() => localStorage),
     };
     const log = createLogger('[AdSwap]', config.debug);
     const showBanner: (text: string | null) => void = config.showBanner ? createBanner(document) : () => {};

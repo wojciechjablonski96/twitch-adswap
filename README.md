@@ -153,12 +153,12 @@ localStorage.adswapDebug = '1';
 
 `localStorage.removeItem('adswapDebug')` turns them off again.
 
-A pre-roll that starts before any live video is left to play whole by default. To try moving it to an
-ad-free backup stream as soon as one is found (experimental; Twitch's ad notice is hidden until the next
-break), run this in the console and reload:
+When a pre-roll starts with no ad-free backup, it plays until a backup stream turns ad-free; the player
+then moves to it, and Twitch's ad notice is hidden until the next break. To let such a pre-roll play
+whole instead, run this in the console and reload:
 
 ```js
-localStorage.adswapPrerollSwap = '1';
+localStorage.adswapPrerollSwap = '0';
 ```
 
 ## Limitations

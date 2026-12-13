@@ -125,7 +125,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   token and master playlist (`player.ts`).
 - Console: `console.info` on ad start (with the script version) and end, `console.warn` when a worker cannot be read, debug logs (on in dev builds, or with `localStorage.adswapDebug = '1'`) via
   `createLogger('[AdSwap]', config.debug)` (`player worker hooked`).
-- Pre-roll cut short (`ad-swapped` with `preroll`, experimental `prerollSwap`): Twitch's ad UI and the
+- Pre-roll cut short (`ad-swapped` with `preroll`, `prerollSwap`): Twitch's ad UI and the
   picture-by-picture player are hidden by a second style (`TWITCH_PREROLL_UI_CSS`, `hidesPrerollUi`) until the next
   `ad-start`, since Twitch keeps its pre-roll UI up to the length of the ad.
 
