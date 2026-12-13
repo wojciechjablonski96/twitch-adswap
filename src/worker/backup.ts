@@ -45,20 +45,45 @@ const ACCESS_TOKEN_QUERY =
     '  videoPlaybackAccessToken(id: $vodID, params: {platform: $platform, playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isVod) {' +
     '    value    signature   __typename  }}';
 
-const FORWARDED_HEADERS = ['Client-Integrity', 'X-Device-Id', 'Client-Version', 'Client-Session-Id'] as const;
+/**
+ * Headers of the page's GQL requests that tie a request to the viewer's session. A backup token requested with them
+ * looks like one more view of that session, and Twitch gives it a pre-roll of its own: on a pre-roll every backup had
+ * ads, while the same backups requested without them were ad-free. They are only sent when Twitch refuses the token
+ * without them, for that token.
+ */
+const SESSION_HEADERS = ['Client-Integrity', 'X-Device-Id', 'Client-Version', 'Client-Session-Id'] as const;
 
 export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDeps) {
+    /** A backup token requested without the session headers, else with them if Twitch refuses it. */
     async function getAccessToken(channel: string, backup: BackupPlayer): Promise<AccessToken | null> {
+        const token = await requestAccessToken(channel, backup, false);
+        if (token || !hasSessionHeaders()) return token;
+        log('backup token refused without the session headers, asking with them:', backup.playerType);
+        return requestAccessToken(channel, backup, true);
+    }
+
+    function hasSessionHeaders(): boolean {
         const known = getHeaders();
+        return SESSION_HEADERS.some((name) => known[name]) || Boolean(config.sendAuthorization && known.Authorization);
+    }
+
+    async function requestAccessToken(
+        channel: string,
+        backup: BackupPlayer,
+        session: boolean,
+    ): Promise<AccessToken | null> {
         const headers: Record<string, string> = {
             'Client-ID': config.clientId,
             'Content-Type': 'text/plain;charset=UTF-8',
         };
-        for (const name of FORWARDED_HEADERS) {
-            const value = known[name];
-            if (value) headers[name] = value;
+        if (session) {
+            const known = getHeaders();
+            for (const name of SESSION_HEADERS) {
+                const value = known[name];
+                if (value) headers[name] = value;
+            }
+            if (config.sendAuthorization && known.Authorization) headers.Authorization = known.Authorization;
         }
-        if (config.sendAuthorization && known.Authorization) headers.Authorization = known.Authorization;
 
         const res = await fetch('https://gql.twitch.tv/gql', {
             method: 'POST',
