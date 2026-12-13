@@ -13,12 +13,13 @@ configuration, the logger, and the message protocol between page and worker.
   - `interface Config { clientId; backupPlayers; adMarkers; sendAuthorization; showBanner; debug; prerollSwap }`.
   - `DEFAULT_CONFIG: Config`: Twitch web `clientId`, backup players `embed`/web, `popout`/web, `autoplay`/android,
     `picture-by-picture`/web, ad markers `stitched`, `twitch-stitched-ad`, `X-TV-TWITCH-AD`, `sendAuthorization: false`,
-    `showBanner: true`, `prerollSwap: false` (experimental: move a pre-roll shown whole to an ad-free backup), and
+    `showBanner: true`, `prerollSwap: true` (move a pre-roll shown whole to an ad-free backup), and
     `debug` true only when the build defines `__DEBUG__` as `true`.
   - `debugFlagSet(storage)`: true when `localStorage.adswapDebug` is `'1'` (false if the storage cannot be read). The page
     turns `debug` on when it is set, in any build.
-  - `PREROLL_SWAP_STORAGE_KEY` (`'adswapPrerollSwap'`) and `storageFlagSet(storage, key)`: true when that key is `'1'`.
-    The page turns `prerollSwap` on when `localStorage.adswapPrerollSwap` is set.
+  - `storageFlagSet(storage, key)`: true when that key is `'1'`.
+  - `PREROLL_SWAP_STORAGE_KEY` (`'adswapPrerollSwap'`) and `prerollSwapOn(storage)`: true unless that key is `'0'`. The
+    page turns `prerollSwap` off when `localStorage.adswapPrerollSwap = '0'`.
 - `log.ts`:
   - `type Logger = (...args: unknown[]) => void`.
   - `createLogger(prefix: string, enabled: boolean): Logger`: `console.log` with the prefix, or a no-op.

@@ -17,8 +17,8 @@ export interface Config {
     /** Write detailed logs to the console. */
     debug: boolean;
     /**
-     * Experimental: during a pre-roll shown whole (no ad-free source when it started), move the player to a backup as
-     * soon as one is ad-free, and keep Twitch's ad UI hidden. Off by default.
+     * During a pre-roll shown whole (no ad-free source when it started), move the player to a backup as soon as one is
+     * ad-free, and keep Twitch's ad UI hidden. On by default.
      */
     prerollSwap: boolean;
 }
@@ -38,13 +38,13 @@ export const DEFAULT_CONFIG: Config = {
     sendAuthorization: false,
     showBanner: true,
     debug: typeof __DEBUG__ !== 'undefined' && __DEBUG__ === true,
-    prerollSwap: false,
+    prerollSwap: true,
 };
 
 /** `localStorage` key that turns on debug logs in any build: `localStorage.adswapDebug = '1'`, then reload. */
 export const DEBUG_STORAGE_KEY = 'adswapDebug';
 
-/** `localStorage` key that turns on `prerollSwap`: `localStorage.adswapPrerollSwap = '1'`, then reload. */
+/** `localStorage` key that turns off `prerollSwap`: `localStorage.adswapPrerollSwap = '0'`, then reload. */
 export const PREROLL_SWAP_STORAGE_KEY = 'adswapPrerollSwap';
 
 /** Whether `storage` has `key` set to '1'. A storage that cannot be read (blocked, sandboxed) counts as off. */
@@ -53,6 +53,17 @@ export function storageFlagSet(storage: () => Pick<Storage, 'getItem'>, key: str
         return storage().getItem(key) === '1';
     } catch {
         return false;
+    }
+}
+
+/**
+ * Whether `prerollSwap` stays on: unless `storage` has it set to '0'. A storage that cannot be read counts as not set.
+ */
+export function prerollSwapOn(storage: () => Pick<Storage, 'getItem'>): boolean {
+    try {
+        return storage().getItem(PREROLL_SWAP_STORAGE_KEY) !== '0';
+    } catch {
+        return true;
     }
 }
 

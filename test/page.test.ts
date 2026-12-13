@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { debugFlagSet, DEFAULT_CONFIG, PREROLL_SWAP_STORAGE_KEY, storageFlagSet } from '../src/config.ts';
+import {
+    debugFlagSet,
+    DEFAULT_CONFIG,
+    PREROLL_SWAP_STORAGE_KEY,
+    prerollSwapOn,
+    storageFlagSet,
+} from '../src/config.ts';
 import {
     bannerText,
     createTwitchAdUiHider,
@@ -155,9 +161,26 @@ describe('storageFlagSet', () => {
             false,
         );
     });
+});
 
-    test('the pre-roll swap is off by default', () => {
-        assert.equal(DEFAULT_CONFIG.prerollSwap, false);
+describe('prerollSwapOn', () => {
+    test("is on by default, and off only when the key is '0'", () => {
+        assert.equal(DEFAULT_CONFIG.prerollSwap, true);
+        const storage = (value: string | null) => () => ({
+            getItem: (key: string) => (key === PREROLL_SWAP_STORAGE_KEY ? value : null),
+        });
+        assert.equal(prerollSwapOn(storage(null)), true);
+        assert.equal(prerollSwapOn(storage('1')), true);
+        assert.equal(prerollSwapOn(storage('0')), false);
+    });
+
+    test('stays on when the storage cannot be read', () => {
+        assert.equal(
+            prerollSwapOn(() => {
+                throw new Error('blocked');
+            }),
+            true,
+        );
     });
 });
 
