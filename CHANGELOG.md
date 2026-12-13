@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.5.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.4.2...v1.5.0) (2026-12-13)
+
+
+### Features
+
+* move a pre-roll to an ad-free backup, behind an experimental flag ([#79](https://github.com/wojciechjablonski96/twitch-adswap/issues/79)) ([927bd93](https://github.com/wojciechjablonski96/twitch-adswap/commit/927bd9319af93d4717c75ec8e757cc0d0dd06afc))
+
+
+### Bug Fixes
+
+* request backup tokens without the session headers ([#77](https://github.com/wojciechjablonski96/twitch-adswap/issues/77)) ([d98ad65](https://github.com/wojciechjablonski96/twitch-adswap/commit/d98ad65b255adc15c30d8018221f0ec4e6f191f2))
+* show the picture-by-picture player only while it has no ad ([#75](https://github.com/wojciechjablonski96/twitch-adswap/issues/75)) ([8b6d10a](https://github.com/wojciechjablonski96/twitch-adswap/commit/8b6d10af59ae61d398b86f734a18d16042f5ec32))
+
 ## [1.4.2](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.4.1...v1.4.2) (2026-12-12)
 
 
