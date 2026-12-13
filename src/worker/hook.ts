@@ -59,8 +59,9 @@ export const HEVC_RESTORE_MS = 2 * 60_000;
 /** A break that starts this soon after such a reload is the fresh player's pre-roll: the next wait doubles. */
 export const PRE_ROLL_WINDOW_MS = 60_000;
 /**
- * With debug logs on, while a player is shown a pre-roll whole, the backups are checked this often, for the log
- * only: does a backup become ad-free before the pre-roll is over?
+ * While a player is shown a pre-roll whole, the backups are checked this often: with `config.prerollSwap`, to move it
+ * to the first one that is ad-free; else, with debug logs on, for the log only. A backup is often ad-free well before
+ * the player's own pre-roll is over: Twitch gives the backups shorter pre-rolls.
  */
 export const PROBE_MS = 10_000;
 /** Pre-rolls after such reloads before a channel stays where the break left it until the page is reloaded. */
@@ -171,7 +172,7 @@ interface ChannelState {
     adUiReloads: number;
     /** Whether the page was last told (`ad-free-player`) that another player plays an ad-free playlist. */
     adFreePlayer: boolean;
-    /** `Date.now()` of the last backup check while a pre-roll is shown whole, with debug logs on (`probeBackups`). */
+    /** `Date.now()` of the last backup check while a pre-roll is shown whole (`checkDuringPreroll`). */
     probedAt: number;
     /** `Date.now()` when the current ad break started. */
     breakStartedAt: number;
@@ -591,9 +592,19 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         // blocker, and Twitch's ad UI then closes by itself. Cutting it short (stripping the ad once live segments
         // follow it, a backup, or a reload for HEVC) leaves that UI up until a reload, and a reloaded player gets a
         // pre-roll of its own: the ad would start again.
-        if (master.adsShown && !master.adCut) {
+        //
+        // With `config.prerollSwap` (experimental), the player is moved to a backup as soon as one is ad-free, with no
+        // reload: the page keeps Twitch's ad UI hidden from then on, until the next break. Not an HEVC player: backups
+        // are H.264, and the reload to the H.264 variants would bring a new pre-roll.
+        const prerollSwap = config.prerollSwap && !(wanted && isHevc(wanted.codecs));
+        if (master.adsShown && !master.adCut && !(prerollSwap && (master.backup ?? state.swappedPlayer))) {
+            if (prerollSwap) {
+                const clean = await checkDuringPreroll(state, wanted, true);
+                if (clean) return swapTo(state, master, clean, true);
+            } else if (config.debug) {
+                void checkDuringPreroll(state, wanted, false);
+            }
             master.serving = 'ads left in';
-            if (config.debug) probeBackups(state, wanted);
             return text;
         }
 
@@ -651,33 +662,41 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     }
 
     /**
-     * While a pre-roll is shown whole, checks the backups every `PROBE_MS` and only logs the result: the player is
-     * not moved. Tells whether a backup becomes ad-free before the pre-roll is over. Not awaited: the player gets its
-     * playlist at once.
+     * While a pre-roll is shown whole, checks the backups every `PROBE_MS` (else returns null at once) and logs the
+     * result. `swap` tells whether an ad-free one is then used, or only logged (a probe, with debug logs on, which is
+     * not awaited: the player gets its playlist at once).
      */
-    function probeBackups(state: ChannelState, wanted: Variant | undefined): void {
+    async function checkDuringPreroll(
+        state: ChannelState,
+        wanted: Variant | undefined,
+        swap: boolean,
+    ): Promise<CleanPlaylist | null> {
         const now = Date.now();
-        if (now - state.probedAt < PROBE_MS) return;
+        if (now - state.probedAt < PROBE_MS) return null;
         state.probedAt = now;
         const since = `${Math.round((now - state.breakStartedAt) / 1000)} s into the break`;
-        void findCleanPlaylist(state.info, wanted).then(
-            (clean) =>
-                log(
-                    clean
-                        ? `probe, ${since}: backup ${clean.playerType} ${clean.height}p is ad-free, not used (pre-roll shown whole)`
-                        : `probe, ${since}: every backup still has ads`,
-                ),
-            (err: unknown) => log('probe failed:', err),
-        );
+        const clean = await findCleanPlaylist(state.info, wanted);
+        if (!clean) log(`${swap ? 'pre-roll' : 'probe'}, ${since}: every backup still has ads`);
+        else if (swap) log(`pre-roll, ${since}: backup ${clean.playerType} ${clean.height}p is ad-free, moving to it`);
+        else
+            log(
+                `probe, ${since}: backup ${clean.playerType} ${clean.height}p is ad-free, not used (pre-roll shown whole)`,
+            );
+        return clean;
     }
 
-    /** Puts `master` on the ad-free backup `clean`, which the player then stays on. */
-    function swapTo(state: ChannelState, master: MasterPlaylist, clean: CleanPlaylist): string {
+    /** Puts `master` on the ad-free backup `clean`, which the player then stays on; `preroll` in a pre-roll shown whole. */
+    function swapTo(state: ChannelState, master: MasterPlaylist, clean: CleanPlaylist, preroll = false): string {
         state.swappedPlayer = clean.playerType;
         master.backup = clean.playerType;
         master.backupHeight = clean.height;
         master.serving = describe(clean.playerType, clean.height);
-        notify({ __adswap: 'ad-swapped', channel: state.info.channel, playerType: clean.playerType });
+        notify({
+            __adswap: 'ad-swapped',
+            channel: state.info.channel,
+            playerType: clean.playerType,
+            ...(preroll && { preroll: true as const }),
+        });
         return clean.text;
     }
 

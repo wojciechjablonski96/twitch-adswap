@@ -47,6 +47,22 @@ export const TWITCH_AD_UI_CSS =
     '[data-a-target="video-ad-countdown"] { display: none !important; }';
 
 /**
+ * Twitch's ad UI left up by a pre-roll cut short with no reload (`config.prerollSwap`): its notice and the small
+ * player it opens for the ad. Hidden from the swap to the next break, as only a reload would close it.
+ */
+export const TWITCH_PREROLL_UI_CSS = `${TWITCH_AD_UI_CSS} .picture-by-picture-player { display: none !important; }`;
+
+/**
+ * Whether Twitch's ad UI left up by a pre-roll cut short must be hidden after a worker event (true from such a swap,
+ * false from the next break), or null to leave it as it is.
+ */
+export function hidesPrerollUi(event: NoticeEvent): boolean | null {
+    if (event.__adswap === 'ad-swapped' && event.preroll) return true;
+    if (event.__adswap === 'ad-start') return false;
+    return null;
+}
+
+/**
  * Whether Twitch's ad notice must be hidden after a worker event, or null to leave it as it is. It is hidden while an
  * ad-free stream plays in place of the ad: Twitch still counts down the ad it believes is playing.
  */
@@ -64,7 +80,7 @@ export function hidesTwitchAdUi(event: NoticeEvent): boolean | null {
     }
 }
 
-export function createTwitchAdUiHider(doc: Document): (hide: boolean) => void {
+export function createTwitchAdUiHider(doc: Document, css = TWITCH_AD_UI_CSS): (hide: boolean) => void {
     let style: HTMLStyleElement | null = null;
 
     return (hide) => {
@@ -75,7 +91,7 @@ export function createTwitchAdUiHider(doc: Document): (hide: boolean) => void {
         }
         if (style?.isConnected) return;
         style = doc.createElement('style');
-        style.textContent = TWITCH_AD_UI_CSS;
+        style.textContent = css;
         (doc.head ?? doc.documentElement).appendChild(style);
     };
 }

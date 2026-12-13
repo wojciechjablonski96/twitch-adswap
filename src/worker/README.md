@@ -89,7 +89,10 @@ source and sets the configuration global before it runs.
   after the ad included, and no `reload-player` at its end: the ad plays whole, as with no blocker, and Twitch's ad UI
   closes by itself. Stripping, swapping or a reload for HEVC would cut it short, and a reload brings a new pre-roll.
   With `config.debug` on, the backups are still checked every `PROBE_MS` (10 s) from the start of the break
-  (`probeBackups`, not awaited), for the log only (`probe, <n> s into the break: ...`): the player is not moved.
+  (`checkDuringPreroll`, not awaited), for the log only (`probe, <n> s into the break: ...`): the player is not moved.
+  With the experimental `config.prerollSwap` on (not for HEVC), the check is awaited and the first ad-free backup is
+  swapped to (`pre-roll, <n> s into the break: ... moving to it`, `ad-swapped` with `preroll: true`); the player then
+  stays on the backup to the end of the break, like any swap, and still gets no `reload-player` at its end.
 - A player shown the ad after live segments (left in after `MAX_HOLD_MS`, `MasterPlaylist.adCut`) has it cut short as
   soon as a source is ad-free, and stays in Twitch's ad UI after the break: `reload-player` is emitted right after its
   `ad-end`, at most once in a row (`ChannelState.adUiReloads`, reset by a break that ends without an ad cut short), so

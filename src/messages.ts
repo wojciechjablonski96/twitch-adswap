@@ -23,7 +23,7 @@ export interface HeadersMessage {
 /** Worker → page */
 export type WorkerEvent =
     | { __adswap: 'ad-start'; channel: string }
-    | { __adswap: 'ad-swapped'; channel: string; playerType: string }
+    | { __adswap: 'ad-swapped'; channel: string; playerType: string; preroll?: true }
     | { __adswap: 'ad-stripped'; channel: string }
     /** No ad-free source: the player is served the ad. */
     | { __adswap: 'ad-shown'; channel: string }
