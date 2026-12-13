@@ -907,6 +907,37 @@ describe('a player shown a pre-roll with no ad-free source', () => {
         assert.deepEqual(scope.events, ['ad-start', 'ad-shown']);
     });
 
+    test('with prerollSwap, is moved to a backup as soon as one is ad-free, and stays on it', async (t) => {
+        mock.timers.enable({ apis: ['Date'], now: 0 });
+        t.after(() => mock.timers.reset());
+        const scope = withAds({ backupHasAds: true }, { ...config, prerollSwap: true });
+        await text(scope, USHER_URL);
+        assert.equal(await text(scope, MAIN_MEDIA_URL), ALL_ADS);
+
+        mock.timers.tick(PROBE_MS);
+        assert.equal(await text(scope, MAIN_MEDIA_URL), ALL_ADS);
+        scope.twitch.backupHasAds = false;
+        mock.timers.tick(PROBE_MS - 1);
+        assert.equal(await text(scope, MAIN_MEDIA_URL), ALL_ADS);
+        mock.timers.tick(1);
+        assert.notEqual(await text(scope, MAIN_MEDIA_URL), ALL_ADS);
+        assert.deepEqual(scope.events, ['ad-start', 'ad-shown', 'ad-swapped']);
+        assert.deepEqual(scope.lastEvent, {
+            __adswap: 'ad-swapped',
+            channel: 'somechannel',
+            playerType: 'embed',
+            preroll: true,
+        });
+
+        // On the backup until the break is over, with no reload after it.
+        assert.notEqual(await text(scope, MAIN_MEDIA_URL), ALL_ADS);
+        assert.deepEqual(scope.lastEvent, { __adswap: 'ad-swapped', channel: 'somechannel', playerType: 'embed' });
+        scope.main.text = CLEAN_PLAYLIST;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(scope.events.at(-1), 'ad-end');
+        assert.ok(!scope.events.includes('reload-player'));
+    });
+
     test('has no backup checked while it plays it, with debug logs off', async () => {
         const scope = withAds({ backupHasAds: true });
         await text(scope, USHER_URL);

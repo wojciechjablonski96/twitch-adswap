@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { debugFlagSet, DEFAULT_CONFIG } from '../src/config.ts';
+import { debugFlagSet, DEFAULT_CONFIG, PREROLL_SWAP_STORAGE_KEY, storageFlagSet } from '../src/config.ts';
 import {
     bannerText,
     createTwitchAdUiHider,
+    hidesPrerollUi,
     hidesTwitchAdUi,
     hideTwitchDisplayAds,
     TWITCH_AD_UI_CSS,
     TWITCH_DISPLAY_AD_CSS,
+    TWITCH_PREROLL_UI_CSS,
 } from '../src/page/banner.ts';
 import { updateHeaders } from '../src/page/gql-headers.ts';
 import { PBYP_HIDDEN_CSS, pbypMirrorAction } from '../src/page/pbyp-mirror.ts';
@@ -88,6 +90,26 @@ describe("Twitch's ad notice", () => {
         hide(false);
         hide(true);
         assert.equal(head.length, 1);
+
+        const hidePreroll = createTwitchAdUiHider(doc, TWITCH_PREROLL_UI_CSS);
+        hidePreroll(true);
+        assert.equal((head[1] as { textContent: string }).textContent, TWITCH_PREROLL_UI_CSS);
+    });
+});
+
+describe("Twitch's ad UI left up by a pre-roll cut short", () => {
+    test('is hidden from a pre-roll swap to the next break', () => {
+        const swapped = { __adswap: 'ad-swapped', channel: 'c', playerType: 'embed' } as const;
+        assert.equal(hidesPrerollUi({ ...swapped, preroll: true }), true);
+        assert.equal(hidesPrerollUi(swapped), null);
+        assert.equal(hidesPrerollUi({ __adswap: 'ad-end', channel: 'c' }), null);
+        assert.equal(hidesPrerollUi({ __adswap: 'reload-player', channel: 'c' }), null);
+        assert.equal(hidesPrerollUi({ __adswap: 'ad-start', channel: 'c' }), false);
+    });
+
+    test('the CSS hides its notice and the small player', () => {
+        assert.ok(TWITCH_PREROLL_UI_CSS.startsWith(TWITCH_AD_UI_CSS));
+        assert.match(TWITCH_PREROLL_UI_CSS, /\.picture-by-picture-player \{ display: none !important; \}/);
     });
 });
 
@@ -118,6 +140,24 @@ describe('the live of the picture-by-picture player, mirrored over an ad left in
         assert.match(PBYP_HIDDEN_CSS, /opacity: 0/);
         assert.match(PBYP_HIDDEN_CSS, /position: absolute/);
         assert.doesNotMatch(PBYP_HIDDEN_CSS, /display|visibility/);
+    });
+});
+
+describe('storageFlagSet', () => {
+    test("is on only when the key is '1'", () => {
+        const storage = { getItem: (key: string) => (key === PREROLL_SWAP_STORAGE_KEY ? '1' : null) };
+        assert.equal(
+            storageFlagSet(() => storage, PREROLL_SWAP_STORAGE_KEY),
+            true,
+        );
+        assert.equal(
+            storageFlagSet(() => storage, 'other'),
+            false,
+        );
+    });
+
+    test('the pre-roll swap is off by default', () => {
+        assert.equal(DEFAULT_CONFIG.prerollSwap, false);
     });
 });
 

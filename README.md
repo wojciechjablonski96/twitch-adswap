@@ -153,6 +153,14 @@ localStorage.adswapDebug = '1';
 
 `localStorage.removeItem('adswapDebug')` turns them off again.
 
+A pre-roll that starts before any live video is left to play whole by default. To try moving it to an
+ad-free backup stream as soon as one is found (experimental; Twitch's ad notice is hidden until the next
+break), run this in the console and reload:
+
+```js
+localStorage.adswapPrerollSwap = '1';
+```
+
 ## Limitations
 
 - Twitch changes these mechanisms often. If ads come back, first try reordering

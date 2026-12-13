@@ -1,8 +1,16 @@
 // Entry point of the userscript / uBO scriptlet, running in the page.
 
-import { debugFlagSet, DEFAULT_CONFIG } from '../config.ts';
+import { debugFlagSet, DEFAULT_CONFIG, PREROLL_SWAP_STORAGE_KEY, storageFlagSet } from '../config.ts';
 import { createLogger } from '../log.ts';
-import { bannerText, createBanner, createTwitchAdUiHider, hidesTwitchAdUi, hideTwitchDisplayAds } from './banner.ts';
+import {
+    bannerText,
+    createBanner,
+    createTwitchAdUiHider,
+    hidesPrerollUi,
+    hidesTwitchAdUi,
+    hideTwitchDisplayAds,
+    TWITCH_PREROLL_UI_CSS,
+} from './banner.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
 import { createPbypMirror, PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
 import { reloadPlayer, shouldRecoverStall } from './player.ts';
@@ -18,10 +26,15 @@ const flags = globalThis as unknown as { __twitchAdSwapInstalled?: boolean };
 if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalled) {
     flags.__twitchAdSwapInstalled = true;
 
-    const config = { ...DEFAULT_CONFIG, debug: DEFAULT_CONFIG.debug || debugFlagSet(() => localStorage) };
+    const config = {
+        ...DEFAULT_CONFIG,
+        debug: DEFAULT_CONFIG.debug || debugFlagSet(() => localStorage),
+        prerollSwap: storageFlagSet(() => localStorage, PREROLL_SWAP_STORAGE_KEY),
+    };
     const log = createLogger('[AdSwap]', config.debug);
     const showBanner: (text: string | null) => void = config.showBanner ? createBanner(document) : () => {};
     const hideTwitchAdUi = createTwitchAdUiHider(document);
+    const hidePrerollUi = createTwitchAdUiHider(document, TWITCH_PREROLL_UI_CSS);
     hideTwitchDisplayAds(document);
     const mirrorPbyp = createPbypMirror(document, log, (on) => showBanner(on ? PBYP_MIRROR_TEXT : null));
 
@@ -55,6 +68,9 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
             showBanner(bannerText(event));
             const hide = hidesTwitchAdUi(event);
             if (hide !== null) hideTwitchAdUi(hide);
+            const hidePreroll = hidesPrerollUi(event);
+            if (hidePreroll) log("pre-roll cut short: Twitch's ad UI hidden until the next break");
+            if (hidePreroll !== null) hidePrerollUi(hidePreroll);
         },
     });
 }

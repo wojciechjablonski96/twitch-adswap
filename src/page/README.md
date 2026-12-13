@@ -44,8 +44,11 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     `[data-a-target="video-ad-countdown"]`).
   - `hidesTwitchAdUi(event: NoticeEvent): boolean | null`: true on `ad-swapped` (an ad-free stream plays, but Twitch
     still counts down its ad), false on `ad-start`, `ad-stripped`, `ad-shown` and `ad-end`, null on `reload-player`.
-  - `createTwitchAdUiHider(doc: Document): (hide: boolean) => void`: adds one `<style>` with `TWITCH_AD_UI_CSS` to
-    `doc.head` (or the root element), removes it to show the notice again. Applied whatever `showBanner` is.
+  - `createTwitchAdUiHider(doc: Document, css = TWITCH_AD_UI_CSS): (hide: boolean) => void`: adds one `<style>` with
+    `css` to `doc.head` (or the root element), removes it to show the notice again. Applied whatever `showBanner` is.
+  - `TWITCH_PREROLL_UI_CSS`: `TWITCH_AD_UI_CSS` plus `.picture-by-picture-player`, hidden after a pre-roll swap.
+  - `hidesPrerollUi(event: NoticeEvent): boolean | null`: true on `ad-swapped` with `preroll`, false on `ad-start`,
+    null otherwise: the pre-roll UI stays hidden past `ad-end`, as Twitch may keep it up after the break.
   - `TWITCH_DISPLAY_AD_CSS`: hides Twitch's display ads on the player (`[data-test-selector="sda-wrapper"]`,
     `.stream-display-ad__wrapper`), e.g. the Turbo upsell band under the video. They show up with no ad break, even
     on a channel the player just moved to, and a player reload does not remove them. It also gives the video the whole
@@ -122,6 +125,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   token and master playlist (`player.ts`).
 - Console: `console.info` on ad start (with the script version) and end, `console.warn` when a worker cannot be read, debug logs (on in dev builds, or with `localStorage.adswapDebug = '1'`) via
   `createLogger('[AdSwap]', config.debug)` (`player worker hooked`).
+- Pre-roll cut short (`ad-swapped` with `preroll`, experimental `prerollSwap`): Twitch's ad UI and the
+  picture-by-picture player are hidden by a second style (`TWITCH_PREROLL_UI_CSS`, `hidesPrerollUi`) until the next
+  `ad-start`, since Twitch keeps its pre-roll UI up to the length of the ad.
 
 ## Verification
 
