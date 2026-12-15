@@ -6,7 +6,7 @@ export interface BackupPlayer {
 export interface Config {
     /** Public Client-ID of the Twitch website. */
     clientId: string;
-    /** Player types tried, in order, to get an ad-free stream. */
+    /** Player types tried, in order, to get an ad-free stream. Each `playerType` at most once. */
     backupPlayers: BackupPlayer[];
     /** Markers that identify a stitched ad in a playlist. */
     adMarkers: string[];
@@ -28,13 +28,18 @@ declare const __DEBUG__: boolean | undefined;
 
 export const DEFAULT_CONFIG: Config = {
     clientId: 'kimne78kx3ncx6brgo4mv6wki5h1ko',
+    // Backup tokens are asked for signed out: `site` is then a new anonymous viewer of the site's own player. The two
+    // 360p-only types come last. Each player type only once: the backups are told apart by it.
     backupPlayers: [
+        { playerType: 'site', platform: 'web' },
         { playerType: 'embed', platform: 'web' },
         { playerType: 'popout', platform: 'web' },
+        { playerType: 'channel_home_live', platform: 'web' },
         { playerType: 'autoplay', platform: 'android' },
         { playerType: 'picture-by-picture', platform: 'web' },
     ],
-    adMarkers: ['stitched', 'twitch-stitched-ad', 'X-TV-TWITCH-AD'],
+    // `EXT-X-CUE-OUT`: the standard HLS tag for the start of an ad break, in case Twitch uses it.
+    adMarkers: ['stitched', 'twitch-stitched-ad', 'X-TV-TWITCH-AD', 'EXT-X-CUE-OUT'],
     sendAuthorization: false,
     showBanner: true,
     debug: typeof __DEBUG__ !== 'undefined' && __DEBUG__ === true,

@@ -27,7 +27,7 @@ another Twitch player, so the stream keeps playing instead of the ad.
 3. Every time the media playlist refreshes (about every 2 seconds), the hook looks for ad
    markers (`stitched`, `twitch-stitched-ad`, ...).
 4. When it finds an ad, it asks GQL for a new `PlaybackAccessToken` with a different
-   `playerType` (`embed`, `popout`, `autoplay`, ...). That stream is often ad-free, and the
+   `playerType` (`site`, `embed`, `popout`, `autoplay`, ...), as a signed-out viewer. That stream is often ad-free, and the
    player gets its playlist instead of the original one.
 5. If every backup stream has ads too, AdSwap strips the ad segments. The ad isn't shown, but
    the video may pause while it waits for a backup stream to become ad-free again. **If no stream
@@ -136,7 +136,7 @@ The defaults are in [`src/config.ts`](src/config.ts):
 | Option              | Meaning                                                  |
 | ------------------- | -------------------------------------------------------- |
 | `clientId`          | Public Client-ID of the Twitch website, used for GQL     |
-| `backupPlayers`     | Player types to try, in order                            |
+| `backupPlayers`     | Player types to try, in order (each one only once)       |
 | `adMarkers`         | Strings that identify an ad in the playlist              |
 | `sendAuthorization` | Also use your login for the backup stream (default: off) |
 | `showBanner`        | Show a notice on the player during ad breaks             |
@@ -342,6 +342,12 @@ sends ad-break events and asks the page to reload Twitch's player when the strea
 AdSwap works the same way as the vaft / video-swap scripts of
 [pixeltris/TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions), which found that
 other Twitch player types often get the stream without ads.
+
+Several later ideas come from the vaft script maintained in
+[ryanbr/TwitchAdSolutions](https://github.com/ryanbr/TwitchAdSolutions): hiding ads that Twitch
+plays in separate video elements, ending a break on Twitch's live marker, asking for backup
+tokens as a signed-out viewer, the `site` and `channel_home_live` backup player types and the
+`EXT-X-CUE-OUT` ad marker. AdSwap's code for them is its own.
 
 ## Disclaimer
 
