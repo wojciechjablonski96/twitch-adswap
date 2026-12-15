@@ -120,6 +120,21 @@ export function unknownDateRangeClasses(text: string): string[] {
     return [...classes];
 }
 
+/**
+ * `#EXT-X-DATERANGE` class of Twitch's side-by-side ads: the player shrinks the stream into a corner and plays an ad
+ * beside it, while the stream itself stays live.
+ */
+export const SIDE_AD_CLASS = 'twitch-maf-ad';
+
+/** The playlist without its `twitch-maf-ad` ranges, so the player keeps the stream full size. */
+export function removeSideAds(text: string): string {
+    if (!text.includes(SIDE_AD_CLASS)) return text;
+    return text
+        .split('\n')
+        .filter((line) => !line.startsWith('#EXT-X-DATERANGE:') || parseAttributes(line).CLASS !== SIDE_AD_CLASS)
+        .join('\n');
+}
+
 /** Live segments that must follow the ads, at the end of the playlist, for `adsOver`. */
 export const MIN_TRAILING_LIVE = 2;
 

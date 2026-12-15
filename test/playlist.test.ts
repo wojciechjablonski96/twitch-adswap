@@ -9,6 +9,7 @@ import {
     parseAttributes,
     parseMasterPlaylist,
     pickVariant,
+    removeSideAds,
     renumber,
     stripAds,
     unknownDateRangeClasses,
@@ -68,6 +69,16 @@ describe('unknownDateRangeClasses', () => {
             '#EXTINF:2.000,live\nhttps://live.ts';
         assert.deepEqual(unknownDateRangeClasses(text), ['twitch-new-thing']);
         assert.deepEqual(unknownDateRangeClasses(ADS_OVER_PLAYLIST), []);
+    });
+});
+
+describe('removeSideAds', () => {
+    test('drops only the twitch-maf-ad ranges', () => {
+        const side = '#EXT-X-DATERANGE:ID="m",CLASS="twitch-maf-ad",START-DATE="x",X-TV-TWITCH-AD-POD-LENGTH="1"';
+        const other = '#EXT-X-DATERANGE:ID="s",CLASS="twitch-stream-source",START-DATE="x"';
+        const text = `#EXTM3U\n${side}\n${other}\n#EXTINF:2.000,live\nhttps://live.ts`;
+        assert.equal(removeSideAds(text), `#EXTM3U\n${other}\n#EXTINF:2.000,live\nhttps://live.ts`);
+        assert.equal(removeSideAds(CLEAN_PLAYLIST), CLEAN_PLAYLIST);
     });
 });
 

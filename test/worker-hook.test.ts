@@ -1093,3 +1093,20 @@ describe('unknown DATERANGE classes', () => {
         assert.deepEqual(scope.logs, []);
     });
 });
+
+describe('a side-by-side ad range', () => {
+    const range = '#EXT-X-DATERANGE:ID="m",CLASS="twitch-maf-ad",START-DATE="x",X-TV-TWITCH-AD-POD-LENGTH="1"';
+    const playlist = CLEAN_PLAYLIST.replace('#EXTM3U\n', `#EXTM3U\n${range}\n`);
+
+    test('is removed from the served playlist, starts no ad break, and is still captured', async () => {
+        const scope = fakeScope({ mainPlaylist: playlist });
+        installWorkerHook(scope, { ...config, capture: true });
+        await text(scope, USHER_URL);
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.deepEqual(scope.events, []);
+        assert.deepEqual(
+            scope.captures.map((p) => p.text),
+            [playlist],
+        );
+    });
+});

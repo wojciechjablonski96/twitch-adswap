@@ -170,12 +170,12 @@ describe('DEFAULT_CONFIG', () => {
     test('tries the site player first, signed out, and each backup player type only once', () => {
         const types = DEFAULT_CONFIG.backupPlayers.map((backup) => backup.playerType);
         assert.equal(types[0], 'site');
-        assert.ok(types.includes('channel_home_live'));
         assert.equal(new Set(types).size, types.length);
     });
 
-    test('takes the standard HLS ad tag as an ad marker', () => {
-        assert.equal(hasAds('#EXT-X-CUE-OUT:DURATION=30\n', DEFAULT_CONFIG.adMarkers), true);
+    test("takes only Twitch's own ad tags as ad markers", () => {
+        assert.deepEqual(DEFAULT_CONFIG.adMarkers, ['stitched', 'twitch-stitched-ad', 'X-TV-TWITCH-AD']);
+        assert.equal(hasAds('#EXT-X-CUE-OUT:DURATION=30\n', DEFAULT_CONFIG.adMarkers), false);
     });
 });
 

@@ -12,9 +12,9 @@ configuration, the logger, and the message protocol between page and worker.
   - `interface BackupPlayer { playerType: string; platform: string }`.
   - `interface Config { clientId; backupPlayers; adMarkers; sendAuthorization; showBanner; debug; prerollSwap; capture }`.
   - `DEFAULT_CONFIG: Config`: Twitch web `clientId`, backup players `site`/web, `embed`/web, `popout`/web,
-    `channel_home_live`/web, `autoplay`/android, `picture-by-picture`/web (each `playerType` at most once: the backup
+    `autoplay`/android, `picture-by-picture`/web (each `playerType` at most once: the backup
     cache, `lastGoodPlayer` and the events tell backups apart by it), ad markers `stitched`, `twitch-stitched-ad`,
-    `X-TV-TWITCH-AD`, `EXT-X-CUE-OUT`, `sendAuthorization: false`,
+    `X-TV-TWITCH-AD`, `sendAuthorization: false`,
     `showBanner: true`, `prerollSwap: true` (move a pre-roll shown whole to an ad-free backup), `capture: false`, and
     `debug` true only when the build defines `__DEBUG__` as `true`.
   - `debugFlagSet(storage)`: true when `localStorage.adswapDebug` is `'1'` (false if the storage cannot be read). The page
