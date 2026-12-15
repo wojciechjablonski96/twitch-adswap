@@ -28,7 +28,10 @@ import {
 // The pre-roll swap is on by default: off here, so that a pre-roll is shown whole unless a test turns it on.
 const config: Config = {
     ...DEFAULT_CONFIG,
-    backupPlayers: DEFAULT_CONFIG.backupPlayers.slice(0, 2),
+    backupPlayers: [
+        { playerType: 'embed', platform: 'web' },
+        { playerType: 'popout', platform: 'web' },
+    ],
     prerollSwap: false,
 };
 

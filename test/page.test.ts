@@ -19,6 +19,7 @@ import {
 } from '../src/page/banner.ts';
 import { updateHeaders } from '../src/page/gql-headers.ts';
 import { PBYP_HIDDEN_CSS, pbypMirrorAction } from '../src/page/pbyp-mirror.ts';
+import { hasAds } from '../src/worker/playlist.ts';
 import { buildWorkerSource, isTwitchWorkerUrl } from '../src/page/worker-hook.ts';
 import type { GqlHeaders } from '../src/messages.ts';
 
@@ -160,6 +161,19 @@ describe('storageFlagSet', () => {
             storageFlagSet(() => storage, 'other'),
             false,
         );
+    });
+});
+
+describe('DEFAULT_CONFIG', () => {
+    test('tries the site player first, signed out, and each backup player type only once', () => {
+        const types = DEFAULT_CONFIG.backupPlayers.map((backup) => backup.playerType);
+        assert.equal(types[0], 'site');
+        assert.ok(types.includes('channel_home_live'));
+        assert.equal(new Set(types).size, types.length);
+    });
+
+    test('takes the standard HLS ad tag as an ad marker', () => {
+        assert.equal(hasAds('#EXT-X-CUE-OUT:DURATION=30\n', DEFAULT_CONFIG.adMarkers), true);
     });
 });
 
