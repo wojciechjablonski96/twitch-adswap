@@ -25,7 +25,9 @@ another Twitch player, so the stream keeps playing instead of the ad.
 2. The hook reads the master playlist (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) and
    records the available qualities.
 3. Every time the media playlist refreshes (about every 2 seconds), the hook looks for ad
-   markers (`stitched`, `twitch-stitched-ad`, ...).
+   markers (`stitched`, `twitch-stitched-ad`, ...). The break is over when they are gone, or as soon
+   as Twitch marks the return to the live (a `twitch-stream-source` range set to `live`, after the
+   last ad, followed by two live segments): Twitch keeps the ads in the playlist for about 30 s more.
 4. When it finds an ad, it asks GQL for a new `PlaybackAccessToken` with a different
    `playerType` (`embed`, `popout`, `autoplay`, ...). That stream is often ad-free, and the
    player gets its playlist instead of the original one.

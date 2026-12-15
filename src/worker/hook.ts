@@ -5,6 +5,7 @@ import { createLogger } from '../log.ts';
 import { isAdSwapMessage, type GqlHeaders, type HeadersMessage, type WorkerEvent } from '../messages.ts';
 import { createBackupFinder, type CleanPlaylist, type StreamInfo } from './backup.ts';
 import {
+    adsOver,
     buildAvcMaster,
     createSequenceTrack,
     hasAds,
@@ -511,10 +512,20 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         const { info } = state;
         master.serving = 'original';
         master.holding = false;
-        const ads = hasAds(text, config.adMarkers);
+        // Twitch keeps the ads in the playlist for about 30 s after the live is back: its live marker ends them sooner.
+        // The playlist is still served as is: `renumber` numbers the ads before the live segments the player has.
+        const marked = hasAds(text, config.adMarkers);
+        const ads = marked && !adsOver(text);
         if (master.hadAds !== ads) {
             master.hadAds = ads;
-            log(`player #${master.id}:`, ads ? 'playlist with ads' : 'ad-free playlist');
+            log(
+                `player #${master.id}:`,
+                ads
+                    ? 'playlist with ads'
+                    : marked
+                      ? 'ads over (live marker), still in the playlist'
+                      : 'ad-free playlist',
+            );
         }
         const wanted = master.variants.find((v) => v.url === url);
         if (!ads) {

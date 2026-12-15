@@ -39,6 +39,11 @@ source and sets the configuration global before it runs.
   - `hasAds(text: string, markers: readonly string[]): boolean`.
   - `pickVariant(variants, wanted?): Variant | undefined`: without `wanted`, the first variant. Otherwise the variant
     with the same height and rounded frame rate, or else the one with the closest height (ties go to the earlier one).
+  - `adsOver(text: string): boolean`: true when the last `twitch-stream-source` `#EXT-X-DATERANGE` back to the live
+    (an attribute ending in `STREAM-SOURCE` set to `live`) has a `START-DATE` later than every `twitch-stitched-ad`
+    range, and the playlist ends with at least `MIN_TRAILING_LIVE` (2) live `#EXTINF` segments. False without either
+    range; an ad range with no `START-DATE` counts as later than any live one. Twitch keeps the ad segments in the
+    playlist for about 30 s after that marker.
   - `stripAds(text: string): string`: removes `#EXTINF` segments whose title lacks `,live` (with their URL line and a
     preceding `#EXT-X-PROGRAM-DATE-TIME`), and all `#EXT-X-TWITCH-PREFETCH:` lines.
 
@@ -112,8 +117,9 @@ source and sets the configuration global before it runs.
   reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. It is stopped when the break ends.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
-  refresh (or `ad-shown` once, when its ads are left in), then `ad-end` once the playlist of a player that had ads in the break has no ad markers (or after
-  `BYSTANDER_REFRESHES`, see above). During a break, after each media playlist request, `ad-free-player` is sent when
+  refresh (or `ad-shown` once, when its ads are left in), then `ad-end` once the playlist of a player that had ads in the break has no ad markers or `adsOver` says its ads
+  are over, or after `BYSTANDER_REFRESHES` (see above). When `adsOver` ends the break, the playlist is still served as
+  is: `renumber` numbers its old ad segments before the ones the player already has. During a break, after each media playlist request, `ad-free-player` is sent when
   whether some playing master (`hadAds` false, `isPlaying`) is ad-free changes (`ChannelState.adFreePlayer`, false at
   the start of each break): the page shows the small picture-by-picture player only while it has no ad. No `ad-stripped` is emitted outside a break: the ads of a backup that a player
   stays on after the break are stripped silently, since no `ad-end` would follow. A master playlist of another channel also ends every

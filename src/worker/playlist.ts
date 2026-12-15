@@ -94,6 +94,42 @@ export function hasAds(text: string, markers: readonly string[]): boolean {
     return markers.some((marker) => text.includes(marker));
 }
 
+/** Live segments that must follow the ads, at the end of the playlist, for `adsOver`. */
+export const MIN_TRAILING_LIVE = 2;
+
+/**
+ * True when a playlist with stitched ads shows they are over, though Twitch keeps them in it for about 30 s more: its
+ * last `twitch-stream-source` range back to the live (`...STREAM-SOURCE="live"`) starts after every
+ * `twitch-stitched-ad` range, and the playlist ends with at least `MIN_TRAILING_LIVE` live segments. False when
+ * either range or its `START-DATE` is missing.
+ */
+export function adsOver(text: string): boolean {
+    let lastAd = Number.NaN;
+    let lastLive = Number.NaN;
+    let trailingLive = 0;
+    for (const line of text.split('\n')) {
+        if (line.startsWith('#EXTINF')) {
+            trailingLive = line.includes(',live') ? trailingLive + 1 : 0;
+            continue;
+        }
+        if (!line.startsWith('#EXT-X-DATERANGE:')) continue;
+        const attributes = parseAttributes(line);
+        const start = Date.parse(attributes['START-DATE'] ?? '');
+        if (attributes.CLASS === 'twitch-stitched-ad') {
+            // An ad range with no date could be later than the live one: the ads are then not over.
+            const at = Number.isNaN(start) ? Number.POSITIVE_INFINITY : start;
+            lastAd = Number.isNaN(lastAd) ? at : Math.max(lastAd, at);
+        } else if (attributes.CLASS === 'twitch-stream-source' && isLiveSource(attributes) && !Number.isNaN(start)) {
+            lastLive = Number.isNaN(lastLive) ? start : Math.max(lastLive, start);
+        }
+    }
+    return lastLive > lastAd && trailingLive >= MIN_TRAILING_LIVE;
+}
+
+function isLiveSource(attributes: Record<string, string>): boolean {
+    return Object.entries(attributes).some(([name, value]) => name.endsWith('STREAM-SOURCE') && value === 'live');
+}
+
 /** The variant matching `wanted` exactly, otherwise the one with the closest height. */
 export function pickVariant(variants: readonly Variant[], wanted?: Variant): Variant | undefined {
     if (!wanted) return variants[0];

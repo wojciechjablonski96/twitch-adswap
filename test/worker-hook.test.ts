@@ -14,6 +14,7 @@ import {
 } from '../src/worker/hook.ts';
 import {
     AD_PLAYLIST,
+    ADS_OVER_PLAYLIST,
     CLEAN_PLAYLIST,
     fakeScope,
     HEVC_MASTER,
@@ -98,6 +99,23 @@ test('if GQL refuses backup tokens, ad segments are stripped', async () => {
     const scope = await hooked({ gqlFails: true });
     assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
     assert.deepEqual(scope.events, ['ad-start', 'ad-stripped']);
+});
+
+test('the break ends on the live marker, while Twitch still keeps the ads in the playlist', async () => {
+    const scope = await hooked({ gqlFails: true });
+    await text(scope, MAIN_MEDIA_URL);
+    scope.twitch.mainPlaylist = ADS_OVER_PLAYLIST;
+    await text(scope, MAIN_MEDIA_URL);
+    await text(scope, MAIN_MEDIA_URL);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-stripped', 'ad-end']);
+
+    // A later ad, after the live marker, starts a new break.
+    scope.twitch.mainPlaylist = ADS_OVER_PLAYLIST.replace(
+        '#EXTINF:2.000,Amazon',
+        '#EXT-X-DATERANGE:ID="stitched-ad-2",CLASS="twitch-stitched-ad",START-DATE="2026-12-15T20:05:00.000Z"\n#EXTINF:2.000,Amazon',
+    );
+    await text(scope, MAIN_MEDIA_URL);
+    assert.equal(scope.events.at(-2), 'ad-start');
 });
 
 test('the end of an ad break is reported once', async () => {
@@ -875,6 +893,16 @@ describe('a player shown a pre-roll with no ad-free source', () => {
         scope.main.text = AD_PLAYLIST;
         assert.equal(await text(scope, MAIN_MEDIA_URL), AD_PLAYLIST);
         assert.deepEqual(scope.events, ['ad-start', 'ad-shown']);
+    });
+
+    test('has the break end on the live marker, with the playlist unchanged and no reload', async () => {
+        const scope = withAds();
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        scope.main.text = ADS_OVER_PLAYLIST;
+        assert.equal(await text(scope, MAIN_MEDIA_URL), ADS_OVER_PLAYLIST);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.deepEqual(scope.events, ['ad-start', 'ad-shown', 'ad-end']);
     });
 
     test('is not reloaded once the break is over', async () => {
