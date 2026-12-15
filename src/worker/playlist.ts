@@ -96,7 +96,7 @@ export function hasAds(text: string, markers: readonly string[]): boolean {
 
 /**
  * `#EXT-X-DATERANGE` classes Twitch is known to use: its stitched ads, and ranges that are not ads (session, stream
- * source, ad quartiles and so on).
+ * source, ad quartiles, the plain `timestamp` ranges and so on).
  */
 export const KNOWN_DATERANGE_CLASSES: ReadonlySet<string> = new Set([
     'twitch-stitched-ad',
@@ -106,6 +106,7 @@ export const KNOWN_DATERANGE_CLASSES: ReadonlySet<string> = new Set([
     'twitch-assignment',
     'twitch-maf-ad',
     'twitch-trigger',
+    'timestamp',
 ]);
 
 /** The `CLASS` values of the playlist's `#EXT-X-DATERANGE` tags that are not in `KNOWN_DATERANGE_CLASSES`. */

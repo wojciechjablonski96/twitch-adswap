@@ -1,7 +1,7 @@
 // Entry point of the userscript / uBO scriptlet, running in the page.
 
 import { captureFlagSet, debugFlagSet, DEFAULT_CONFIG, prerollSwapOn } from '../config.ts';
-import { createLogger } from '../log.ts';
+import { createLogger, logTime } from '../log.ts';
 import {
     bannerText,
     createBanner,
@@ -34,7 +34,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         capture: DEFAULT_CONFIG.capture || captureFlagSet(() => localStorage),
     };
     const log = createLogger('[AdSwap]', config.debug);
-    if (config.capture) console.info('[AdSwap] capturing playlists around ad breaks in __adswapCapture');
+    if (config.capture) console.info('[AdSwap]', logTime(), 'capturing playlists around ad breaks in __adswapCapture');
     const showBanner: (text: string | null) => void = config.showBanner ? createBanner(document) : () => {};
     const hideTwitchAdUi = createTwitchAdUiHider(document);
     const hidePrerollUi = createTwitchAdUiHider(document, TWITCH_PREROLL_UI_CSS);
@@ -67,8 +67,9 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
                 } else log('stalled player left alone (paused by the user, or another channel)');
                 return;
             }
-            if (event.__adswap === 'ad-start') console.info(`[AdSwap v${__VERSION__}] ad detected on`, event.channel);
-            if (event.__adswap === 'ad-end') console.info('[AdSwap] ad break over on', event.channel);
+            if (event.__adswap === 'ad-start')
+                console.info(`[AdSwap v${__VERSION__}]`, logTime(), 'ad detected on', event.channel);
+            if (event.__adswap === 'ad-end') console.info('[AdSwap]', logTime(), 'ad break over on', event.channel);
             showBanner(bannerText(event));
             const hide = hidesTwitchAdUi(event);
             if (hide !== null) hideTwitchAdUi(hide);

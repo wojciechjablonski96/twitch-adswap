@@ -26,7 +26,8 @@ configuration, the logger, and the message protocol between page and worker.
     `capture` on when it is set.
 - `log.ts`:
   - `type Logger = (...args: unknown[]) => void`.
-  - `createLogger(prefix: string, enabled: boolean): Logger`: `console.log` with the prefix, or a no-op.
+  - `logTime(): string`: the UTC time now as `HH:MM:SS.mmm`, put after the prefix of every console message.
+  - `createLogger(prefix: string, enabled: boolean): Logger`: `console.log` with the prefix and `logTime()`, or a no-op.
 - `messages.ts`:
   - `CONFIG_GLOBAL = '__ADSWAP_CONFIG__'`: global the worker reads its config from.
   - `GQL_HEADER_NAMES`: `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`, `Authorization`.

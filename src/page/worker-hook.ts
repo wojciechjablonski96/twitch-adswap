@@ -2,7 +2,7 @@
 // twitch.tv), read its source and run our worker code in front of it.
 
 import type { Config } from '../config.ts';
-import { recordLogLine, type Logger } from '../log.ts';
+import { logTime, recordLogLine, type Logger } from '../log.ts';
 import {
     CONFIG_GLOBAL,
     isAdSwapMessage,
@@ -61,7 +61,7 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
             const source = buildWorkerSource(config, workerCode, readBlobSync(url));
             return URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
         } catch (err) {
-            console.warn('[AdSwap] could not read the player worker, starting it unfiltered', err);
+            console.warn('[AdSwap]', logTime(), 'could not read the player worker, starting it unfiltered', err);
             return null;
         }
     }
