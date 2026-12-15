@@ -1020,3 +1020,50 @@ describe('a player shown a pre-roll with no ad-free source', () => {
         assert.deepEqual(scope.events.slice(3), ['ad-start', 'ad-stripped']);
     });
 });
+
+describe('playlist capture', () => {
+    test('with capture on, sends the main playlists of a break to the page, as Twitch served them', async () => {
+        const scope = fakeScope({ mainHasAds: false });
+        installWorkerHook(scope, { ...config, capture: true });
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        scope.twitch.mainHasAds = true;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.deepEqual(
+            scope.captures.map((p) => [p.channel, p.url, p.ads, p.text]),
+            [
+                ['somechannel', MAIN_MEDIA_URL, false, CLEAN_PLAYLIST],
+                ['somechannel', MAIN_MEDIA_URL, true, AD_PLAYLIST],
+            ],
+        );
+        assert.ok(!scope.events.includes('capture' as never));
+    });
+
+    test('sends nothing with capture off', async () => {
+        const scope = await hooked();
+        await text(scope, MAIN_MEDIA_URL);
+        assert.deepEqual(scope.captures, []);
+    });
+});
+
+describe('unknown DATERANGE classes', () => {
+    const playlist = AD_PLAYLIST.replace('#EXTM3U\n', '#EXTM3U\n#EXT-X-DATERANGE:ID="x",CLASS="twitch-new-thing"\n');
+
+    test('are logged once each, with debug logs on', async (t) => {
+        t.mock.method(console, 'log', () => {});
+        const scope = fakeScope({ mainPlaylist: playlist });
+        installWorkerHook(scope, { ...config, debug: true });
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        const lines = scope.logs.filter((line) => line.includes('unknown DATERANGE class'));
+        assert.equal(lines.length, 1);
+        assert.ok(lines[0]!.endsWith('player #1: unknown DATERANGE class twitch-new-thing'));
+    });
+
+    test('are not looked for with debug logs off', async () => {
+        const scope = await hooked({ mainPlaylist: playlist });
+        await text(scope, MAIN_MEDIA_URL);
+        assert.deepEqual(scope.logs, []);
+    });
+});

@@ -2,8 +2,15 @@
 
 import type { Config } from '../config.ts';
 import { createLogger } from '../log.ts';
-import { isAdSwapMessage, type GqlHeaders, type HeadersMessage, type WorkerEvent } from '../messages.ts';
+import {
+    isAdSwapMessage,
+    type CaptureMessage,
+    type GqlHeaders,
+    type HeadersMessage,
+    type WorkerEvent,
+} from '../messages.ts';
 import { createBackupFinder, type CleanPlaylist, type StreamInfo } from './backup.ts';
+import { createPlaylistCapture, type CaptureRecorder } from './capture.ts';
 import {
     adsOver,
     buildAvcMaster,
@@ -16,6 +23,7 @@ import {
     pickVariant,
     renumber,
     stripAds,
+    unknownDateRangeClasses,
     type SequenceTrack,
     type Variant,
 } from './playlist.ts';
@@ -191,6 +199,11 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     const masterByMediaUrl = new Map<string, { channel: string; master: MasterPlaylist }>();
     let gqlHeaders: GqlHeaders = {};
     let masterCount = 0;
+    // Logged once each, to spot a new kind of ad Twitch might mark with a class of its own.
+    const seenClasses = new Set<string>();
+    const capture: CaptureRecorder | null = config.capture
+        ? createPlaylistCapture((playlist) => scope.postMessage({ __adswap: 'capture', playlist } as CaptureMessage))
+        : null;
 
     const notify = (event: WorkerEvent) => scope.postMessage(event);
     const { findCleanPlaylist, fetchBackupPlaylist } = createBackupFinder({
@@ -502,6 +515,14 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         trace.count = 0;
     }
 
+    function logNewClasses(master: MasterPlaylist, text: string): void {
+        for (const name of unknownDateRangeClasses(text)) {
+            if (seenClasses.has(name)) continue;
+            seenClasses.add(name);
+            log(`player #${master.id}: unknown DATERANGE class ${name}`);
+        }
+    }
+
     async function processMediaPlaylist(
         url: string,
         state: ChannelState,
@@ -733,6 +754,15 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             if (!res.ok) return res;
             media.master.lastFetch = ++state.fetches;
             const text = await res.text();
+            if (config.debug) logNewClasses(media.master, text);
+            capture?.({
+                player: media.master.id,
+                channel: media.channel,
+                url,
+                at: Date.now(),
+                ads: hasAds(text, config.adMarkers),
+                text,
+            });
             let out = text;
             try {
                 out = await processMediaPlaylist(url, state, media.master, text, requested !== url);

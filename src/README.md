@@ -10,18 +10,20 @@ configuration, the logger, and the message protocol between page and worker.
 
 - `config.ts`:
   - `interface BackupPlayer { playerType: string; platform: string }`.
-  - `interface Config { clientId; backupPlayers; adMarkers; sendAuthorization; showBanner; debug; prerollSwap }`.
+  - `interface Config { clientId; backupPlayers; adMarkers; sendAuthorization; showBanner; debug; prerollSwap; capture }`.
   - `DEFAULT_CONFIG: Config`: Twitch web `clientId`, backup players `site`/web, `embed`/web, `popout`/web,
     `channel_home_live`/web, `autoplay`/android, `picture-by-picture`/web (each `playerType` at most once: the backup
     cache, `lastGoodPlayer` and the events tell backups apart by it), ad markers `stitched`, `twitch-stitched-ad`,
     `X-TV-TWITCH-AD`, `EXT-X-CUE-OUT`, `sendAuthorization: false`,
-    `showBanner: true`, `prerollSwap: true` (move a pre-roll shown whole to an ad-free backup), and
+    `showBanner: true`, `prerollSwap: true` (move a pre-roll shown whole to an ad-free backup), `capture: false`, and
     `debug` true only when the build defines `__DEBUG__` as `true`.
   - `debugFlagSet(storage)`: true when `localStorage.adswapDebug` is `'1'` (false if the storage cannot be read). The page
     turns `debug` on when it is set, in any build.
   - `storageFlagSet(storage, key)`: true when that key is `'1'`.
   - `PREROLL_SWAP_STORAGE_KEY` (`'adswapPrerollSwap'`) and `prerollSwapOn(storage)`: true unless that key is `'0'`. The
     page turns `prerollSwap` off when `localStorage.adswapPrerollSwap = '0'`.
+  - `CAPTURE_STORAGE_KEY` (`'adswapCapture'`) and `captureFlagSet(storage)`: true when that key is `'1'`. The page turns
+    `capture` on when it is set.
 - `log.ts`:
   - `type Logger = (...args: unknown[]) => void`.
   - `createLogger(prefix: string, enabled: boolean): Logger`: `console.log` with the prefix, or a no-op.
@@ -33,6 +35,9 @@ configuration, the logger, and the message protocol between page and worker.
   - `type WorkerEvent`: `ad-start`, `ad-swapped` (with `playerType`), `ad-stripped`, `ad-shown` (its ads are left in: no source is ad-free), `ad-end`, `ad-free-player` (with `available`: during a break, whether another player of the channel plays an ad-free playlist), `reload-player` (with an optional `stalledSince`), each
     with `channel` (worker to page). `reload-player` asks the page to reload Twitch's player.
   - `type NoticeEvent`: every `WorkerEvent` but `ad-free-player`, the ones the banner and Twitch's ad notice follow.
+  - `interface CapturedPlaylist { player; channel; url; at; ads; text }`: a player's media playlist as Twitch served
+    it, and `interface CaptureMessage { __adswap: 'capture'; playlist }` (worker to page, with `capture` on; not a
+    `WorkerEvent`).
   - `isAdSwapMessage(data: unknown): data is { __adswap: string }`.
   - `isWorkerEvent(data: unknown): data is WorkerEvent`: an AdSwap message whose type is one of the five events.
 - Subdirectories:

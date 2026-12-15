@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
+    CAPTURE_STORAGE_KEY,
+    captureFlagSet,
     debugFlagSet,
     DEFAULT_CONFIG,
     PREROLL_SWAP_STORAGE_KEY,
@@ -214,5 +216,17 @@ describe('debugFlagSet', () => {
             }),
             false,
         );
+    });
+});
+
+describe('captureFlagSet', () => {
+    test("is off by default, and on only when localStorage.adswapCapture is '1'", () => {
+        assert.equal(DEFAULT_CONFIG.capture, false);
+        const storage = (value: string | null) => () => ({
+            getItem: (key: string) => (key === CAPTURE_STORAGE_KEY ? value : null),
+        });
+        assert.equal(captureFlagSet(storage('1')), true);
+        assert.equal(captureFlagSet(storage('0')), false);
+        assert.equal(captureFlagSet(storage(null)), false);
     });
 });

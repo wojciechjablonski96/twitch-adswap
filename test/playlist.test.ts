@@ -11,6 +11,7 @@ import {
     pickVariant,
     renumber,
     stripAds,
+    unknownDateRangeClasses,
     type Variant,
 } from '../src/worker/playlist.ts';
 import { AD_PLAYLIST, ADS_OVER_PLAYLIST, CLEAN_PLAYLIST, HEVC_MASTER, MAIN_MEDIA_URL, MASTER } from './fixtures.ts';
@@ -51,6 +52,21 @@ describe('hasAds', () => {
     test('finds any of the markers', () => {
         assert.equal(hasAds(AD_PLAYLIST, ['stitched']), true);
         assert.equal(hasAds(CLEAN_PLAYLIST, ['stitched']), false);
+    });
+});
+
+describe('unknownDateRangeClasses', () => {
+    test('lists each class Twitch is not known to use, once', () => {
+        const text =
+            '#EXTM3U\n' +
+            '#EXT-X-DATERANGE:ID="a",CLASS="twitch-stitched-ad",START-DATE="x"\n' +
+            '#EXT-X-DATERANGE:ID="b",CLASS="twitch-new-thing"\n' +
+            '#EXT-X-DATERANGE:ID="c",CLASS="twitch-stream-source"\n' +
+            '#EXT-X-DATERANGE:ID="d",CLASS="twitch-new-thing"\n' +
+            '#EXT-X-DATERANGE:ID="e"\n' +
+            '#EXTINF:2.000,live\nhttps://live.ts';
+        assert.deepEqual(unknownDateRangeClasses(text), ['twitch-new-thing']);
+        assert.deepEqual(unknownDateRangeClasses(ADS_OVER_PLAYLIST), []);
     });
 });
 

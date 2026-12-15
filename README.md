@@ -165,6 +165,20 @@ whole instead, run this in the console and reload:
 localStorage.adswapPrerollSwap = '0';
 ```
 
+With the debug logs on, a playlist tag (`EXT-X-DATERANGE`) of a class AdSwap does not know is
+logged once: a sign that Twitch may mark ads in a new way.
+
+To help with an ad that gets through, AdSwap can keep the player's playlists around each ad
+break: a few before it, all of it, and a few after. Run this in the console and reload:
+
+```js
+localStorage.adswapCapture = '1';
+```
+
+After an ad, `copy(JSON.stringify(__adswapCapture))` in the console copies them (in Chrome and
+Firefox), to attach to an issue. They hold the stream's segment URLs, with no login data.
+`localStorage.removeItem('adswapCapture')` turns it off.
+
 ## Limitations
 
 - Twitch changes these mechanisms often. If ads come back, first try reordering
@@ -350,8 +364,8 @@ other Twitch player types often get the stream without ads.
 Several later ideas come from the vaft script maintained in
 [ryanbr/TwitchAdSolutions](https://github.com/ryanbr/TwitchAdSolutions): hiding ads that Twitch
 plays in separate video elements, ending a break on Twitch's live marker, asking for backup
-tokens as a signed-out viewer, the `site` and `channel_home_live` backup player types and the
-`EXT-X-CUE-OUT` ad marker. AdSwap's code for them is its own.
+tokens as a signed-out viewer, the `site` and `channel_home_live` backup player types, the
+`EXT-X-CUE-OUT` ad marker, logging unknown `EXT-X-DATERANGE` classes and capturing playlists. AdSwap's code for them is its own.
 
 ## Disclaimer
 

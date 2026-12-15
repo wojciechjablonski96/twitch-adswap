@@ -1,6 +1,6 @@
 // Entry point of the userscript / uBO scriptlet, running in the page.
 
-import { debugFlagSet, DEFAULT_CONFIG, prerollSwapOn } from '../config.ts';
+import { captureFlagSet, debugFlagSet, DEFAULT_CONFIG, prerollSwapOn } from '../config.ts';
 import { createLogger } from '../log.ts';
 import {
     bannerText,
@@ -31,8 +31,10 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         ...DEFAULT_CONFIG,
         debug: DEFAULT_CONFIG.debug || debugFlagSet(() => localStorage),
         prerollSwap: DEFAULT_CONFIG.prerollSwap && prerollSwapOn(() => localStorage),
+        capture: DEFAULT_CONFIG.capture || captureFlagSet(() => localStorage),
     };
     const log = createLogger('[AdSwap]', config.debug);
+    if (config.capture) console.info('[AdSwap] capturing playlists around ad breaks in __adswapCapture');
     const showBanner: (text: string | null) => void = config.showBanner ? createBanner(document) : () => {};
     const hideTwitchAdUi = createTwitchAdUiHider(document);
     const hidePrerollUi = createTwitchAdUiHider(document, TWITCH_PREROLL_UI_CSS);

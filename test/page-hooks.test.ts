@@ -134,6 +134,19 @@ describe('hookWorkerConstructor', () => {
         assert.deepEqual(events, [{ __adswap: 'ad-start', channel: 'c' }]);
     });
 
+    test('keeps the playlists the worker captures, and passes them on as no event', () => {
+        const g = globalThis as { __adswapCapture?: unknown[] };
+        delete g.__adswapCapture;
+        const { win, events } = setup();
+        const worker = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        const playlist = { player: 1, channel: 'c', url: 'u', at: 0, ads: true, text: '#EXTM3U' };
+        worker.receive({ __adswap: 'capture', playlist });
+        worker.receive({ __adswap: 'capture', playlist: { text: 'not a playlist' } });
+        assert.deepEqual(g.__adswapCapture, [playlist]);
+        assert.deepEqual(events, []);
+        delete g.__adswapCapture;
+    });
+
     test('leaves other workers alone', () => {
         const { win, hook } = setup({ 'X-Device-Id': 'd' });
         const worker = new win.Worker('https://example.com/worker.js') as unknown as FakeWorker;
