@@ -67,7 +67,9 @@ another Twitch player, so the stream keeps playing instead of the ad.
 Backup streams are requested without your session headers, so Twitch does not count them as
 extra views of your session and give them a pre-roll of their own. The main thread still
 captures the headers the site sends to GQL (`Client-Integrity`, `X-Device-Id`, ...) and passes
-them to the worker, which sends them only if Twitch refuses a backup request without them.
+them to the worker. If Twitch refuses a backup request, the worker first asks again as a
+signed-out viewer on a made-up device (a random `X-Device-Id`), and sends your headers only if
+Twitch refuses that too.
 
 ## Installation
 

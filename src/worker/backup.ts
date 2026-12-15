@@ -53,13 +53,28 @@ const ACCESS_TOKEN_QUERY =
  */
 const SESSION_HEADERS = ['Client-Integrity', 'X-Device-Id', 'Client-Version', 'Client-Session-Id'] as const;
 
+/** A random device id, in the form of Twitch's own (32 letters and digits), for signed-out backup tokens. */
+export function randomDeviceId(): string {
+    const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    // Math.random: it only has to differ from the viewer's id, and `crypto` is not in every sandbox the worker runs in.
+    return Array.from({ length: 32 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
+}
+
 export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDeps) {
-    /** A backup token requested without the session headers, else with them if Twitch refuses it. */
+    /** One made-up device for this worker: it is not the viewer's, so its backups are not views of their session. */
+    const deviceId = randomDeviceId();
+
+    /**
+     * A backup token requested without the session headers. If Twitch refuses it, it is asked for again as a signed-out
+     * viewer on a made-up device, and only then with the session headers.
+     */
     async function getAccessToken(channel: string, backup: BackupPlayer): Promise<AccessToken | null> {
-        const token = await requestAccessToken(channel, backup, false);
+        const token =
+            (await requestAccessToken(channel, backup, 'none')) ??
+            (await requestAccessToken(channel, backup, 'device'));
         if (token || !hasSessionHeaders()) return token;
         log('backup token refused without the session headers, asking with them:', backup.playerType);
-        return requestAccessToken(channel, backup, true);
+        return requestAccessToken(channel, backup, 'session');
     }
 
     function hasSessionHeaders(): boolean {
@@ -70,13 +85,14 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
     async function requestAccessToken(
         channel: string,
         backup: BackupPlayer,
-        session: boolean,
+        identity: 'none' | 'device' | 'session',
     ): Promise<AccessToken | null> {
         const headers: Record<string, string> = {
             'Client-ID': config.clientId,
             'Content-Type': 'text/plain;charset=UTF-8',
         };
-        if (session) {
+        if (identity === 'device') headers['X-Device-Id'] = deviceId;
+        if (identity === 'session') {
             const known = getHeaders();
             for (const name of SESSION_HEADERS) {
                 const value = known[name];

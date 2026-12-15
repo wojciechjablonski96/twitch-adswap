@@ -812,12 +812,37 @@ test('Authorization goes with the session headers when sendAuthorization is on',
     assert.equal(sent.find((headers) => headers.has('Client-Integrity'))?.get('Authorization'), 'OAuth secret');
 });
 
-test('a refused backup token is not asked for again when the page knows no session headers', async () => {
+test('a refused backup token is asked for once more, on a made-up device, when the page knows no session headers', async () => {
     const scope = await hooked();
     scope.twitch.gqlNeedsIntegrity = true;
     await text(scope, MAIN_MEDIA_URL);
     const tokenAsks = scope.twitch.gqlBodies.map((body) => body.variables.playerType);
-    assert.equal(new Set(tokenAsks).size, tokenAsks.length);
+    for (const playerType of new Set(tokenAsks)) {
+        assert.equal(tokenAsks.filter((asked) => asked === playerType).length, 2);
+    }
+});
+
+test('a backup token refused without a device is asked for as a signed-out viewer on a made-up device', async () => {
+    const scope = await hooked();
+    scope.twitch.gqlNeedsDevice = true;
+    scope.receive({
+        __adswap: 'headers',
+        headers: { 'Client-Integrity': 'integrity', 'X-Device-Id': 'device', Authorization: 'OAuth secret' },
+    });
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped']);
+    const sent = scope.twitch.gqlHeaders;
+    assert.equal(sent[0]!.get('X-Device-Id'), null);
+    const devices = sent.flatMap((headers) => headers.get('X-Device-Id') ?? []);
+    assert.ok(devices.length > 0);
+    // One made-up device for the worker, not the viewer's, and never with the session or the login.
+    assert.equal(new Set(devices).size, 1);
+    assert.match(devices[0]!, /^[A-Za-z0-9]{32}$/);
+    assert.notEqual(devices[0], 'device');
+    for (const headers of sent) {
+        assert.equal(headers.get('Client-Integrity'), null);
+        assert.equal(headers.get('Authorization'), null);
+    }
 });
 
 test("Twitch's own messages are not swallowed", async () => {
