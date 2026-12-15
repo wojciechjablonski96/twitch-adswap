@@ -1,10 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="" width="96" height="96">
-
-# Twitch AdSwap
-
-**Blocks Twitch's stitched video ads, as a browser extension, a userscript or a uBlock Origin scriptlet.**
+<img src="assets/banner.svg" alt="Twitch AdSwap: blocks Twitch's stitched video ads, as a browser extension, a userscript or a uBlock Origin scriptlet." width="100%">
 
 [![CI](https://github.com/wojciechjablonski96/twitch-adswap/actions/workflows/ci.yml/badge.svg)](https://github.com/wojciechjablonski96/twitch-adswap/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/wojciechjablonski96/twitch-adswap)](https://github.com/wojciechjablonski96/twitch-adswap/releases/latest)
