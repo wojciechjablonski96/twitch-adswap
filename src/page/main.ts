@@ -14,6 +14,7 @@ import {
 import { captureGqlHeaders } from './gql-headers.ts';
 import { createPbypMirror, PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
 import { reloadPlayer, shouldRecoverStall } from './player.ts';
+import { hideSeparateVideoAds } from './video-ads.ts';
 import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
 
 /** Replaced at build time with the bundled code of src/worker/main.ts. */
@@ -36,6 +37,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     const hideTwitchAdUi = createTwitchAdUiHider(document);
     const hidePrerollUi = createTwitchAdUiHider(document, TWITCH_PREROLL_UI_CSS);
     hideTwitchDisplayAds(document);
+    hideSeparateVideoAds(document, log);
     const mirrorPbyp = createPbypMirror(document, log, (on) => showBanner(on ? PBYP_MIRROR_TEXT : null));
 
     // Tells a pause by the user from a stuck player, which reports itself paused too.

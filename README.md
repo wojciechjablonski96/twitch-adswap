@@ -59,6 +59,10 @@ another Twitch player, so the stream keeps playing instead of the ad.
    the break, so AdSwap reloads the player once to clear it.
 8. If the player stops fetching the stream during an ad break (for example, stuck on "channel
    offline"), AdSwap reloads it after about 8 seconds, at most 3 times, unless you paused it.
+9. Twitch can also play an ad in a separate `<video>`, outside the player's stream, for example
+   in a small box above the chat while the live goes on. The worker never sees these, so the page
+   looks for them every half second (a source on `media-amazon.com`, or an ad label on a video
+   that is not the player and does not play from Twitch) and hides, mutes and pauses them.
 
 Backup streams are requested without your session headers, so Twitch does not count them as
 extra views of your session and give them a pre-roll of their own. The main thread still
@@ -323,7 +327,8 @@ sends ad-break events and asks the page to reload Twitch's player when the strea
   `https://usher.ttvnw.net` (backup master playlists) and the selected backup media playlist URL.
 - DOM banner on the video player and console logging. While an ad-free stream plays in place of an ad, a `<style>`
   element hides Twitch's own ad notice and countdown. Another `<style>`, always on, hides Twitch's display ads on the
-  player, such as the Turbo upsell band under the video.
+  player, such as the Turbo upsell band under the video. Separate ad `<video>` elements are hidden (inline
+  `display: none`), muted and paused, and marked with `data-adswap-ad-video`.
 - Reloads Twitch's player (React `setSrc` with a fresh access token) when the worker sends `reload-player`.
 - Build tooling writes `dist/`; `npm run dev` serves it on `http://127.0.0.1:8787` by default.
 
