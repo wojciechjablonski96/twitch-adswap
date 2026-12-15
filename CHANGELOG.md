@@ -9,7 +9,7 @@
 * end the ad break on Twitch's live marker ([#84](https://github.com/wojciechjablonski96/twitch-adswap/issues/84)) ([952c4dd](https://github.com/wojciechjablonski96/twitch-adswap/commit/952c4dde5e753b5c1862726643611ca573df7634))
 * hide ads played in separate video elements ([#83](https://github.com/wojciechjablonski96/twitch-adswap/issues/83)) ([dcd74dd](https://github.com/wojciechjablonski96/twitch-adswap/commit/dcd74dde18996a9bc57e0582dbf646dfebec9c43))
 * log unknown DATERANGE classes and capture playlists around ad breaks ([#88](https://github.com/wojciechjablonski96/twitch-adswap/issues/88)) ([e594486](https://github.com/wojciechjablonski96/twitch-adswap/commit/e5944868eb56e711093833b36caf44c88109e2d4))
-* try the site and channel_home_live backups and the EXT-X-CUE-OUT marker ([#87](https://github.com/wojciechjablonski96/twitch-adswap/issues/87)) ([aadf068](https://github.com/wojciechjablonski96/twitch-adswap/commit/aadf0685a7c898c05f1564900695a223c43e7eaa))
+* try the site backup player type ([#87](https://github.com/wojciechjablonski96/twitch-adswap/issues/87)) ([aadf068](https://github.com/wojciechjablonski96/twitch-adswap/commit/aadf0685a7c898c05f1564900695a223c43e7eaa))
 
 
 ### Bug Fixes
