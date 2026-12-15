@@ -16,24 +16,28 @@ that Twitch still answers the worker's requests as expected.
     (`twitch-adswap-<browser>.zip`), `extensionDir(browser)` (`extension-<browser>`),
     `EXTENSION_SCRIPT = 'twitch-adswap.js'`, `extensionIcon(size)` (`icons/<size>.png`), `GECKO_ID`,
     `FIREFOX_MIN_VERSION = '140.0'`, `EXTENSION_DESCRIPTION`.
-  - `interface BuildOptions { dev?: boolean }`.
+  - `interface PackageJson { version; description; license; homepage; bugs }`: the fields of `package.json` read.
+  - `interface BuildOptions { dev?: boolean; beta?: number }`.
+  - `interface Edition { name; version; downloads }` and `edition(pkg, options): Edition`: what tells the release, dev
+    and beta builds apart. `BETA_TAG` (`beta`) is the GitHub pre-release of the beta builds.
+  - `USERSCRIPT_ICON_SIZE` (64).
   - `interface BuildResult { userscript; ublock; extensions; workerCode }`, where `extensions` is
     `Record<Browser, Record<string, string | Uint8Array>>`: it maps each browser to its files
     (`manifest.json`, `twitch-adswap.js`, `icons/<size>.png`).
   - `build(options?: BuildOptions): Promise<BuildResult>`: bundles `src/worker/main.ts` (unminified and minified),
-    then bundles `src/page/main.ts` with `__WORKER_CODE__` set to the worker code and `__DEBUG__` set to `dev`.
-  - `userscriptHeader(pkg, dev: boolean): string`: the `// ==UserScript==` block built from `package.json`.
+    then bundles `src/page/main.ts` with `__WORKER_CODE__` set to the worker code, `__DEBUG__` set to `dev` (read by
+    [`../src/config.ts`](../src/config.ts)) and `__VERSION__` set to the edition's version (logged by
+    [`../src/page/main.ts`](../src/page/main.ts)).
+  - `userscriptHeader(pkg, ed: Edition): string`: the `// ==UserScript==` block built from `package.json`.
   - `ublockResource(code: string): string`: wraps code as a uBO resource (`/// twitch-adswap.js`, `/// alias tas.js`).
-  - `extensionManifest(pkg, browser: Browser, dev: boolean)`: the Manifest V3 object of one extension.
+  - `extensionManifest(pkg, browser: Browser, ed: Edition)`: the Manifest V3 object of one extension.
   - `writeDist(result: BuildResult): Promise<void>`: writes the scripts, the extension zips and the unpacked extension
     folders to `DIST_DIR` (used by the CLI and `dev.ts`).
+  - CLI: `node scripts/build.ts [--dev | --beta <n>]` builds and writes `dist/`.
 - `icon.ts`: `ICON_SIZES = [16, 32, 48, 128]`, `iconPixels(size): Uint8Array` (RGBA), `iconPng(size): Buffer`, and
   `ICON_SVG`, the same logo as SVG. `assets/logo.svg` (shown in the README) must equal `ICON_SVG`: rewrite it from
   `ICON_SVG` when the drawing changes.
 - `zip.ts`: `zip(files: Record<string, string | Uint8Array>): Buffer`, a deflate ZIP of the files in the order given.
-  - `edition(pkg, options): Edition` (`{ name, version, downloads }`): what tells the release, dev and beta builds
-    apart. `BETA_TAG` (`beta`) is the GitHub pre-release of the beta builds.
-  - CLI: `node scripts/build.ts [--dev | --beta <n>]` builds and writes `dist/`.
 - `dev.ts` (CLI only, no exports): `npm run dev`.
 - `canary.ts`:
   - `SITE_PLAYER` (`site`/`web`, the stream ads are stitched into), `MAX_CHANNELS = 3`.
@@ -43,7 +47,11 @@ that Twitch still answers the worker's requests as expected.
   - `topChannels(fetch, clientId): Promise<string[]>`: logins of the top live channels (public GQL `streams`).
   - `segments(text)`: `{ total, live }`, the `#EXTINF` lines of a media playlist and those titled `live`.
   - `checkChannel(channel, fetch, config): Promise<Check[] | null>`: fetches the media playlist of `SITE_PLAYER`
-    and of every backup player type through the worker's `createBackupFinder`; null if the site's cannot be fetched.
+    and of every backup player type through the worker's `createBackupFinder` (`fetchBackupPlaylist`, so the
+    playlists are checked with their `twitch-maf-ad` ranges already removed); null if the site's cannot be fetched.
+    `fail` when a site variant has no height, a player has no media playlist or no `#EXTINF` segment, or segments not
+    titled `live` match no ad marker; `warn` when the site stream has no ad (detection not exercised), when it has ads
+    and no backup is ad-free, and for each line the finder logged; `ok` otherwise.
   - `runCanary(deps): Promise<Check[]>`: `checkChannel` on `channels` (default `topChannels`) until one is playable,
     at most `MAX_CHANNELS`.
   - `report(checks): string`: the checks as a Markdown list.
@@ -84,7 +92,8 @@ that Twitch still answers the worker's requests as expected.
 - `dev.ts`: starts watching `src/` recursively and starts an HTTP server on `127.0.0.1` at `PORT` (default `8787`,
   `Cache-Control: no-store`), then runs a first build. Until that build finishes, the server returns the files of an
   earlier build, or 503 if there are none. Every change in `src/` rebuilds with `dev: true` (100 ms debounce) and
-  writes `dist/`; a failed build is logged (`[dev] build failed:`) and the server keeps running.
+  writes `dist/`; a build is logged (`[dev] built in <n> ms`, or `[dev] build failed:`, and the server keeps
+  running). Every request is logged as `[dev] <time> <method> <url> (<user-agent>)`.
 
 ## Verification
 

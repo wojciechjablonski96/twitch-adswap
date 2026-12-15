@@ -34,7 +34,8 @@ export type WorkerEvent =
      */
     | { __adswap: 'ad-free-player'; channel: string; available: boolean }
     /**
-     * Asks the page to reload Twitch's player (codec change, or back from a backup stream). `stalledSince` is set when
+     * Asks the page to reload Twitch's player: codec change (HEVC to H.264 and back), Twitch's ad UI left up after an ad
+     * left in is cut, a stalled player, or leaving a lower-quality backup after the break. `stalledSince` is set when
      * the player stopped fetching playlists during an ad break: the time (`Date.now()`) of its last fetch. The page
      * then reloads it even if it reports itself paused, unless the user paused it.
      */
