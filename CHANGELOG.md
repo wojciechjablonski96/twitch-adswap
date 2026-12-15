@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.7.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.6.0...v1.7.0) (2026-12-15)
+
+
+### Features
+
+* ask a refused backup token as a signed-out viewer on a made-up device ([#86](https://github.com/wojciechjablonski96/twitch-adswap/issues/86)) ([1ef736b](https://github.com/wojciechjablonski96/twitch-adswap/commit/1ef736b9e87f2539a59234227c6e588f49b97644))
+* end the ad break on Twitch's live marker ([#84](https://github.com/wojciechjablonski96/twitch-adswap/issues/84)) ([952c4dd](https://github.com/wojciechjablonski96/twitch-adswap/commit/952c4dde5e753b5c1862726643611ca573df7634))
+* hide ads played in separate video elements ([#83](https://github.com/wojciechjablonski96/twitch-adswap/issues/83)) ([dcd74dd](https://github.com/wojciechjablonski96/twitch-adswap/commit/dcd74dde18996a9bc57e0582dbf646dfebec9c43))
+* log unknown DATERANGE classes and capture playlists around ad breaks ([#88](https://github.com/wojciechjablonski96/twitch-adswap/issues/88)) ([e594486](https://github.com/wojciechjablonski96/twitch-adswap/commit/e5944868eb56e711093833b36caf44c88109e2d4))
+* try the site and channel_home_live backups and the EXT-X-CUE-OUT marker ([#87](https://github.com/wojciechjablonski96/twitch-adswap/issues/87)) ([aadf068](https://github.com/wojciechjablonski96/twitch-adswap/commit/aadf0685a7c898c05f1564900695a223c43e7eaa))
+
+
+### Bug Fixes
+
+* drop unproven backups and remove Twitch's side-by-side ad range ([#90](https://github.com/wojciechjablonski96/twitch-adswap/issues/90)) ([07440d2](https://github.com/wojciechjablonski96/twitch-adswap/commit/07440d2f4d3ef626e0308b73c8eaefb647ba5d4a))
+* keep the H.264 master when a picture-by-picture player opens, and timestamp every console message ([#89](https://github.com/wojciechjablonski96/twitch-adswap/issues/89)) ([933b0d2](https://github.com/wojciechjablonski96/twitch-adswap/commit/933b0d27ef6bf341960b3e112a7a4308ff942ae1))
+
 ## [1.6.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.5.0...v1.6.0) (2026-12-13)
 
 
