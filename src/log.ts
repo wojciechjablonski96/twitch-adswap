@@ -20,10 +20,15 @@ function format(arg: unknown): string {
     }
 }
 
+/** The time now, in UTC, as `HH:MM:SS.mmm`: the timestamp every AdSwap console message carries after its prefix. */
+export function logTime(): string {
+    return new Date().toISOString().slice(11, 23);
+}
+
 export function createLogger(prefix: string, enabled: boolean, sink: (line: string) => void = recordLogLine): Logger {
     if (!enabled) return () => {};
     return (...args) => {
-        const time = new Date().toISOString().slice(11, 23);
+        const time = logTime();
         console.log(prefix, time, ...args);
         sink([prefix, time, ...args.map(format)].join(' '));
     };

@@ -64,6 +64,7 @@ describe('unknownDateRangeClasses', () => {
             '#EXT-X-DATERANGE:ID="c",CLASS="twitch-stream-source"\n' +
             '#EXT-X-DATERANGE:ID="d",CLASS="twitch-new-thing"\n' +
             '#EXT-X-DATERANGE:ID="e"\n' +
+            '#EXT-X-DATERANGE:ID="f",CLASS="timestamp"\n' +
             '#EXTINF:2.000,live\nhttps://live.ts';
         assert.deepEqual(unknownDateRangeClasses(text), ['twitch-new-thing']);
         assert.deepEqual(unknownDateRangeClasses(ADS_OVER_PLAYLIST), []);

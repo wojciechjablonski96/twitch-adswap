@@ -201,6 +201,32 @@ test('on an HEVC stream the player is reloaded on H.264 variants for the ad brea
     assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
 });
 
+test('a second master without HEVC variants keeps the H.264 copy of the HEVC one', async () => {
+    // Just before a mid-roll Twitch opens a small picture-by-picture player whose master has only H.264 variants.
+    const PBYP_USHER_URL = USHER_URL.replace('sig=orig', 'sig=pbyp');
+    const PBYP_MASTER =
+        '#EXTM3U\n' +
+        '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360,CODECS="avc1.4D401E,mp4a.40.2",VIDEO="360p30"\n' +
+        'https://weaver/pbyp360.m3u8\n';
+    const scope = fakeScope();
+    const twitchFetch = scope.fetch;
+    scope.fetch = (input, init) => {
+        const url = String(input);
+        if (url === PBYP_USHER_URL) return Promise.resolve(new Response(PBYP_MASTER));
+        return url.includes('sig=orig') ? Promise.resolve(new Response(HEVC_MASTER)) : twitchFetch(input, init);
+    };
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    await text(scope, PBYP_USHER_URL);
+
+    // The main player is still moved to H.264, not handed an H.264 backup in its HEVC decoder.
+    const stripped = await text(scope, HEVC_MEDIA_URL);
+    assert.ok(!hasSegment(stripped, 'https://ad.ts') && hasSegment(stripped, 'https://live.ts'));
+    assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-stripped']);
+    assert.equal(scope.twitch.gqlBodies.length, 0);
+    assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
+});
+
 describe('after an ad break on an HEVC stream', () => {
     /** A 1440p player (padded URL) of the H.264 master. */
     const AVC_1440 = MAIN_MEDIA_URL + ' '.repeat(3);

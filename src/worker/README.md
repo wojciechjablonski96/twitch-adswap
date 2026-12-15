@@ -43,7 +43,7 @@ source and sets the configuration global before it runs.
   - `hasAds(text: string, markers: readonly string[]): boolean`.
   - `KNOWN_DATERANGE_CLASSES`: the `#EXT-X-DATERANGE` classes Twitch is known to use (`twitch-stitched-ad`,
     `twitch-session`, `twitch-stream-source`, `twitch-ad-quartile`, `twitch-assignment`, `twitch-maf-ad`,
-    `twitch-trigger`), and `unknownDateRangeClasses(text: string): string[]`: the other `CLASS` values of the
+    `twitch-trigger`, `timestamp`), and `unknownDateRangeClasses(text: string): string[]`: the other `CLASS` values of the
     playlist, each once.
   - `pickVariant(variants, wanted?): Variant | undefined`: without `wanted`, the first variant. Otherwise the variant
     with the same height and rounded frame rate, or else the one with the closest height (ties go to the earlier one).
@@ -68,7 +68,7 @@ source and sets the configuration global before it runs.
   pre-roll of its own, an older one is past it. A backup entry is deleted when its media playlist answers with an error
   or a request for that backup throws, and is requested again next time.
 - Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `breakEndedAt`, `restoredAt`,
-  `failedRestores`, `swappedPlayer`, and the stall watchdog) outlives master playlists: each new master of a channel replaces `info` and `avcMaster` but keeps
+  `failedRestores`, `swappedPlayer`, and the stall watchdog) outlives master playlists: each new master of a channel replaces `info`, and `avcMaster` when it has HEVC variants (a master without any, such as the picture-by-picture player's, keeps the old one), but keeps
   `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
   `avcMaster` exists, master requests are answered with `avcMaster`.
 - Every master fetch is a player of its own (`MasterPlaylist`: its variants and the last `adBreak` in which one of its
