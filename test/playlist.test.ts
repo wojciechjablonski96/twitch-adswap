@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
+    adsOver,
     buildAvcMaster,
     createSequenceTrack,
     hasAds,
@@ -12,7 +13,7 @@ import {
     stripAds,
     type Variant,
 } from '../src/worker/playlist.ts';
-import { AD_PLAYLIST, CLEAN_PLAYLIST, HEVC_MASTER, MAIN_MEDIA_URL, MASTER } from './fixtures.ts';
+import { AD_PLAYLIST, ADS_OVER_PLAYLIST, CLEAN_PLAYLIST, HEVC_MASTER, MAIN_MEDIA_URL, MASTER } from './fixtures.ts';
 
 const variant = (height: number, frameRate: number): Variant => ({
     url: `${height}p${frameRate}`,
@@ -50,6 +51,34 @@ describe('hasAds', () => {
     test('finds any of the markers', () => {
         assert.equal(hasAds(AD_PLAYLIST, ['stitched']), true);
         assert.equal(hasAds(CLEAN_PLAYLIST, ['stitched']), false);
+    });
+});
+
+describe('adsOver', () => {
+    test('is true once the live marker follows every ad and two live segments end the playlist', () => {
+        assert.equal(adsOver(ADS_OVER_PLAYLIST), true);
+    });
+
+    test('is false with fewer trailing live segments', () => {
+        const oneLive = ADS_OVER_PLAYLIST.replace('#EXTINF:2.000,live\nhttps://live.ts\n', '');
+        assert.equal(adsOver(oneLive), false);
+        assert.equal(adsOver(`${ADS_OVER_PLAYLIST}\n#EXTINF:2.000,Amazon\nhttps://ad2.ts`), false);
+    });
+
+    test('is false when an ad starts after the live marker, or has no date', () => {
+        const later = ADS_OVER_PLAYLIST.replace(
+            '#EXTINF:2.000,Amazon',
+            '#EXT-X-DATERANGE:ID="stitched-ad-2",CLASS="twitch-stitched-ad",START-DATE="2026-12-15T20:01:00.000Z"\n#EXTINF:2.000,Amazon',
+        );
+        assert.equal(adsOver(later), false);
+        assert.equal(adsOver(ADS_OVER_PLAYLIST.replace('START-DATE="2026-12-15T20:00:00.000Z",', '')), false);
+    });
+
+    test('is false without a live marker, with another source, or without an ad range', () => {
+        assert.equal(adsOver(AD_PLAYLIST), false);
+        assert.equal(adsOver(ADS_OVER_PLAYLIST.replace('STREAM-SOURCE="live"', 'STREAM-SOURCE="ad"')), false);
+        assert.equal(adsOver(ADS_OVER_PLAYLIST.replace('CLASS="twitch-stitched-ad"', 'CLASS="other"')), false);
+        assert.equal(adsOver(CLEAN_PLAYLIST), false);
     });
 });
 

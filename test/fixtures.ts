@@ -45,12 +45,27 @@ export const AD_PLAYLIST =
     'https://live.ts\n' +
     '#EXT-X-TWITCH-PREFETCH:https://ad2.ts';
 
+/** A playlist whose ads are over: the live is back, but Twitch keeps the ad segments in it for a while. */
+export const ADS_OVER_PLAYLIST =
+    '#EXTM3U\n' +
+    '#EXT-X-MEDIA-SEQUENCE:10\n' +
+    '#EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad",START-DATE="2026-12-15T20:00:00.000Z",DURATION=30\n' +
+    '#EXT-X-DATERANGE:ID="source-1",CLASS="twitch-stream-source",START-DATE="2026-12-15T20:00:30.000Z",X-TV-TWITCH-STREAM-SOURCE="live"\n' +
+    '#EXTINF:2.000,Amazon\n' +
+    'https://ad.ts\n' +
+    '#EXTINF:2.000,live\n' +
+    'https://live.ts\n' +
+    '#EXTINF:2.000,live\n' +
+    'https://live2.ts';
+
 export const CLEAN_PLAYLIST = '#EXTM3U\n#EXTINF:2.000,live\nhttps://clean.ts';
 
 export interface FakeTwitch {
     /** Whether the main stream / the backup stream currently carry ads. */
     mainHasAds: boolean;
     backupHasAds: boolean;
+    /** The main media playlist served instead, whatever `mainHasAds` says. */
+    mainPlaylist: string | null;
     /** Backup player types whose stream carries ads, whatever `backupHasAds` says. */
     adPlayerTypes: string[];
     /** Whether GQL refuses to hand out backup tokens. */
@@ -87,7 +102,9 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
             const playerType = new URL(url).searchParams.get('token')!.slice(2);
             return new Response(backupMaster(state.backupHeight, playerType));
         }
-        if (url.includes('main')) return new Response(state.mainHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
+        if (url.includes('main')) {
+            return new Response(state.mainPlaylist ?? (state.mainHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST));
+        }
         if (url.includes('backup.m3u8')) {
             if (state.backupFails) return new Response('', { status: 404 });
             const playerType = new URL(url).searchParams.get('type') ?? '';
@@ -116,6 +133,7 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
     const twitch: FakeTwitch = {
         mainHasAds: true,
         backupHasAds: false,
+        mainPlaylist: null,
         adPlayerTypes: [],
         gqlFails: false,
         gqlNeedsIntegrity: false,
