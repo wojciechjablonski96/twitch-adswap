@@ -145,6 +145,8 @@ The defaults are in [`src/config.ts`](src/config.ts):
 | `sendAuthorization` | Also use your login for the backup stream (default: off) |
 | `showBanner`        | Show a notice on the player during ad breaks             |
 | `debug`             | Write detailed logs to the console (see below)           |
+| `prerollSwap`       | Move a pre-roll to an ad-free backup (default: on)       |
+| `capture`           | Keep the playlists around each ad break (default: off)   |
 
 To change them, edit the file and run `npm run build`; the scripts are written to `dist/`.
 
@@ -232,7 +234,8 @@ cannot see the page (selectors, the player, the banner): check those on Twitch w
 - `src/worker/` runs inside Twitch's player worker: playlist parsing, backup streams, the
   `fetch` hook.
 - `src/page/` runs on the page: it replaces `Worker`, captures the GQL headers, shows the banner
-  and reloads Twitch's player when the worker asks for it.
+  and reloads Twitch's player when the worker asks for it. It also hides separate video ads,
+  mirrors the picture-by-picture player during a pre-roll and keeps captured playlists.
 - `scripts/build.ts` bundles both with esbuild. The worker bundle is inlined into the page
   bundle, which becomes the userscript (readable), the uBlock Origin resource (minified) and the
   browser extensions for Chrome and Firefox (readable, the same code as the userscript).
@@ -307,21 +310,29 @@ project settings are in [`sonar-project.properties`](sonar-project.properties).
 AdSwap is two esbuild bundles built from `src/` by `scripts/build.ts`. The page bundle (`src/page/`) runs on
 `twitch.tv` and replaces `window.Worker`; when Twitch starts its player worker from a `blob:` URL, the page prepends the
 config global (`__ADSWAP_CONFIG__`) and the worker bundle (`src/worker/`) to the worker source. In the worker, a `fetch`
-hook watches HLS playlists and, during ad breaks, swaps in an ad-free backup playlist or strips the ad segments. The two
-sides talk only through `postMessage` messages tagged with `__adswap`: the page sends captured GQL headers, the worker
-sends ad-break events and asks the page to reload Twitch's player when the stream changes codec or leaves a backup. The shared types and the protocol are in `src/config.ts`, `src/log.ts` and `src/messages.ts`.
+hook watches HLS playlists and, during ad breaks, swaps in an ad-free backup playlist (or another player's ad-free
+playlist), else strips the ad segments, holds the player on its last live segment, or leaves the ad in. The two sides
+talk only through `postMessage` messages tagged with `__adswap`: the page sends captured GQL headers, the worker sends
+ad-break events, its debug log lines (`log`) and, with `capture` on, the playlists around each break (`capture`), and
+asks the page to reload Twitch's player (`reload-player`) when the stream changes codec, to clear Twitch's ad UI after
+an ad cut short, to recover a stalled player, or to leave a lower-quality backup after the break. The shared types and the protocol are in `src/config.ts`, `src/log.ts` and `src/messages.ts`.
 
 ## Subdirectories & System Boundaries
 
-- `src`: [`./src/README.md`](./src/README.md) - shared `Config` / `DEFAULT_CONFIG`, `createLogger`, and the page-worker
-  message protocol (`CONFIG_GLOBAL`, `HeadersMessage`, `WorkerEvent`, `isAdSwapMessage`).
+- `src`: [`./src/README.md`](./src/README.md) - shared `Config` / `DEFAULT_CONFIG` and the `localStorage` flag helpers
+  (`debugFlagSet` / `DEBUG_STORAGE_KEY`, `prerollSwapOn`, `captureFlagSet`), `createLogger` / `recordLogLine`, and the
+  page-worker message protocol (`CONFIG_GLOBAL`, `HeadersMessage`, `WorkerEvent`, `CaptureMessage`,
+  `isAdSwapMessage`).
 - `src/page`: [`./src/page/README.md`](./src/page/README.md) - page entry point, `hookWorkerConstructor`,
-  `captureGqlHeaders`, `reloadPlayer`, and the ad-break banner.
+  `captureGqlHeaders`, `reloadPlayer`, the ad-break banner, separate video ads
+  ([`./src/page/video-ads.ts`](./src/page/video-ads.ts)), the picture-by-picture mirror
+  ([`./src/page/pbyp-mirror.ts`](./src/page/pbyp-mirror.ts)) and playlist capture
+  ([`./src/page/capture.ts`](./src/page/capture.ts)).
 - `src/worker`: [`./src/worker/README.md`](./src/worker/README.md) - worker entry point, `installWorkerHook`,
   `createBackupFinder`, and pure HLS playlist helpers.
 - `scripts`: [`./scripts/README.md`](./scripts/README.md) - `build.ts` (bundling, userscript, uBO resource and
-  browser extension output to `dist/`), `zip.ts` (extension packages), `icon.ts` (the logo)
-  and `dev.ts` (watch and local server).
+  browser extension output to `dist/`), `zip.ts` (extension packages), `icon.ts` (the logo),
+  `dev.ts` (watch and local server) and [`canary.ts`](./scripts/canary.ts) (live check of Twitch's APIs).
 - `test/` holds the `node --test` suites and fixtures; it is test-only and has no contract file.
 
 ## Global Invariants
@@ -335,18 +346,27 @@ sends ad-break events and asks the page to reload Twitch's player when the strea
 - The user's `Authorization` header is never sent with backup requests unless `sendAuthorization` is `true`.
 - Hook failures degrade instead of breaking the site: an unreadable player worker starts unpatched, non-`ok` playlist
   responses are returned unchanged, header-capture errors are swallowed, and a failing backup player is skipped (if no
-  backup is clean, ad segments are stripped).
+  backup is clean, the player gets another player's ad-free playlist, else the ad segments are stripped and it is held
+  on its last live segment for up to 10 s, after which, or at once for a pre-roll, the ad is left in).
 
 ## Global Side Effects
 
 - Replaces `window.Worker` (non-configurable) and wraps `window.fetch` on the page, and replaces `fetch` inside the
   player worker.
-- During ad breaks, network requests to `https://gql.twitch.tv/gql` (playback access tokens),
-  `https://usher.ttvnw.net` (backup master playlists) and the selected backup media playlist URL.
+- During ad breaks, network requests to `https://gql.twitch.tv/gql` (playback access tokens; a refused token is asked
+  again with a made-up `X-Device-Id`, then with the session headers), `https://usher.ttvnw.net` (backup master
+  playlists), the selected backup media playlist URL, and the media playlists of the channel's other players.
 - DOM banner on the video player and console logging. While an ad-free stream plays in place of an ad, a `<style>`
   element hides Twitch's own ad notice and countdown. Another `<style>`, always on, hides Twitch's display ads on the
   player, such as the Turbo upsell band under the video. Separate ad `<video>` elements are hidden (inline
-  `display: none`), muted and paused, and marked with `data-adswap-ad-video`.
+  `display: none`), muted and paused, and marked with `data-adswap-ad-video`. After a pre-roll cut short, a second
+  `<style>` (`TWITCH_PREROLL_UI_CSS`) hides Twitch's pre-roll UI until the next break. During a pre-roll left in with a
+  picture-by-picture player, an overlay `<video>` mirrors the small player, a `<style>` hides it, and the main video is
+  routed through a Web Audio gain node.
+- Capture-phase passive `pointerdown` / `keydown` listeners on `document` (to tell a pause by the user from a stalled
+  player).
+- Reads `localStorage.adswapDebug`, `adswapPrerollSwap` and `adswapCapture`; sets the `__twitchAdSwapInstalled`
+  global, and with debug or capture on keeps `__adswapLog` / `__adswapCapture` in memory.
 - Reloads Twitch's player (React `setSrc` with a fresh access token) when the worker sends `reload-player`.
 - Build tooling writes `dist/`; `npm run dev` serves it on `http://127.0.0.1:8787` by default.
 

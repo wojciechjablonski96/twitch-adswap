@@ -10,7 +10,10 @@ export interface StreamInfo {
     /** URL of the original master playlist: backups reuse its path and query with their own token. */
     masterUrl: string;
     variants: Variant[];
-    /** Backup master playlists by player type; cleared at every ad break. */
+    /**
+     * Backup master playlists by player type. Kept from one ad break to the next; an entry is deleted when its
+     * backup fails, and the whole map is cleared when a master playlist of another channel is registered.
+     */
     backupVariants: Map<string, Variant[]>;
     lastGoodPlayer: string | null;
     inAd: boolean;

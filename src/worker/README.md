@@ -3,8 +3,10 @@
 ## Overview
 
 Code that runs inside Twitch's player Web Worker. It replaces the worker's `fetch` so that HLS media playlists
-containing stitched ads are swapped for an ad-free playlist from a backup player type, or stripped of ad segments when
-no backup is clean. The page side ([`../page/README.md`](../page/README.md)) prepends this bundle to Twitch's worker
+containing stitched ads are swapped for an ad-free playlist from a backup player type. When no backup is clean, a
+player gets the ad-free playlist of another player of the channel (`fromAdFreePlayer`), else the ad segments are
+stripped and the player is held on its last live segment, and after `MAX_HOLD_MS` (or at once for a fresh player, such
+as a pre-roll) the ad is left in. The page side ([`../page/README.md`](../page/README.md)) prepends this bundle to Twitch's worker
 source and sets the configuration global before it runs.
 
 ## Interface
@@ -14,13 +16,17 @@ source and sets the configuration global before it runs.
 - `hook.ts`:
   - `interface WorkerScope { fetch; postMessage(message); addEventListener('message', listener); setTimeout; clearTimeout }`: the subset of the
     worker global scope the hook uses (tests pass a fake).
+  - Exported timing constants (described under Invariants): `STALL_TIMEOUT_MS` (8 s), `MAX_STALL_RELOADS` (3),
+    `MAX_HOLD_MS` (10 s), `BYSTANDER_REFRESHES` (6), `HEVC_RESTORE_MS` (2 min), `PRE_ROLL_WINDOW_MS` (60 s),
+    `PROBE_MS` (10 s), `MAX_HEVC_RESTORES` (3).
   - `installWorkerHook(scope: WorkerScope, config: Config): void`: replaces `scope.fetch`, registers a `message`
     listener for page messages, and posts `WorkerEvent`s to the page.
 - `backup.ts`:
   - `interface StreamInfo { channel; masterUrl; variants; backupVariants; lastGoodPlayer; inAd }`: per-stream state.
     `masterUrl` is the original master playlist URL; each backup usher request reuses it (same path, so the same API
     version, and same query) with `sig` and `token` replaced by the backup token.
-  - `interface CleanPlaylist { text; playerType }`.
+  - `interface BackupPlaylist { text; height }`: a backup media playlist and the height of the variant picked.
+  - `interface CleanPlaylist extends BackupPlaylist { playerType }`.
   - `interface BackupDeps { config; fetch; getHeaders; log }`.
   - `randomDeviceId(): string`: 32 random letters and digits, the form of Twitch's own device ids.
   - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, fetchBackupPlaylist }`:
@@ -28,6 +34,7 @@ source and sets the configuration global before it runs.
     leaves out one player type: the backup a player is on, which got ads of its own), and
     `fetchBackupPlaylist(info, playerType, wanted?): Promise<BackupPlaylist | null>` (`{ text, height }`: the media
     playlist, without its `twitch-maf-ad` ranges, and the height of the variant picked), of one configured backup player type whether it has ads or not (null if it cannot be fetched or the type is not configured).
+    [`../../scripts/canary.ts`](../../scripts/canary.ts) is a second user of `createBackupFinder`.
 - `capture.ts`: `createPlaylistCapture(send): CaptureRecorder`, for `config.capture`. The recorder takes every
   `CapturedPlaylist` of a player and sends on each one with ads, the last `CAPTURE_BEFORE` (3) ad-free ones before it
   and the first `CAPTURE_AFTER` (5) ad-free ones after it, per player, up to `MAX_CAPTURED` (120) in all.
@@ -53,10 +60,15 @@ source and sets the configuration global before it runs.
   - `adsOver(text: string): boolean`: true when the last `twitch-stream-source` `#EXT-X-DATERANGE` back to the live
     (an attribute ending in `STREAM-SOURCE` set to `live`) has a `START-DATE` later than every `twitch-stitched-ad`
     range, and the playlist ends with at least `MIN_TRAILING_LIVE` (2) live `#EXTINF` segments. False without either
-    range; an ad range with no `START-DATE` counts as later than any live one. Twitch keeps the ad segments in the
+    range; an ad range with no `START-DATE` counts as later than any live one. `MIN_TRAILING_LIVE` is exported. Twitch keeps the ad segments in the
     playlist for about 30 s after that marker.
   - `stripAds(text: string): string`: removes `#EXTINF` segments whose title lacks `,live` (with their URL line and a
     preceding `#EXT-X-PROGRAM-DATE-TIME`), and all `#EXT-X-TWITCH-PREFETCH:` lines.
+  - `hasSegments(text: string): boolean`: true if the playlist has at least one `#EXTINF` segment.
+  - `lastLiveSegment(text: string): string | null`: the last `,live` `#EXTINF` line with its URL line.
+  - `interface SequenceTrack { seen; end }`, `createSequenceTrack(): SequenceTrack` and
+    `renumber(text: string, track: SequenceTrack): string`: the numbering of the segments served to one player (see
+    Invariants).
 
 ## Invariants
 
@@ -71,11 +83,14 @@ source and sets the configuration global before it runs.
   pre-roll of its own, an older one is past it. A backup entry is deleted when its media playlist answers with an error
   or a request for that backup throws, and is requested again next time.
 - Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `breakEndedAt`, `restoredAt`,
-  `failedRestores`, `swappedPlayer`, and the stall watchdog) outlives master playlists: each new master of a channel replaces `info`, and `avcMaster` when it has HEVC variants (a master without any, such as the picture-by-picture player's, keeps the old one), but keeps
+  `failedRestores`, `swappedPlayer`, the stall watchdog (`lastFetch`, `watchdog`, `stallReloads`), the break counters
+  (`adBreak`, `breakStartedAt`, `bystanderRefreshes`, `adUiReloads`, `adFreePlayer`, `probedAt`), `fetches` and
+  `masters`) outlives master playlists: each new master of a channel replaces `info`, and `avcMaster` when it has HEVC variants (a master without any, such as the picture-by-picture player's, keeps the old one), but keeps
   `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
   `avcMaster` exists, master requests are answered with `avcMaster`.
-- Every master fetch is a player of its own (`MasterPlaylist`: its variants and the last `adBreak` in which one of its
-  media playlists had ads); `masterByMediaUrl` maps each variant URL to it. The variant requested is looked up in
+- Every master fetch is a player of its own (`MasterPlaylist`: an `id` for the log, its variants, `hadAds` for its
+  last media playlist, the last `adBreak` in which one of its media playlists had ads, and for the debug log
+  `served`, `serving` and `sideAd`); `masterByMediaUrl` maps each variant URL to it. The variant requested is looked up in
   that player's own variants. During a break, a player with no ads in it (a bystander, e.g. the small
   picture-by-picture player Twitch shows beside some ads, or a reloaded player whose break is already over) does not
   end the break: only `BYSTANDER_REFRESHES` (6) ad-free bystander refreshes in a row, with no ad refresh in between,
@@ -153,10 +168,11 @@ source and sets the configuration global before it runs.
   where the breaks leave it until it is left. A break in which no ad was cut short emits no `reload-player` at its end.
 - `findCleanPlaylist` requests every backup in `config.backupPlayers` at once, and returns the first ad-free one in
   configured order, except that `info.lastGoodPlayer` comes first. It returns as soon as that one is known: the
-  requests still pending go on, and only fill the variant cache. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false. A backup is skipped without
-  logging when GQL answers with an error or without a usable token, or when the usher or media playlist answers with an
-  error or the backup master playlist has no variants (such a playlist is not cached). Thrown errors are logged
-  (`backup failed:`) and also skip that backup.
+  requests still pending go on, and only fill the variant cache. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false. A backup is skipped
+  when GQL answers with an error or without a usable token, or when the usher or media playlist answers with an
+  error or the backup master playlist has no variants (such a playlist is not cached); each skipped or ad backup is
+  logged (`backup <type> failed` or `backup <type> has ads`). Thrown errors are logged (`backup failed:`) and also
+  skip that backup.
 - Backup tokens are first requested with only `Client-ID`: with the session headers (`SESSION_HEADERS`:
   `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`) Twitch counts a backup as one more view of
   the session and can give it a pre-roll of its own. When GQL refuses that token, it is requested again with only
@@ -174,10 +190,15 @@ source and sets the configuration global before it runs.
 - Overwrites `scope.fetch` in the worker global scope (`hook.ts`).
 - Network: `POST https://gql.twitch.tv/gql` (`PlaybackAccessToken_Template`) with `Client-ID: config.clientId`, then
   `GET` of the original master playlist URL (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) with the token, then the chosen backup media playlist
-  (`backup.ts`).
+  (`backup.ts`). The GQL request carries `Content-Type: text/plain;charset=UTF-8`; a refused token is asked again with
+  a made-up `X-Device-Id`, then with the session headers (see Invariants). During a break, the media playlists of the
+  channel's other players are fetched too (`fromAdFreePlayer`).
 - Posts `WorkerEvent` messages (`ad-start`, `ad-swapped`, `ad-stripped`, `ad-shown`, `ad-end`, `ad-free-player`, `reload-player`) to the page via
   `scope.postMessage`.
-- Console logging through `createLogger('[AdSwap/worker]', config.debug)` when `debug` is on. Each `#EXT-X-DATERANGE`
+- Console logging through `createLogger('[AdSwap/worker]', config.debug, sink)` when `debug` is on; the sink posts
+  each line to the page as `{ __adswap: 'log', line }`, which keeps it in `__adswapLog`. Debug only: every 30 s each
+  player logs its fetch count, asked height, what it is served and its sequence (`traceFetch`), and each master logs
+  its token fields (`player #<n> token:`, `describeToken`). Each `#EXT-X-DATERANGE`
   class of a player's media playlist that is not in `KNOWN_DATERANGE_CLASSES` is logged once
   (`unknown DATERANGE class <name>`), to spot a new kind of ad.
 - A main media playlist loses its `twitch-maf-ad` ranges (`removeSideAds`) before anything else reads it: they are no

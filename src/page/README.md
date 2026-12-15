@@ -10,7 +10,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 ## Interface
 
 - `main.ts`: page entry point. Runs only when `location.hostname` is `twitch.tv` or a subdomain and
-  `globalThis.__twitchAdSwapInstalled` is not set. Uses `DEFAULT_CONFIG`, wires `captureGqlHeaders` to
+  `globalThis.__twitchAdSwapInstalled` is not set. Uses `DEFAULT_CONFIG` overridden by `localStorage` flags
+  ([`../config.ts`](../config.ts)): `debug` on with `debugFlagSet` (`adswapDebug = '1'`), `prerollSwap` off with
+  `prerollSwapOn` (`adswapPrerollSwap = '0'`), `capture` on with `captureFlagSet` (`adswapCapture = '1'`). Wires `captureGqlHeaders` to
   `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. On `reload-player` it calls `reloadPlayer(document, log)` and leaves the banner as is; when the
   event has `stalledSince`, it calls `reloadPlayer(document, log, { force: true })` only if `shouldRecoverStall` accepts
   it (the time of the last `pointerdown` / `keydown` on the page is tracked for this). On
@@ -40,7 +42,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     every GQL request carries every header: captured values are updated but never removed (for example
     `Authorization` stays after a logout until the page is reloaded).
 - `banner.ts`:
-  - `bannerText(event: WorkerEvent): string | null`: banner text per event; `null` for `ad-end` and
+  - `bannerText(event: NoticeEvent): string | null`: banner text per event; `null` for `ad-end` and
     `reload-player`.
   - `createBanner(doc: Document): (text: string | null) => void`: shows, updates or removes the notice. If no player
     element exists the text is not shown; if the player removed the notice, the next event creates a new one.
@@ -68,11 +70,13 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     armed, and the next `clean` mirrors it again, so the small player's own ad is never shown over the main one.
   - `createPbypMirror(doc, log, onMirror?)`: returns the event handler. Once started it checks the page every 250 ms:
     when the small player plays (not paused, `videoWidth` > 0, `readyState` >= 2) it inserts a `<video>` with its
-    `captureStream()` (sound included) right after the main video (`MAIN_VIDEO_SELECTOR`), under Twitch's controls,
+    `captureStream()` (or `mozCaptureStream()` where `captureStream` is missing; sound included) right after the main video (`MAIN_VIDEO_SELECTOR`), under Twitch's controls,
     hides the small player with `PBYP_HIDDEN_CSS` and silences the main video through a Web Audio gain node at 0, so
     Twitch's volume and mute stay free and the overlay follows them (`volumechange`). If Web Audio is not running (no
     user gesture yet) it mutes the main video instead and turns an unmute into an unmute of the overlay. The mirror
-    is removed when the small player stops or is replaced, on `stop`, 15 s after `end`, or 10 min after `start`.
+    is removed when the small player stops or is replaced, when the main video is replaced or the overlay is detached,
+    on `stop`, 15 s after `end`, or 10 min after `start`. After a removal it stays armed and mirrors again at the next
+    check, unless the small player closed, which disarms it.
     `onMirror(true / false)` reports it shown and removed.
   - `PBYP_HIDDEN_CSS`: the small player at opacity 0, without pointer events, out of the flow (`position: absolute`,
     full width, `z-index: -1`) so the chat takes its room back. Never `display: none`, zero size or off screen: its
@@ -116,7 +120,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   a no-op setter, so later code cannot restore the original constructor.
 - The worker `message` listener is registered in the constructor, before Twitch's listener, and stops propagation of
   any message with a string `__adswap` field, so AdSwap events never reach Twitch code. Only messages accepted by
-  `isWorkerEvent` are passed to `onEvent`; other AdSwap messages are dropped. Each patched worker tracks the channels
+  `isWorkerEvent` are passed to `onEvent`. A `log` message's `line` goes to `recordLogLine` (into
+  `globalThis.__adswapLog`, with the page's own debug lines) and a `capture` message's playlist to `recordCapture`;
+  other AdSwap messages are dropped. Each patched worker tracks the channels
   with a break in progress (from `ad-start` / `ad-swapped` / `ad-stripped` / `ad-shown` to `ad-end`; `ad-free-player` and `reload-player` change nothing); when it is terminated,
   `onEvent` receives an `ad-end` for each of them, so the banner never outlives its worker.
 - Captured headers are sent to a new patched worker only if at least one is known, and broadcast to all live patched
@@ -131,7 +137,10 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 ## Side Effects
 
-- Replaces `globalThis.Worker` (non-configurable) and wraps `globalThis.fetch`.
+- Replaces `globalThis.Worker` (non-configurable) and wraps `globalThis.fetch`. Sets
+  `globalThis.__twitchAdSwapInstalled`.
+- Capture-phase passive `pointerdown` and `keydown` listeners on `document`, to tell a pause by the user from a
+  stalled player (`main.ts`).
 - Synchronous `XMLHttpRequest` `GET` of the worker's `blob:` URL, and `URL.createObjectURL` for the patched worker
   source (`worker-hook.ts`).
 - Posts `HeadersMessage` (`{ __adswap: 'headers', headers }`) to patched workers.
@@ -149,7 +158,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - Console: every message carries the UTC time (`logTime()`) after its prefix. `console.info` on ad start (with the script version) and end, `console.warn` when a worker cannot be read, debug logs (on in dev builds, or with `localStorage.adswapDebug = '1'`) via
   `createLogger('[AdSwap]', config.debug)` (`player worker hooked`). With `localStorage.adswapCapture = '1'`, a
   `console.info` at startup says playlists are being captured.
-- Memory: with `capture` on, `globalThis.__adswapCapture` holds the captured playlists (`capture.ts`).
+- Memory: with `capture` on, `globalThis.__adswapCapture` holds the captured playlists (`capture.ts`). With debug on,
+  `globalThis.__adswapLog` holds the last 3000 log lines of the page and its workers.
 - Pre-roll cut short (`ad-swapped` with `preroll`, `prerollSwap`): Twitch's ad UI and the
   picture-by-picture player are hidden by a second style (`TWITCH_PREROLL_UI_CSS`, `hidesPrerollUi`) until the next
   `ad-start`, since Twitch keeps its pre-roll UI up to the length of the ad.
