@@ -11,7 +11,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 - `main.ts`: page entry point. Runs only when `location.hostname` is `twitch.tv` or a subdomain and
   `globalThis.__twitchAdSwapInstalled` is not set. Uses `DEFAULT_CONFIG`, wires `captureGqlHeaders` to
-  `hookWorkerConstructor`. On `reload-player` it calls `reloadPlayer(document, log)` and leaves the banner as is; when the
+  `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. On `reload-player` it calls `reloadPlayer(document, log)` and leaves the banner as is; when the
   event has `stalledSince`, it calls `reloadPlayer(document, log, { force: true })` only if `shouldRecoverStall` accepts
   it (the time of the last `pointerdown` / `keydown` on the page is tracked for this). On
   `ad-free-player` it does nothing more. On
@@ -74,6 +74,22 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     full width, `z-index: -1`) so the chat takes its room back. Never `display: none`, zero size or off screen: its
     video must keep playing.
 
+- `video-ads.ts`: Twitch can play an ad in a `<video>` of its own, outside the player's playlist (beside the player or
+  above the chat), which the worker never sees.
+  - `isAdVideoUrl(url)`: true for a URL on `media-amazon.com` or a subdomain.
+  - `isAdLabel(label)`: true for `video advertisement` or a label starting with `this advertisement` (trimmed, case
+    ignored).
+  - `videoSources(video)`: `currentSrc`, the `src` attribute and the `src` of the `<source>` children, empty ones
+    dropped.
+  - `isSeparateAdVideo(video, doc)`: true if a source is on the ad host; otherwise only for a video that is not the
+    main one (`MAIN_VIDEO_SELECTOR`), with a source that is neither `blob:` nor on a Twitch host (`twitch.tv`,
+    `ttvnw.net`, `twitchcdn.net`, `jtvnw.net`), and an ad label in `aria-label` or in an element named by
+    `aria-labelledby`.
+  - `hideSeparateVideoAds(doc, log)`: checks every `<video>` at once and every 500 ms. An ad is marked with
+    `AD_VIDEO_ATTRIBUTE` (`muted` if AdSwap muted it, `hidden` if it was muted already), and at every check hidden
+    (inline `display: none !important`), muted and paused. A marked video that no longer plays an ad (Twitch reuses
+    elements) loses the mark and the inline `display`, and is unmuted only if AdSwap muted it. Returns the check.
+
 - `player.ts`:
   - `findStateNode(root, match): Record<string, any> | null`: depth-first search (children before siblings) of a
     React fiber tree for a `stateNode` object that `match` accepts.
@@ -104,7 +120,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - The `fetch` wrapper in `captureGqlHeaders` never throws into the site: header capture errors are swallowed and the
   original `fetch` is always called with the same `this`, input and init.
 - With `config.showBanner` false, no banner is shown. Twitch's ad notice, its display ads and the picture-by-picture
-  mirror are handled whatever `showBanner` is.
+  mirror are handled whatever `showBanner` is, and so are separate ad videos.
 - `reloadPlayer` never throws: it returns false when the root, player or state cannot be found, when the player is
   paused (`isPaused()` or `core.paused`) and `force` is not set (logged as `reload skipped: player paused`), or when
   Twitch code throws (logged as `reload failed:`).
@@ -118,6 +134,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - DOM: appends a styled `div` to `.video-player__container, .video-player` during ad breaks and removes it on
   `ad-end` (`banner.ts`).
 - DOM: a `<style>` added at startup hides Twitch's display ads on the player for good (`hideTwitchDisplayAds`).
+- DOM and media: separate ad `<video>` elements get `data-adswap-ad-video` and an inline `display: none !important`,
+  and are muted and paused, every 500 ms for the life of the page (`video-ads.ts`). Logged once per video
+  (`separate video ad hidden`, `video no longer an ad: shown again`), with no URL.
 - DOM and audio, during a pre-roll left in whole with a picture-by-picture player: an overlay `<video>` after the main
   video, a `<style>` hiding the small player, and the main video routed for good through a Web Audio gain node, at 0
   while mirrored and 1 otherwise (`pbyp-mirror.ts`).
@@ -131,5 +150,5 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 ## Verification
 
-- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-hooks.test.ts`, `test/pbyp-mirror.test.ts` and
-  `test/player.test.ts`)
+- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-hooks.test.ts`, `test/pbyp-mirror.test.ts`,
+  `test/player.test.ts` and `test/video-ads.test.ts`)
