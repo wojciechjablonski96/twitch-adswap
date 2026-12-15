@@ -364,8 +364,8 @@ other Twitch player types often get the stream without ads.
 Several later ideas come from the vaft script maintained in
 [ryanbr/TwitchAdSolutions](https://github.com/ryanbr/TwitchAdSolutions): hiding ads that Twitch
 plays in separate video elements, ending a break on Twitch's live marker, asking for backup
-tokens as a signed-out viewer, the `site` and `channel_home_live` backup player types, the
-`EXT-X-CUE-OUT` ad marker, logging unknown `EXT-X-DATERANGE` classes and capturing playlists. AdSwap's code for them is its own.
+tokens as a signed-out viewer, the `site` backup player type, removing Twitch's `twitch-maf-ad`
+side-by-side ad range, logging unknown `EXT-X-DATERANGE` classes and capturing playlists. AdSwap's code for them is its own.
 
 ## Disclaimer
 

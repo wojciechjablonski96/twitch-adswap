@@ -39,12 +39,10 @@ export const DEFAULT_CONFIG: Config = {
         { playerType: 'site', platform: 'web' },
         { playerType: 'embed', platform: 'web' },
         { playerType: 'popout', platform: 'web' },
-        { playerType: 'channel_home_live', platform: 'web' },
         { playerType: 'autoplay', platform: 'android' },
         { playerType: 'picture-by-picture', platform: 'web' },
     ],
-    // `EXT-X-CUE-OUT`: the standard HLS tag for the start of an ad break, in case Twitch uses it.
-    adMarkers: ['stitched', 'twitch-stitched-ad', 'X-TV-TWITCH-AD', 'EXT-X-CUE-OUT'],
+    adMarkers: ['stitched', 'twitch-stitched-ad', 'X-TV-TWITCH-AD'],
     sendAuthorization: false,
     showBanner: true,
     debug: typeof __DEBUG__ !== 'undefined' && __DEBUG__ === true,

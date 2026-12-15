@@ -3,7 +3,7 @@
 import type { BackupPlayer, Config } from '../config.ts';
 import type { Logger } from '../log.ts';
 import type { GqlHeaders } from '../messages.ts';
-import { hasAds, parseMasterPlaylist, pickVariant, type Variant } from './playlist.ts';
+import { hasAds, parseMasterPlaylist, pickVariant, removeSideAds, type Variant } from './playlist.ts';
 
 export interface StreamInfo {
     channel: string;
@@ -197,7 +197,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
                 info.backupVariants.delete(backup.playerType);
                 return null;
             }
-            return { text: await res.text(), variant };
+            return { text: removeSideAds(await res.text()), variant };
         } catch (err) {
             // e.g. the media playlist cannot be reached: get fresh variants next time
             info.backupVariants.delete(backup.playerType);

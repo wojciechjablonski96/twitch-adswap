@@ -21,6 +21,7 @@ import {
     lastLiveSegment,
     parseMasterPlaylist,
     pickVariant,
+    removeSideAds,
     renumber,
     stripAds,
     unknownDateRangeClasses,
@@ -148,6 +149,8 @@ interface MasterPlaylist {
      * ad late and it is cut short again as soon as a source is ad-free, so Twitch's ad UI stays up until a reload.
      */
     adCut: boolean;
+    /** Whether its last media playlist had a `twitch-maf-ad` range (removed), for the debug log. */
+    sideAd: boolean;
     /** `ChannelState.adBreak` of the last break in which one of its media playlists had ads. */
     adBreak: number;
 }
@@ -304,6 +307,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             holding: false,
             adsShown: false,
             adCut: false,
+            sideAd: false,
             adBreak: -1,
         };
         // Players gone with an ad-free playlist are kept: their playlist can stand in for a new player's ads.
@@ -756,16 +760,22 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             const res = await realFetch(input, init);
             if (!res.ok) return res;
             media.master.lastFetch = ++state.fetches;
-            const text = await res.text();
-            if (config.debug) logNewClasses(media.master, text);
+            const raw = await res.text();
+            if (config.debug) logNewClasses(media.master, raw);
             capture?.({
                 player: media.master.id,
                 channel: media.channel,
                 url,
                 at: Date.now(),
-                ads: hasAds(text, config.adMarkers),
-                text,
+                ads: hasAds(raw, config.adMarkers),
+                text: raw,
             });
+            // Twitch's side-by-side ad (the stream shrunk into a corner beside an ad) goes, before anything reads the
+            // playlist: the stream itself is live, so it is no ad break either.
+            const text = removeSideAds(raw);
+            const sideAd = text.length !== raw.length;
+            if (sideAd && !media.master.sideAd) log(`player #${media.master.id}: side-by-side ad range removed`);
+            media.master.sideAd = sideAd;
             let out = text;
             try {
                 out = await processMediaPlaylist(url, state, media.master, text, requested !== url);
