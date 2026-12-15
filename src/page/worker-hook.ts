@@ -11,6 +11,7 @@ import {
     type HeadersMessage,
     type WorkerEvent,
 } from '../messages.ts';
+import { isCapturedPlaylist, recordCapture } from './capture.ts';
 
 export interface WorkerHookOptions {
     config: Config;
@@ -81,6 +82,8 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
                 event.stopImmediatePropagation();
                 const { line } = event.data as { line?: unknown };
                 if (event.data.__adswap === 'log' && typeof line === 'string') recordLogLine(line);
+                const { playlist } = event.data as { playlist?: unknown };
+                if (event.data.__adswap === 'capture' && isCapturedPlaylist(playlist)) recordCapture(playlist);
                 if (!isWorkerEvent(event.data)) return;
                 if (event.data.__adswap === 'ad-end') this.#inAd.delete(event.data.channel);
                 else if (event.data.__adswap !== 'reload-player' && event.data.__adswap !== 'ad-free-player') {

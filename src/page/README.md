@@ -27,6 +27,10 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     config, then concatenates the worker code and the original worker source.
   - `hookWorkerConstructor(win, options): WorkerHook`: replaces `win.Worker` with a subclass that patches Twitch
     player workers.
+- `capture.ts`: `recordCapture(playlist: CapturedPlaylist)` adds a playlist the worker captured (`config.capture`) to
+  `globalThis.__adswapCapture`, which keeps the newest `MAX_KEPT_CAPTURES` (240) from every worker.
+  `isCapturedPlaylist(data)` checks the shape of what the worker sent. `worker-hook.ts` records each `capture` message
+  this way; it is not a `WorkerEvent`, so `onEvent` never sees it.
 - `gql-headers.ts`:
   - `captureGqlHeaders(win, onChange): () => GqlHeaders`: wraps `win.fetch` to record headers of requests to
     `gql.twitch.tv/gql`; returns a getter for a copy of the captured headers. Headers are read from `init.headers`
@@ -143,12 +147,14 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - Twitch player: `setSrc(...)` and `play()` on Twitch's React components, which makes the player fetch a new access
   token and master playlist (`player.ts`).
 - Console: `console.info` on ad start (with the script version) and end, `console.warn` when a worker cannot be read, debug logs (on in dev builds, or with `localStorage.adswapDebug = '1'`) via
-  `createLogger('[AdSwap]', config.debug)` (`player worker hooked`).
+  `createLogger('[AdSwap]', config.debug)` (`player worker hooked`). With `localStorage.adswapCapture = '1'`, a
+  `console.info` at startup says playlists are being captured.
+- Memory: with `capture` on, `globalThis.__adswapCapture` holds the captured playlists (`capture.ts`).
 - Pre-roll cut short (`ad-swapped` with `preroll`, `prerollSwap`): Twitch's ad UI and the
   picture-by-picture player are hidden by a second style (`TWITCH_PREROLL_UI_CSS`, `hidesPrerollUi`) until the next
   `ad-start`, since Twitch keeps its pre-roll UI up to the length of the ad.
 
 ## Verification
 
-- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-hooks.test.ts`, `test/pbyp-mirror.test.ts`,
-  `test/player.test.ts` and `test/video-ads.test.ts`)
+- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-hooks.test.ts`, `test/capture.test.ts`,
+  `test/pbyp-mirror.test.ts`, `test/player.test.ts` and `test/video-ads.test.ts`)

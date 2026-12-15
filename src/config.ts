@@ -21,6 +21,11 @@ export interface Config {
      * ad-free, and keep Twitch's ad UI hidden. On by default.
      */
     prerollSwap: boolean;
+    /**
+     * Keep a copy of the player's media playlists around each ad break, for test fixtures: on the page in
+     * `globalThis.__adswapCapture`. Off by default.
+     */
+    capture: boolean;
 }
 
 /** Replaced at build time: true in `npm run dev` builds. */
@@ -44,6 +49,7 @@ export const DEFAULT_CONFIG: Config = {
     showBanner: true,
     debug: typeof __DEBUG__ !== 'undefined' && __DEBUG__ === true,
     prerollSwap: true,
+    capture: false,
 };
 
 /** `localStorage` key that turns on debug logs in any build: `localStorage.adswapDebug = '1'`, then reload. */
@@ -51,6 +57,9 @@ export const DEBUG_STORAGE_KEY = 'adswapDebug';
 
 /** `localStorage` key that turns off `prerollSwap`: `localStorage.adswapPrerollSwap = '0'`, then reload. */
 export const PREROLL_SWAP_STORAGE_KEY = 'adswapPrerollSwap';
+
+/** `localStorage` key that turns on `capture`: `localStorage.adswapCapture = '1'`, then reload. */
+export const CAPTURE_STORAGE_KEY = 'adswapCapture';
 
 /** Whether `storage` has `key` set to '1'. A storage that cannot be read (blocked, sandboxed) counts as off. */
 export function storageFlagSet(storage: () => Pick<Storage, 'getItem'>, key: string): boolean {
@@ -75,4 +84,9 @@ export function prerollSwapOn(storage: () => Pick<Storage, 'getItem'>): boolean 
 /** Whether `storage` has the debug flag set to '1'. */
 export function debugFlagSet(storage: () => Pick<Storage, 'getItem'>): boolean {
     return storageFlagSet(storage, DEBUG_STORAGE_KEY);
+}
+
+/** Whether `storage` has the capture flag set to '1'. */
+export function captureFlagSet(storage: () => Pick<Storage, 'getItem'>): boolean {
+    return storageFlagSet(storage, CAPTURE_STORAGE_KEY);
 }

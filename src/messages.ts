@@ -40,6 +40,25 @@ export type WorkerEvent =
      */
     | { __adswap: 'reload-player'; channel: string; stalledSince?: number };
 
+/** One media playlist of a player, as Twitch served it, kept with `config.capture` on. */
+export interface CapturedPlaylist {
+    /** Number of the player (its master playlist) in the worker. */
+    player: number;
+    channel: string;
+    url: string;
+    /** `Date.now()` when it was fetched. */
+    at: number;
+    /** Whether it has one of `config.adMarkers`. */
+    ads: boolean;
+    text: string;
+}
+
+/** Worker → page, with `config.capture` on. Not a `WorkerEvent`. */
+export interface CaptureMessage {
+    __adswap: 'capture';
+    playlist: CapturedPlaylist;
+}
+
 const WORKER_EVENT_TYPES: ReadonlySet<string> = new Set<WorkerEvent['__adswap']>([
     'ad-start',
     'ad-swapped',

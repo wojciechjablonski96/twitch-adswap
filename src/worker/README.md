@@ -28,6 +28,9 @@ source and sets the configuration global before it runs.
     leaves out one player type: the backup a player is on, which got ads of its own), and
     `fetchBackupPlaylist(info, playerType, wanted?): Promise<BackupPlaylist | null>` (`{ text, height }`: the media
     playlist and the height of the variant picked), of one configured backup player type whether it has ads or not (null if it cannot be fetched or the type is not configured).
+- `capture.ts`: `createPlaylistCapture(send): CaptureRecorder`, for `config.capture`. The recorder takes every
+  `CapturedPlaylist` of a player and sends on each one with ads, the last `CAPTURE_BEFORE` (3) ad-free ones before it
+  and the first `CAPTURE_AFTER` (5) ad-free ones after it, per player, up to `MAX_CAPTURED` (120) in all.
 - `playlist.ts` (pure HLS helpers, no I/O):
   - `interface Variant { url; height; frameRate; codecs }`: `codecs` is the `CODECS` attribute (empty if absent).
   - `parseAttributes(line: string): Record<string, string>`: parses a tag attribute list, including quoted values.
@@ -38,6 +41,10 @@ source and sets the configuration global before it runs.
     area (ties go to the earlier one), and its URL line becomes that variant's URL followed by `index + 1` spaces, so
     every URL line stays unique.
   - `hasAds(text: string, markers: readonly string[]): boolean`.
+  - `KNOWN_DATERANGE_CLASSES`: the `#EXT-X-DATERANGE` classes Twitch is known to use (`twitch-stitched-ad`,
+    `twitch-session`, `twitch-stream-source`, `twitch-ad-quartile`, `twitch-assignment`, `twitch-maf-ad`,
+    `twitch-trigger`), and `unknownDateRangeClasses(text: string): string[]`: the other `CLASS` values of the
+    playlist, each once.
   - `pickVariant(variants, wanted?): Variant | undefined`: without `wanted`, the first variant. Otherwise the variant
     with the same height and rounded frame rate, or else the one with the closest height (ties go to the earlier one).
   - `adsOver(text: string): boolean`: true when the last `twitch-stream-source` `#EXT-X-DATERANGE` back to the live
@@ -167,10 +174,14 @@ source and sets the configuration global before it runs.
   (`backup.ts`).
 - Posts `WorkerEvent` messages (`ad-start`, `ad-swapped`, `ad-stripped`, `ad-shown`, `ad-end`, `ad-free-player`, `reload-player`) to the page via
   `scope.postMessage`.
-- Console logging through `createLogger('[AdSwap/worker]', config.debug)` when `debug` is on.
+- Console logging through `createLogger('[AdSwap/worker]', config.debug)` when `debug` is on. Each `#EXT-X-DATERANGE`
+  class of a player's media playlist that is not in `KNOWN_DATERANGE_CLASSES` is logged once
+  (`unknown DATERANGE class <name>`), to spot a new kind of ad.
+- With `config.capture` on, posts `CaptureMessage`s (`{ __adswap: 'capture', playlist }`) to the page: the players'
+  media playlists around each break, as Twitch served them, before any change (`capture.ts`).
 - In-memory state only (`channels`, `masterByMediaUrl`, `gqlHeaders`, `StreamInfo` caches); no storage.
   `masterByMediaUrl` is never pruned: it grows with each master playlist loaded by the same worker and is freed when the worker ends.
 
 ## Verification
 
-- Run: `npm test` (worker tests are `test/playlist.test.ts` and `test/worker-hook.test.ts`)
+- Run: `npm test` (worker tests are `test/playlist.test.ts`, `test/worker-hook.test.ts` and `test/capture.test.ts`)

@@ -1,6 +1,6 @@
 // Fake Twitch playlists and a fake worker scope whose fetch simulates Twitch.
 
-import type { WorkerEvent } from '../src/messages.ts';
+import type { CaptureMessage, CapturedPlaylist, WorkerEvent } from '../src/messages.ts';
 import type { WorkerScope } from '../src/worker/hook.ts';
 
 export const USHER_URL = 'https://usher.ttvnw.net/api/channel/hls/somechannel.m3u8?sig=orig&token=orig';
@@ -127,6 +127,8 @@ export interface FakeScope extends WorkerScope {
     adFreeReports: boolean[];
     /** The worker's debug log lines (`log` messages, which are not in `events`). */
     logs: string[];
+    /** The playlists the worker captured (`capture` messages, which are not in `events`). */
+    captures: CapturedPlaylist[];
     twitch: FakeTwitch;
     /** Delivers a message to the listeners, as the page would. Returns true if it was swallowed. */
     receive(data: unknown): boolean;
@@ -158,11 +160,16 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
         events: [],
         adFreeReports: [],
         logs: [],
+        captures: [],
         twitch,
         fetch: fakeTwitchFetch(twitch),
         postMessage(message) {
             if ((message as { __adswap?: unknown }).__adswap === 'log') {
                 scope.logs.push((message as { line: string }).line);
+                return;
+            }
+            if ((message as { __adswap?: unknown }).__adswap === 'capture') {
+                scope.captures.push((message as CaptureMessage).playlist);
                 return;
             }
             scope.lastEvent = message as WorkerEvent;

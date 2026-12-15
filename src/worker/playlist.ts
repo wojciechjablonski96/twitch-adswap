@@ -94,6 +94,31 @@ export function hasAds(text: string, markers: readonly string[]): boolean {
     return markers.some((marker) => text.includes(marker));
 }
 
+/**
+ * `#EXT-X-DATERANGE` classes Twitch is known to use: its stitched ads, and ranges that are not ads (session, stream
+ * source, ad quartiles and so on).
+ */
+export const KNOWN_DATERANGE_CLASSES: ReadonlySet<string> = new Set([
+    'twitch-stitched-ad',
+    'twitch-session',
+    'twitch-stream-source',
+    'twitch-ad-quartile',
+    'twitch-assignment',
+    'twitch-maf-ad',
+    'twitch-trigger',
+]);
+
+/** The `CLASS` values of the playlist's `#EXT-X-DATERANGE` tags that are not in `KNOWN_DATERANGE_CLASSES`. */
+export function unknownDateRangeClasses(text: string): string[] {
+    const classes = new Set<string>();
+    for (const line of text.split('\n')) {
+        if (!line.startsWith('#EXT-X-DATERANGE:')) continue;
+        const name = parseAttributes(line).CLASS;
+        if (name !== undefined && !KNOWN_DATERANGE_CLASSES.has(name)) classes.add(name);
+    }
+    return [...classes];
+}
+
 /** Live segments that must follow the ads, at the end of the playlist, for `adsOver`. */
 export const MIN_TRAILING_LIVE = 2;
 
