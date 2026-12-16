@@ -15,7 +15,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `prerollSwapOn` (`adswapPrerollSwap = '0'`), `capture` on with `captureFlagSet` (`adswapCapture = '1'`). Wires `captureGqlHeaders` to
   `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. On `reload-player` it calls `reloadPlayer(document, log)` and leaves the banner as is; when the
   event has `stalledSince`, it calls `reloadPlayer(document, log, { force: true })` only if `shouldRecoverStall` accepts
-  it (the time of the last `pointerdown` / `keydown` on the page is tracked for this). On
+  it, given `document.hidden` (the time of the last `pointerdown` / `keydown` on the page is tracked for this). On
   `ad-free-player` it does nothing more. On
   every other `WorkerEvent` it logs `ad-start` / `ad-end`, updates the banner and hides or shows Twitch's ad notice
   (`hidesTwitchAdUi`). Every event also goes to the picture-by-picture mirror (`createPbypMirror`), which sets the
@@ -107,9 +107,11 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     (`setSrc` and `setInitialPlaybackSettings`), then calls
     `setSrc({ isNewMediaPlayerInstance: true, refreshAccessToken: true })` and `play()`. Returns true if a reload
     started.
-  - `shouldRecoverStall(channel, stalledSince, href, lastUserInput): boolean`: true if `href` plays `channel` (its
-    `channel` query parameter or a path segment, case ignored) and `lastUserInput` is not between 1 s before and 3 s
-    after `stalledSince` (a user input then means the user paused the player).
+  - `shouldRecoverStall(channel, stalledSince, href, lastUserInput, pageHidden): boolean`: true if `href` plays
+    `channel` (its `channel` query parameter or a path segment, case ignored), `pageHidden` is false (in a background
+    tab the player stops by itself, and a fresh one stops again after one playlist: reloading it would loop) and
+    `lastUserInput` is not between 1 s before and 3 s after `stalledSince` (a user input then means the user paused
+    the player).
 
 ## Invariants
 
