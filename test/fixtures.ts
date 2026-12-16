@@ -25,13 +25,15 @@ export const HEVC_MASTER =
     MAIN_MEDIA_URL +
     '\n';
 
-/** The master playlist of a backup stream, with one variant `height` high, for the player type `playerType`. */
-export function backupMaster(height: number, playerType: string): string {
-    return (
-        '#EXTM3U\n' +
-        `#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=${(height * 16) / 9}x${height},FRAME-RATE=30.000,VIDEO="${height}p30"\n` +
-        `https://weaver/backup.m3u8?type=${playerType}\n`
-    );
+/**
+ * The master playlist of a backup stream for the player type `playerType`: a first variant `height` high, then one
+ * for each of `lowerHeights`.
+ */
+export function backupMaster(height: number, playerType: string, lowerHeights: readonly number[] = []): string {
+    const variant = (h: number, suffix: string) =>
+        `#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=${(h * 16) / 9}x${h},FRAME-RATE=30.000,VIDEO="${h}p30"\n` +
+        `https://weaver/backup.m3u8?type=${playerType}${suffix}\n`;
+    return '#EXTM3U\n' + variant(height, '') + lowerHeights.map((h) => variant(h, `&height=${h}`)).join('');
 }
 
 export const AD_PLAYLIST =
@@ -76,8 +78,10 @@ export interface FakeTwitch {
     gqlNeedsDevice: boolean;
     /** Whether the backup media playlist answers with an error. */
     backupFails: boolean;
-    /** The height of the only variant of the backup streams. */
+    /** The height of the first variant of the backup streams. */
     backupHeight: number;
+    /** The heights of the other variants of the backup streams. */
+    backupLowerHeights: number[];
     requests: string[];
     gqlBodies: { variables: { playerType: string } }[];
     gqlHeaders: Headers[];
@@ -105,7 +109,7 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
         if (host === 'usher.ttvnw.net') {
             if (!url.includes('sig=s')) return new Response(MASTER);
             const playerType = new URL(url).searchParams.get('token')!.slice(2);
-            return new Response(backupMaster(state.backupHeight, playerType));
+            return new Response(backupMaster(state.backupHeight, playerType, state.backupLowerHeights));
         }
         if (url.includes('main')) {
             return new Response(state.mainPlaylist ?? (state.mainHasAds ? AD_PLAYLIST : CLEAN_PLAYLIST));
@@ -147,6 +151,7 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
         gqlNeedsDevice: false,
         backupFails: false,
         backupHeight: 720,
+        backupLowerHeights: [],
         requests: [],
         gqlBodies: [],
         gqlHeaders: [],

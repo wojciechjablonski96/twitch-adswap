@@ -408,7 +408,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
 
     /**
      * True when a player left on a backup of a lower quality than it asks for (`wanted`) should go back to the
-     * original stream, with the same wait as `shouldRestoreHevc`.
+     * original stream, with the same wait as `shouldRestoreHevc`. Called after `ownOrBackup`, so `backupHeight` is the
+     * height of the backup variant picked for `wanted`.
      */
     function shouldLeaveBackup(master: MasterPlaylist, wanted: Variant | undefined): boolean {
         return master.backup !== null && wanted !== undefined && master.backupHeight < wanted.height;
@@ -593,7 +594,12 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 state.useAvcMaster = false;
                 state.restoredAt = Date.now();
                 reload(state, master);
-            } else if (shouldLeaveBackup(master, wanted) && mayRestore(state)) {
+                return ownOrBackup(state, master, wanted, text);
+            }
+            // Checked once the backup variant for this request is known: Twitch's automatic quality can move the
+            // player down and back up, and the height served last time is no longer the one it gets now.
+            const served = await ownOrBackup(state, master, wanted, text);
+            if (shouldLeaveBackup(master, wanted) && mayRestore(state)) {
                 log(
                     `player #${master.id}: no ad for a while, reloading it off backup ${master.backup}`,
                     `(${master.backupHeight}p, asks ${wanted?.height}p)`,
@@ -601,7 +607,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 state.restoredAt = Date.now();
                 reload(state, master);
             }
-            return ownOrBackup(state, master, wanted, text);
+            return served;
         }
 
         if (!info.inAd) {

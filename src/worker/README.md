@@ -163,7 +163,9 @@ source and sets the configuration global before it runs.
   reload was sent since then (`mayRestore`): to go back to the HEVC variants while `useAvcMaster` is set and the
   requested URL has trailing spaces (an HEVC slot of `avcMaster`, so the player wants 1440p or more; it clears
   `useAvcMaster`), else to leave a backup whose variant is lower than the requested one (`shouldLeaveBackup`, e.g. the
-  autoplay type, 360p at most). Both set `restoredAt`. An ad break that starts less than `PRE_ROLL_WINDOW_MS` (60 s)
+  autoplay type, 360p at most). That is checked after the backup variant for the request is picked, so a player
+  that Twitch's automatic quality moved down and back up to a height the backup has stays on it. Both set
+  `restoredAt`. An ad break that starts less than `PRE_ROLL_WINDOW_MS` (60 s)
   after it counts as a pre-roll caused by it (`failedRestores`); after `MAX_HEVC_RESTORES` (3) the channel stays
   where the breaks leave it until it is left. A break in which no ad was cut short emits no `reload-player` at its end.
 - `findCleanPlaylist` requests every backup in `config.backupPlayers` at once, and returns the first ad-free one in
