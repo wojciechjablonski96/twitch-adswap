@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.7.0...v1.7.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* decide whether to leave a backup on the height it serves now ([#93](https://github.com/wojciechjablonski96/twitch-adswap/issues/93)) ([0dcd61f](https://github.com/wojciechjablonski96/twitch-adswap/commit/0dcd61fa7fa9d38429ade99a5f434ce636c69d78))
+* leave a stalled player alone while the page is hidden ([#97](https://github.com/wojciechjablonski96/twitch-adswap/issues/97)) ([1c2a2ee](https://github.com/wojciechjablonski96/twitch-adswap/commit/1c2a2ee6740086fddf58edd77e2d392025213ffa))
+
 ## [1.7.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.6.0...v1.7.0) (2026-12-15)
 
 
