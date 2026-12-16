@@ -374,6 +374,18 @@ describe('after an ad break on a backup of a lower quality than the player asks'
         assert.equal(reloads(scope), 0);
     });
 
+    test('a player back up to a quality the backup has stays on it', async (t) => {
+        t.after(() => mock.timers.reset());
+        // Twitch's automatic quality moves the player down to 480p, then back up to 1080p, which the backup has.
+        const scope = await afterBreak({ backupHeight: 1080, backupLowerHeights: [480] });
+        await text(scope, 'https://weaver/main480.m3u8');
+        mock.timers.tick(HEVC_RESTORE_MS * 10);
+        const before = scope.twitch.requests.length;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), 0);
+        assert.ok(scope.twitch.requests.slice(before).some((url) => /backup\.m3u8\?type=[^&]+$/.test(url)));
+    });
+
     test('a pre-roll right after the reload doubles the wait', async (t) => {
         t.after(() => mock.timers.reset());
         const scope = await afterBreak();
