@@ -73,14 +73,18 @@ const USER_PAUSE_WINDOW = { before: 1000, after: 3000 };
 
 /**
  * Whether a player that stopped fetching playlists at `stalledSince` should be reloaded: only if the page still
- * plays `channel`, and if the user did not act (`lastUserInput`, a `Date.now()` time) just when it stopped.
+ * plays `channel`, is not hidden (`pageHidden`: in a background tab the player stops by itself, and a fresh one
+ * stops again after one playlist), and if the user did not act (`lastUserInput`, a `Date.now()` time) just when it
+ * stopped.
  */
 export function shouldRecoverStall(
     channel: string,
     stalledSince: number,
     href: string,
     lastUserInput: number,
+    pageHidden: boolean,
 ): boolean {
+    if (pageHidden) return false;
     const url = new URL(href);
     const ch = channel.toLowerCase();
     const plays =

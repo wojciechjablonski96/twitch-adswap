@@ -85,18 +85,23 @@ describe('shouldRecoverStall', () => {
     const page = 'https://www.twitch.tv/SomeChannel';
 
     test('recovers the channel the page plays when the user did nothing', () => {
-        assert.equal(shouldRecoverStall('somechannel', stalled, page, Number.NEGATIVE_INFINITY), true);
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, Number.NEGATIVE_INFINITY, false), true);
         assert.equal(
-            shouldRecoverStall('somechannel', stalled, 'https://player.twitch.tv/?channel=somechannel', 0),
+            shouldRecoverStall('somechannel', stalled, 'https://player.twitch.tv/?channel=somechannel', 0, false),
             true,
         );
         // The user clicking around later, on the stuck player, does not count as a pause.
-        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled + 10_000), true);
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled + 10_000, false), true);
     });
 
     test('leaves alone a player the user paused, or another channel', () => {
-        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled + 1500), false);
-        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled - 500), false);
-        assert.equal(shouldRecoverStall('somechannel', stalled, 'https://www.twitch.tv/other', 0), false);
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled + 1500, false), false);
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled - 500, false), false);
+        assert.equal(shouldRecoverStall('somechannel', stalled, 'https://www.twitch.tv/other', 0, false), false);
+    });
+
+    test('leaves alone a player in a background tab', () => {
+        // Hidden, the player stops by itself: a fresh one would stop again after one playlist, in a loop.
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, Number.NEGATIVE_INFINITY, true), false);
     });
 });
