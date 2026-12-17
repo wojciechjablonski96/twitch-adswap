@@ -140,7 +140,7 @@ The defaults are in [`src/config.ts`](src/config.ts):
 | Option              | Meaning                                                  |
 | ------------------- | -------------------------------------------------------- |
 | `clientId`          | Public Client-ID of the Twitch website, used for GQL     |
-| `backupPlayers`     | Player types to try, in order (each one only once)       |
+| `backupPlayers`     | Player types to try, in order (each name only once)      |
 | `adMarkers`         | Strings that identify an ad in the playlist              |
 | `sendAuthorization` | Also use your login for the backup stream (default: off) |
 | `showBanner`        | Show a notice on the player during ad breaks             |

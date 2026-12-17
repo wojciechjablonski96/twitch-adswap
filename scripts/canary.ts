@@ -4,7 +4,7 @@
 
 import { appendFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { DEFAULT_CONFIG, type Config } from '../src/config.ts';
+import { DEFAULT_CONFIG, type Config, backupName } from '../src/config.ts';
 import { createBackupFinder, type StreamInfo } from '../src/worker/backup.ts';
 import { hasAds, parseMasterPlaylist } from '../src/worker/playlist.ts';
 
@@ -81,7 +81,7 @@ export async function checkChannel(
         lastGoodPlayer: null,
         inAd: false,
     };
-    const fetched = await Promise.all(players.map((p) => finder.fetchBackupPlaylist(info, p.playerType)));
+    const fetched = await Promise.all(players.map((p) => finder.fetchBackupPlaylist(info, backupName(p))));
     const site = fetched[0];
     if (!site) return null;
 

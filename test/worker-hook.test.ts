@@ -63,6 +63,24 @@ test('with ads the clean backup stream is used', async () => {
     assert.ok(backupUsher?.startsWith('https://usher.ttvnw.net/api/channel/hls/somechannel.m3u8?'));
 });
 
+test('one player type on two platforms makes two backups, told apart by name', async () => {
+    const scope = fakeScope({ adPlayerTypes: ['site'] });
+    installWorkerHook(scope, {
+        ...config,
+        backupPlayers: [
+            { playerType: 'site', platform: 'web' },
+            { playerType: 'site', platform: 'ios', name: 'site-ios' },
+        ],
+    });
+    await text(scope, USHER_URL);
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.lastEvent, { __adswap: 'ad-swapped', channel: 'somechannel', playerType: 'site-ios' });
+    assert.deepEqual(
+        scope.twitch.gqlBodies.map((body) => `${body.variables.playerType}/${body.variables.platform}`),
+        ['site/web', 'site/ios'],
+    );
+});
+
 test('the v2 usher API is handled, and backups use the same API version', async () => {
     const scope = fakeScope();
     installWorkerHook(scope, config);
