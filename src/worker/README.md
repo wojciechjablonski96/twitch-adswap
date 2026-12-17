@@ -143,7 +143,9 @@ source and sets the configuration global before it runs.
   then another player's ad-free playlist), so the player leaves the ad as soon as a source is ad-free.
 - Stall watchdog: while `inAd`, every media playlist request (except a bystander's) re-arms a `STALL_TIMEOUT_MS` (8 s) timer and resets the
   reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
-  and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. It is stopped when the break ends.
+  and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. If it fires once more after the last
+  reload (the stream most likely ended during the break), the break is ended as when the player moves to another
+  channel (see below): `ad-end`, no `reload-player`. It is stopped when the break ends.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
   refresh (or `ad-shown` once, when its ads are left in), then `ad-end` once the playlist of a player that had ads in the break has no ad markers or `adsOver` says its ads
   are over, or after `BYSTANDER_REFRESHES` (see above). When `adsOver` ends the break, the playlist is still served as
