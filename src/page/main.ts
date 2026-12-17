@@ -13,7 +13,7 @@ import {
 } from './banner.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
 import { createPbypMirror, PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
-import { reloadPlayer, shouldRecoverStall } from './player.ts';
+import { AD_UI_CHECK_MS, reloadIfAdUiUp, reloadPlayer, shouldRecoverStall } from './player.ts';
 import { hideSeparateVideoAds } from './video-ads.ts';
 import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
 
@@ -49,6 +49,9 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         document.addEventListener(type, onUserInput, { capture: true, passive: true });
     }
 
+    // Ad breaks seen, so a check of Twitch's ad UI left over from one break is dropped once the next one starts.
+    let adBreaks = 0;
+
     let workerHook: WorkerHook | null = null;
     const getHeaders = captureGqlHeaders(globalThis, (headers) => workerHook?.broadcastHeaders(headers));
 
@@ -61,7 +64,12 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
             mirrorPbyp(event);
             if (event.__adswap === 'ad-free-player') return;
             if (event.__adswap === 'reload-player') {
-                if (event.stalledSince === undefined) reloadPlayer(document, log);
+                if (event.ifAdUi) {
+                    const breakAtRequest = adBreaks;
+                    setTimeout(() => {
+                        if (adBreaks === breakAtRequest) reloadIfAdUiUp(document, log);
+                    }, AD_UI_CHECK_MS);
+                } else if (event.stalledSince === undefined) reloadPlayer(document, log);
                 else if (
                     shouldRecoverStall(event.channel, event.stalledSince, location.href, lastUserInput, document.hidden)
                 ) {
@@ -69,8 +77,10 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
                 } else log('stalled player left alone (paused by the user, background tab, or another channel)');
                 return;
             }
-            if (event.__adswap === 'ad-start')
+            if (event.__adswap === 'ad-start') {
+                adBreaks++;
                 console.info(`[AdSwap v${__VERSION__}]`, logTime(), 'ad detected on', event.channel);
+            }
             if (event.__adswap === 'ad-end') console.info('[AdSwap]', logTime(), 'ad break over on', event.channel);
             showBanner(bannerText(event));
             const hide = hidesTwitchAdUi(event);

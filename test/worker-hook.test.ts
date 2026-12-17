@@ -556,10 +556,24 @@ test('a player held on its last live segment for too long gets the ad, and the a
     assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
     assert.deepEqual(scope.events.slice(3), ['ad-shown']);
 
-    // The break ends: the player is reloaded once to clear Twitch's ad UI.
+    // The break ends: the page is asked to reload the player if Twitch's ad UI stays up.
     mainText = null;
     assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://clean.ts'));
     assert.deepEqual(scope.events.slice(4), ['ad-end', 'reload-player']);
+    assert.deepEqual(scope.lastEvent, { __adswap: 'reload-player', channel: 'somechannel', ifAdUi: true });
+
+    // The player goes on with no reload: its next refresh is still served.
+    assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://clean.ts'));
+
+    // Its next break, well after this one, may lead to such a reload again.
+    t.mock.timers.tick(PRE_ROLL_WINDOW_MS);
+    mainText = allAds;
+    await text(scope, MAIN_MEDIA_URL);
+    t.mock.timers.tick(MAX_HOLD_MS);
+    assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    mainText = null;
+    await text(scope, MAIN_MEDIA_URL);
+    assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
 });
 
 test('a player is held on its last live segment again for MAX_HOLD_MS after an ad-free playlist', async (t) => {

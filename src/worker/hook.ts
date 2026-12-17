@@ -575,13 +575,14 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 state.swappedPlayer = null;
                 state.breakEndedAt = Date.now();
                 notify({ __adswap: 'ad-end', channel: info.channel });
-                // A player shown an ad that was cut short stays in Twitch's ad UI: only a reload clears it. The fresh
-                // player may get a pre-roll, and be shown ads again if no backup is ad-free yet: once in a row only.
-                // A player shown a whole ad needs no reload: it would only bring a new pre-roll.
+                // A player shown an ad that was cut short may stay in Twitch's ad UI: only a reload clears it. The
+                // fresh player often gets a pre-roll, shown whole if no backup is ad-free yet, so the page reloads it
+                // only if that UI is still up a few seconds later (`ifAdUi`): once in a row only. The master is kept,
+                // as its player may go on. A player shown a whole ad needs no reload: it would only bring a pre-roll.
                 if (master.adCut && state.adUiReloads === 0) {
-                    log(`player #${master.id} was shown ads: reloading it to clear Twitch's ad UI`);
+                    log(`player #${master.id} was shown ads cut short: the page reloads it if Twitch's ad UI stays up`);
                     state.adUiReloads++;
-                    reload(state, master);
+                    notify({ __adswap: 'reload-player', channel: info.channel, ifAdUi: true });
                     return text;
                 }
                 if (!master.adCut) state.adUiReloads = 0;
@@ -621,6 +622,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             state.probedAt = state.breakStartedAt;
             notify({ __adswap: 'ad-start', channel: info.channel });
             log(`break started by player #${master.id}`);
+            // Only the pre-roll of a player reloaded for Twitch's ad UI must not lead to another such reload: the page
+            // may not have reloaded it at all.
+            if (state.breakStartedAt - state.breakEndedAt >= PRE_ROLL_WINDOW_MS) state.adUiReloads = 0;
             if (Date.now() - state.restoredAt < PRE_ROLL_WINDOW_MS) {
                 state.failedRestores++;
                 log('pre-roll after the reload for a better quality:', state.failedRestores, 'so far');
