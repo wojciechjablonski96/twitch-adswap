@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { reloadPlayer, shouldRecoverStall } from '../src/page/player.ts';
+import { reloadIfAdUiUp, reloadPlayer, shouldRecoverStall } from '../src/page/player.ts';
 
-function fakeTwitchPage({ paused = false, legacyRoot = false } = {}) {
+function fakeTwitchPage({ paused = false, legacyRoot = false, adLabel = false } = {}) {
     const calls: string[] = [];
     const mediaPlayer = {
         playerInstance: {
@@ -31,7 +31,10 @@ function fakeTwitchPage({ paused = false, legacyRoot = false } = {}) {
     const root: Record<string, unknown> = legacyRoot
         ? { _reactRootContainer: { _internalRoot: { current: tree } } }
         : { __reactContainer$abc: tree };
-    const doc = { querySelector: (selector: string) => (selector === '#root' ? root : null) } as unknown as Document;
+    const doc = {
+        querySelector: (selector: string) =>
+            selector === '#root' ? root : adLabel && selector === '[data-a-target="video-ad-label"]' ? {} : null,
+    } as unknown as Document;
     return { doc, calls };
 }
 
@@ -77,6 +80,20 @@ describe('reloadPlayer', () => {
             },
         } as unknown as Document;
         assert.equal(reloadPlayer(broken, noLog), false);
+    });
+});
+
+describe('reloadIfAdUiUp', () => {
+    test("reloads the player while Twitch's ad label is still in the page", () => {
+        const { doc, calls } = fakeTwitchPage({ adLabel: true });
+        assert.equal(reloadIfAdUiUp(doc, noLog), true);
+        assert.equal(calls.length, 2);
+    });
+
+    test("leaves the player alone once Twitch's ad label is gone", () => {
+        const { doc, calls } = fakeTwitchPage();
+        assert.equal(reloadIfAdUiUp(doc, noLog), false);
+        assert.deepEqual(calls, []);
     });
 });
 

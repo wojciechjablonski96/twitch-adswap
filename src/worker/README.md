@@ -125,9 +125,11 @@ source and sets the configuration global before it runs.
   swapped to (`pre-roll, <n> s into the break: ... moving to it`, `ad-swapped` with `preroll: true`); the player then
   stays on the backup to the end of the break, like any swap, and still gets no `reload-player` at its end.
 - A player shown the ad after live segments (left in after `MAX_HOLD_MS`, `MasterPlaylist.adCut`) has it cut short as
-  soon as a source is ad-free, and stays in Twitch's ad UI after the break: `reload-player` is emitted right after its
-  `ad-end`, at most once in a row (`ChannelState.adUiReloads`, reset by a break that ends without an ad cut short), so
-  the pre-roll of the reloaded player cannot start a loop. `adsShown` and `adCut` are cleared when the player gets
+  soon as a source is ad-free, and may stay in Twitch's ad UI after the break: `reload-player` with `ifAdUi` is
+  emitted right after its `ad-end`, and the page reloads the player only if Twitch's ad label is still up a few seconds
+  later (a reload brings a fresh pre-roll, which may play whole). The player stays registered. It is sent at most once
+  in a row (`ChannelState.adUiReloads`, reset by a break that ends without an ad cut short, or that starts
+  `PRE_ROLL_WINDOW_MS` or more after the previous one ended), so the pre-roll of a reloaded player cannot start a loop. `adsShown` and `adCut` are cleared when the player gets
   ads in a new break.
 - A playlist that stripping leaves without any `#EXTINF` segment gets the last live segment served to the same player
   appended (`MasterPlaylist.lastLiveSegment`), never another player's: a segment of an earlier load of the channel,
@@ -155,8 +157,8 @@ source and sets the configuration global before it runs.
 - `reload-player` is emitted (a) during an ad break, instead of a swap, the first time the requested variant is HEVC
   and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break and never retried. While the requested
   variant is HEVC and `avcMaster` exists, ads are only stripped (`ad-stripped`), never swapped for an H.264 backup; a
-  swap can only happen on a later refresh, once the reloaded player requests an H.264 variant. (b) right after `ad-end`
-  if the player was shown an ad cut short in the break (`adCut`, see above); a player on a backup or on the
+  swap can only happen on a later refresh, once the reloaded player requests an H.264 variant. (b) right after `ad-end`,
+  with `ifAdUi`, if the player was shown an ad cut short in the break (`adCut`, see above); a player on a backup or on the
   H.264 variants stays there. (c) when the spliced backup is lost, and by the
   stall watchdog (see above). (d) for a better quality, on an ad-free refresh outside a break, once
   `HEVC_RESTORE_MS * 2 ** failedRestores` (2 min, doubled per failure) have passed since `breakEndedAt` and no such

@@ -37,9 +37,11 @@ export type WorkerEvent =
      * Asks the page to reload Twitch's player: codec change (HEVC to H.264 and back), Twitch's ad UI left up after an ad
      * left in is cut, a stalled player, or leaving a lower-quality backup after the break. `stalledSince` is set when
      * the player stopped fetching playlists during an ad break: the time (`Date.now()`) of its last fetch. The page
-     * then reloads it even if it reports itself paused, unless the user paused it.
+     * then reloads it even if it reports itself paused, unless the user paused it. `ifAdUi` is set after an ad left in
+     * is cut: the page waits a few seconds and reloads only if Twitch's ad UI is still up, since a reload often brings
+     * a pre-roll of its own.
      */
-    | { __adswap: 'reload-player'; channel: string; stalledSince?: number };
+    | { __adswap: 'reload-player'; channel: string; stalledSince?: number; ifAdUi?: true };
 
 /** One media playlist of a player, as Twitch served it, kept with `config.capture` on. */
 export interface CapturedPlaylist {

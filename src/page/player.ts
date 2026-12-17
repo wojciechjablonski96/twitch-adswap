@@ -68,6 +68,23 @@ export function reloadPlayer(doc: Document, log: Logger, { force = false } = {})
     }
 }
 
+/** After an ad cut short, how long the page waits for Twitch's ad UI to close by itself before reloading the player. */
+export const AD_UI_CHECK_MS = 5000;
+
+/**
+ * Reloads the player if Twitch's ad notice (`video-ad-label`) is still in the page, `AD_UI_CHECK_MS` after a break
+ * whose ad was cut short: a reload often brings a pre-roll, so it is only worth it while that UI is stuck. Returns
+ * true if a reload was started.
+ */
+export function reloadIfAdUiUp(doc: Document, log: Logger): boolean {
+    if (!doc.querySelector('[data-a-target="video-ad-label"]')) {
+        log("Twitch's ad UI closed by itself: no reload");
+        return false;
+    }
+    log("Twitch's ad UI still up after the break: reloading the player");
+    return reloadPlayer(doc, log);
+}
+
 /** A user input this close to the player's last playlist fetch means the user paused it: no recovery reload. */
 const USER_PAUSE_WINDOW = { before: 1000, after: 3000 };
 

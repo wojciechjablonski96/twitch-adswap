@@ -14,7 +14,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   ([`../config.ts`](../config.ts)): `debug` on with `debugFlagSet` (`adswapDebug = '1'`), `prerollSwap` off with
   `prerollSwapOn` (`adswapPrerollSwap = '0'`), `capture` on with `captureFlagSet` (`adswapCapture = '1'`). Wires `captureGqlHeaders` to
   `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. On `reload-player` it calls `reloadPlayer(document, log)` and leaves the banner as is; when the
-  event has `stalledSince`, it calls `reloadPlayer(document, log, { force: true })` only if `shouldRecoverStall` accepts
+  event has `ifAdUi`, it calls `reloadIfAdUiUp(document, log)` after `AD_UI_CHECK_MS`, unless an `ad-start` came in
+  between; when the event has `stalledSince`, it calls `reloadPlayer(document, log, { force: true })` only if `shouldRecoverStall` accepts
   it, given `document.hidden` (the time of the last `pointerdown` / `keydown` on the page is tracked for this). On
   `ad-free-player` it does nothing more. On
   every other `WorkerEvent` it logs `ad-start` / `ad-end`, updates the banner and hides or shows Twitch's ad notice
@@ -107,6 +108,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     (`setSrc` and `setInitialPlaybackSettings`), then calls
     `setSrc({ isNewMediaPlayerInstance: true, refreshAccessToken: true })` and `play()`. Returns true if a reload
     started.
+  - `reloadIfAdUiUp(doc: Document, log: Logger): boolean` (called `AD_UI_CHECK_MS` = 5 s after an ad cut short):
+    calls `reloadPlayer(doc, log)` only if Twitch's ad label (`[data-a-target="video-ad-label"]`) is still in the page,
+    hidden by CSS or not, and logs either way. Returns true if a reload started.
   - `shouldRecoverStall(channel, stalledSince, href, lastUserInput, pageHidden): boolean`: true if `href` plays
     `channel` (its `channel` query parameter or a path segment, case ignored), `pageHidden` is false (in a background
     tab the player stops by itself, and a fresh one stops again after one playlist: reloading it would loop) and
