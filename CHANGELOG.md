@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.8.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.7.1...v1.8.0) (2026-12-17)
+
+
+### Features
+
+* try the site player as Twitch's iOS app asks for it as another backup ([#102](https://github.com/wojciechjablonski96/twitch-adswap/issues/102)) ([54a6b1d](https://github.com/wojciechjablonski96/twitch-adswap/commit/54a6b1d4b7dca80d01de8dacf3caabd9ab146079))
+
+
+### Bug Fixes
+
+* give the volume back to Twitch's controls once the user clicks during a mirror ([#101](https://github.com/wojciechjablonski96/twitch-adswap/issues/101)) ([2b8399c](https://github.com/wojciechjablonski96/twitch-adswap/commit/2b8399c46ce6f982d28a381a5405b0afd3905ae0))
+* reload the player after an ad cut short only if Twitch's ad UI stays up ([#99](https://github.com/wojciechjablonski96/twitch-adswap/issues/99)) ([2e0c383](https://github.com/wojciechjablonski96/twitch-adswap/commit/2e0c3833250a41c5d8320cff55d6faaf896a0783))
+
 ## [1.7.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.7.0...v1.7.1) (2026-12-16)
 
 
