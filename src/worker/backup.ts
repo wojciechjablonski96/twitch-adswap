@@ -1,6 +1,6 @@
 // Finds an ad-free copy of a stream by requesting it as a different player type.
 
-import type { BackupPlayer, Config } from '../config.ts';
+import { type BackupPlayer, type Config, backupName } from '../config.ts';
 import type { Logger } from '../log.ts';
 import type { GqlHeaders } from '../messages.ts';
 import { hasAds, parseMasterPlaylist, pickVariant, removeSideAds, type Variant } from './playlist.ts';
@@ -76,7 +76,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
             (await requestAccessToken(channel, backup, 'none')) ??
             (await requestAccessToken(channel, backup, 'device'));
         if (token || !hasSessionHeaders()) return token;
-        log('backup token refused without the session headers, asking with them:', backup.playerType);
+        log('backup token refused without the session headers, asking with them:', backupName(backup));
         return requestAccessToken(channel, backup, 'session');
     }
 
@@ -127,7 +127,8 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
     }
 
     async function getBackupVariants(info: StreamInfo, backup: BackupPlayer): Promise<Variant[] | null> {
-        const cached = info.backupVariants.get(backup.playerType);
+        const name = backupName(backup);
+        const cached = info.backupVariants.get(name);
         if (cached) return cached;
 
         const token = await getAccessToken(info.channel, backup);
@@ -141,7 +142,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         if (!res.ok) return null;
         const variants = parseMasterPlaylist(await res.text());
         if (!variants.length) return null;
-        info.backupVariants.set(backup.playerType, variants);
+        info.backupVariants.set(name, variants);
         return variants;
     }
 
@@ -158,9 +159,9 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
     ): Promise<CleanPlaylist | null> {
         // Prefer the player type that worked last time.
         const order = config.backupPlayers
-            .filter((b) => b.playerType !== except)
+            .filter((b) => backupName(b) !== except)
             .sort(
-                (a, b) => Number(b.playerType === info.lastGoodPlayer) - Number(a.playerType === info.lastGoodPlayer),
+                (a, b) => Number(backupName(b) === info.lastGoodPlayer) - Number(backupName(a) === info.lastGoodPlayer),
             );
         const pending = order.map((backup) => fetchBackup(info, backup, wanted));
         for (const [i, backup] of order.entries()) {
@@ -179,7 +180,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         playerType: string,
         wanted?: Variant,
     ): Promise<BackupPlaylist | null> {
-        const backup = config.backupPlayers.find((b) => b.playerType === playerType);
+        const backup = config.backupPlayers.find((b) => backupName(b) === playerType);
         const fetched = backup ? await fetchBackup(info, backup, wanted) : null;
         return fetched && { text: fetched.text, height: fetched.variant.height };
     }
@@ -190,6 +191,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         backup: BackupPlayer,
         wanted?: Variant,
     ): Promise<{ text: string; variant: Variant } | null> {
+        const name = backupName(backup);
         try {
             const variants = await getBackupVariants(info, backup);
             const variant = variants && pickVariant(variants, wanted);
@@ -197,14 +199,14 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
 
             const res = await fetch(variant.url);
             if (!res.ok) {
-                info.backupVariants.delete(backup.playerType);
+                info.backupVariants.delete(name);
                 return null;
             }
             return { text: removeSideAds(await res.text()), variant };
         } catch (err) {
             // e.g. the media playlist cannot be reached: get fresh variants next time
-            info.backupVariants.delete(backup.playerType);
-            log('backup failed:', backup.playerType, err);
+            info.backupVariants.delete(name);
+            log('backup failed:', name, err);
             return null;
         }
     }
@@ -215,16 +217,17 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         backup: BackupPlayer,
         fetched: { text: string; variant: Variant } | null,
     ): CleanPlaylist | null {
+        const name = backupName(backup);
         if (!fetched || hasAds(fetched.text, config.adMarkers)) {
-            log('backup', backup.playerType, fetched ? 'has ads' : 'failed');
+            log('backup', name, fetched ? 'has ads' : 'failed');
             return null;
         }
         const { text, variant } = fetched;
-        if (info.lastGoodPlayer !== backup.playerType) {
-            log('ad-free backup:', backup.playerType, `${variant.height}p`);
+        if (info.lastGoodPlayer !== name) {
+            log('ad-free backup:', name, `${variant.height}p`);
         }
-        info.lastGoodPlayer = backup.playerType;
-        return { text, height: variant.height, playerType: backup.playerType };
+        info.lastGoodPlayer = name;
+        return { text, height: variant.height, playerType: name };
     }
 
     return { findCleanPlaylist, fetchBackupPlaylist };

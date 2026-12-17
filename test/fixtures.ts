@@ -68,7 +68,7 @@ export interface FakeTwitch {
     backupHasAds: boolean;
     /** The main media playlist served instead, whatever `mainHasAds` says. */
     mainPlaylist: string | null;
-    /** Backup player types whose stream carries ads, whatever `backupHasAds` says. */
+    /** Backup player types (`type-platform` if not web) whose stream carries ads, whatever `backupHasAds` says. */
     adPlayerTypes: string[];
     /** Whether GQL refuses to hand out backup tokens. */
     gqlFails: boolean;
@@ -83,7 +83,7 @@ export interface FakeTwitch {
     /** The heights of the other variants of the backup streams. */
     backupLowerHeights: number[];
     requests: string[];
-    gqlBodies: { variables: { playerType: string } }[];
+    gqlBodies: { variables: { playerType: string; platform: string } }[];
     gqlHeaders: Headers[];
 }
 
@@ -102,8 +102,10 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
             if (state.gqlNeedsDevice && !new Headers(init?.headers).has('X-Device-Id')) {
                 return Response.json({ data: { streamPlaybackAccessToken: null } });
             }
-            // The token names the player type, so each backup gets its own media playlist URL.
-            const value = `v-${JSON.parse(String(init?.body)).variables.playerType}`;
+            // The token names the player type (and the platform, if not web), so each backup gets its own media
+            // playlist URL.
+            const { playerType, platform } = JSON.parse(String(init?.body)).variables;
+            const value = `v-${playerType}${platform === 'web' ? '' : `-${platform}`}`;
             return Response.json({ data: { streamPlaybackAccessToken: { value, signature: 's' } } });
         }
         if (host === 'usher.ttvnw.net') {

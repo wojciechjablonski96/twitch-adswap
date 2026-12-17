@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import {
     CAPTURE_STORAGE_KEY,
     captureFlagSet,
+    backupName,
     debugFlagSet,
     DEFAULT_CONFIG,
     PREROLL_SWAP_STORAGE_KEY,
@@ -167,10 +168,10 @@ describe('storageFlagSet', () => {
 });
 
 describe('DEFAULT_CONFIG', () => {
-    test('tries the site player first, signed out, and each backup player type only once', () => {
-        const types = DEFAULT_CONFIG.backupPlayers.map((backup) => backup.playerType);
-        assert.equal(types[0], 'site');
-        assert.equal(new Set(types).size, types.length);
+    test('tries the site player first, signed out, and each backup name only once', () => {
+        const names = DEFAULT_CONFIG.backupPlayers.map(backupName);
+        assert.equal(names[0], 'site');
+        assert.equal(new Set(names).size, names.length);
     });
 
     test("takes only Twitch's own ad tags as ad markers", () => {

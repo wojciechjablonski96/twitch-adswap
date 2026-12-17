@@ -1,12 +1,19 @@
 export interface BackupPlayer {
     playerType: string;
     platform: string;
+    /** How the backup is told apart in the cache, the logs and the banner, when its player type is used twice. */
+    name?: string;
+}
+
+/** The name a backup is told apart by: its `name`, or else its player type. */
+export function backupName(backup: BackupPlayer): string {
+    return backup.name ?? backup.playerType;
 }
 
 export interface Config {
     /** Public Client-ID of the Twitch website. */
     clientId: string;
-    /** Player types tried, in order, to get an ad-free stream. Each `playerType` at most once. */
+    /** Player types tried, in order, to get an ad-free stream. Each name (`backupName`) at most once. */
     backupPlayers: BackupPlayer[];
     /** Markers that identify a stitched ad in a playlist. */
     adMarkers: string[];
@@ -34,9 +41,12 @@ declare const __DEBUG__: boolean | undefined;
 export const DEFAULT_CONFIG: Config = {
     clientId: 'kimne78kx3ncx6brgo4mv6wki5h1ko',
     // Backup tokens are asked for signed out: `site` is then a new anonymous viewer of the site's own player. The two
-    // 360p-only types come last. Each player type only once: the backups are told apart by it.
+    // 360p-only types come last. Each name only once: the backups are told apart by it. `site` on platform `ios` is
+    // the site's player as Twitch's iOS app asks for it (as AdGuard Extra asks every backup): another anonymous viewer
+    // of the source quality, kept if logs show it ad-free when `site` is not.
     backupPlayers: [
         { playerType: 'site', platform: 'web' },
+        { playerType: 'site', platform: 'ios', name: 'site-ios' },
         { playerType: 'embed', platform: 'web' },
         { playerType: 'popout', platform: 'web' },
         { playerType: 'autoplay', platform: 'android' },

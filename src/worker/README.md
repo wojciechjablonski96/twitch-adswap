@@ -175,7 +175,7 @@ source and sets the configuration global before it runs.
   requests still pending go on, and only fill the variant cache. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false. A backup is skipped
   when GQL answers with an error or without a usable token, or when the usher or media playlist answers with an
   error or the backup master playlist has no variants (such a playlist is not cached); each skipped or ad backup is
-  logged (`backup <type> failed` or `backup <type> has ads`). Thrown errors are logged (`backup failed:`) and also
+  logged (`backup <name> failed` or `backup <name> has ads`, the name from `backupName`). Thrown errors are logged (`backup failed:`) and also
   skip that backup.
 - Backup tokens are first requested with only `Client-ID`: with the session headers (`SESSION_HEADERS`:
   `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`) Twitch counts a backup as one more view of
