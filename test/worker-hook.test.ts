@@ -815,6 +815,17 @@ describe('stall watchdog', () => {
         assert.equal(scope.events.filter((e) => e === 'reload-player').length, MAX_STALL_RELOADS);
     });
 
+    test('a player still silent after every reload (the stream ended) ends the break, so the banner goes', async () => {
+        const scope = await hooked();
+        await text(scope, MAIN_MEDIA_URL);
+        scope.advance(STALL_TIMEOUT_MS * MAX_STALL_RELOADS);
+        assert.ok(!scope.events.includes('ad-end'));
+        scope.advance(STALL_TIMEOUT_MS);
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+        scope.advance(STALL_TIMEOUT_MS * 10);
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+    });
+
     test('a refresh resets it, and it stops with the ad break', async () => {
         const scope = await hooked();
         await text(scope, MAIN_MEDIA_URL);

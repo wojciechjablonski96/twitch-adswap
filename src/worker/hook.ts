@@ -228,11 +228,28 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         state.watchdog = null;
     }
 
+    /** Forgets the ad break of a channel whose player will not see its end (no reload, no event). */
+    function endBreak(state: ChannelState): void {
+        stopWatchdog(state);
+        state.info.inAd = false;
+        state.info.backupVariants.clear();
+        state.swappedPlayer = null;
+        state.useAvcMaster = false;
+    }
+
     function armWatchdog(state: ChannelState): void {
         stopWatchdog(state);
         state.watchdog = scope.setTimeout(() => {
             state.watchdog = null;
-            if (!state.info.inAd || state.stallReloads >= MAX_STALL_RELOADS) return;
+            if (!state.info.inAd) return;
+            if (state.stallReloads >= MAX_STALL_RELOADS) {
+                // Still silent after every reload: the stream most likely ended during the break. End the break, or
+                // its banner would stay up over the offline screen.
+                log('player still silent after', MAX_STALL_RELOADS, 'reloads (stream offline?): ending the ad break');
+                endBreak(state);
+                notify({ __adswap: 'ad-end', channel: state.info.channel });
+                return;
+            }
             // A player stuck on "channel offline" stops fetching playlists, so it would never see the end of the
             // break (and the reload that comes with it): reload it now, and again if it stays silent.
             state.stallReloads++;
@@ -249,10 +266,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             if (other.info.channel === channel) continue;
             stopWatchdog(other);
             if (!other.info.inAd) continue;
-            other.info.inAd = false;
-            other.info.backupVariants.clear();
-            other.swappedPlayer = null;
-            other.useAvcMaster = false;
+            endBreak(other);
             notify({ __adswap: 'ad-end', channel: other.info.channel });
         }
         const previous = channels.get(channel);
