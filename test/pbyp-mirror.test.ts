@@ -62,8 +62,14 @@ class FakePage {
     readonly head: { textContent: string; remove(): void }[] = [];
     readonly logs: string[] = [];
     readonly mirrored: boolean[] = [];
+    readonly docListeners = new Map<string, Set<() => void>>();
 
     readonly doc = {
+        addEventListener: (type: string, listener: () => void) => {
+            if (!this.docListeners.has(type)) this.docListeners.set(type, new Set());
+            this.docListeners.get(type)!.add(listener);
+        },
+        removeEventListener: (type: string, listener: () => void) => this.docListeners.get(type)?.delete(listener),
         head: { appendChild: (el: { textContent: string; remove(): void }) => this.head.push(el) },
         querySelector: (selector: string) => {
             if (selector === PBYP_VIDEO_SELECTOR) return this.small;
@@ -98,6 +104,15 @@ class FakePage {
         this.onEvent(adFree(true));
     }
 
+    /** The user clicks somewhere on the page. */
+    click(): void {
+        for (const listener of [...(this.docListeners.get('pointerdown') ?? [])]) listener();
+    }
+
+    get gestureListeners(): number {
+        return [...this.docListeners.values()].reduce((n, set) => n + set.size, 0);
+    }
+
     get overlay(): FakeVideo | undefined {
         return this.main.next.at(-1);
     }
@@ -115,6 +130,8 @@ class FakeAudioContext {
         if (FakeAudioContext.fail) throw new Error('no audio');
     }
     resume(): Promise<void> {
+        // Starts once the page may play sound (a user gesture).
+        this.state = FakeAudioContext.state;
         return Promise.resolve();
     }
     createGain() {
@@ -245,6 +262,53 @@ describe('createPbypMirror', () => {
         assert.equal(overlay.isConnected, false);
         assert.equal(page.main.muted, true);
         assert.deepEqual(page.mirrored, [true, false]);
+    });
+
+    test("moves to Web Audio on the user's first click, giving the volume back to Twitch's controls", async () => {
+        FakeAudioContext.state = 'suspended';
+        const page = new FakePage();
+        page.onEvent(event('ad-shown'));
+        await settle();
+        const overlay = page.overlay!;
+        assert.equal(page.main.muted, true);
+        assert.equal(page.gestureListeners, 2);
+
+        // Unmuted from Twitch's controls before the click: the live plays, the main video stays muted.
+        page.main.set(0.7, false);
+        assert.equal(page.main.muted, true);
+        assert.equal(overlay.muted, false);
+
+        // The click lets Web Audio start: the ad is silenced through it and the main video unmuted, as the live is.
+        FakeAudioContext.state = 'running';
+        page.click();
+        await settle();
+        assert.deepEqual(FakeAudioContext.routed, [page.main]);
+        assert.equal(FakeAudioContext.gains[0]!.gain.value, 0);
+        assert.equal(page.main.muted, false);
+        assert.equal(page.gestureListeners, 0);
+        assert.ok(page.logs.includes("ad silenced through Web Audio: Twitch's volume controls work again"));
+
+        // Twitch's controls now change the live's volume and mute, and stay as set.
+        page.main.set(0.3, false);
+        assert.equal(overlay.volume, 0.3);
+        assert.equal(page.main.muted, false);
+        page.main.set(0.3, true);
+        assert.equal(overlay.muted, true);
+        assert.equal(page.main.muted, true);
+
+        page.onEvent(event('ad-swapped'));
+        assert.equal(FakeAudioContext.gains[0]!.gain.value, 1);
+    });
+
+    test('stops waiting for a click once the mirror is removed', async () => {
+        FakeAudioContext.state = 'suspended';
+        const page = new FakePage();
+        page.onEvent(event('ad-shown'));
+        await settle();
+        assert.equal(page.gestureListeners, 2);
+        page.onEvent(event('ad-swapped'));
+        assert.equal(page.gestureListeners, 0);
+        assert.equal(FakeAudioContext.routed.length, 0);
     });
 
     test('mutes the main video when Web Audio is unavailable', async () => {
