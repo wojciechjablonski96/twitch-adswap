@@ -57,7 +57,12 @@ interface Mirror {
     /** Silences the ad, or null when the main video is muted instead. */
     gain: GainNode | null;
     onVolume: () => void;
+    /** While the main video is muted instead: moves to `gain` on the user's next click or key press. */
+    onGesture: (() => void) | null;
 }
+
+/** The events that let a page start Web Audio. */
+const GESTURES = ['pointerdown', 'keydown'] as const;
 
 /** Banner text while the live of the picture-by-picture player is shown over the ad. */
 export const PBYP_MIRROR_TEXT = 'Ad silenced: showing the live from the small player';
@@ -124,39 +129,81 @@ export function createPbypMirror(
         overlay.srcObject = stream;
         overlay.muted = main.muted;
         overlay.volume = main.volume;
-        let onVolume: () => void;
+        main.after(overlay);
+        overlay.play().catch(() => {});
+        const style = doc.createElement('style');
+        style.textContent = PBYP_HIDDEN_CSS;
+        (doc.head ?? doc.documentElement).appendChild(style);
+        const started: Mirror = {
+            main,
+            small,
+            overlay,
+            stream,
+            style,
+            gain: null,
+            onVolume: () => {},
+            onGesture: null,
+        };
+        mirror = started;
         if (gain) {
-            gain.gain.value = 0;
-            onVolume = () => {
-                overlay.volume = main.volume;
-                overlay.muted = main.muted;
-            };
+            silenceThrough(started, gain);
+            log('ad playing silenced under the live of the picture-by-picture player');
         } else {
-            // Twitch's mute button follows the main video: unmuting it during the ad unmutes the live instead.
+            // Twitch's mute button follows the main video: unmuting it during the ad unmutes the live instead, but
+            // Twitch then shows the player muted, its volume at 0. The user's first click or key press lets Web Audio
+            // start: the ad is then silenced through it, and Twitch's controls work again.
             main.muted = true;
-            onVolume = () => {
+            started.onVolume = () => {
                 overlay.volume = main.volume;
                 if (!main.muted) {
                     overlay.muted = false;
                     main.muted = true;
                 }
             };
+            main.addEventListener('volumechange', started.onVolume);
+            started.onGesture = () => void upgrade(started);
+            for (const type of GESTURES) doc.addEventListener(type, started.onGesture, true);
+            log('ad playing muted under the live of the picture-by-picture player (no Web Audio before a click)');
         }
-        main.addEventListener('volumechange', onVolume);
-        main.after(overlay);
-        overlay.play().catch(() => {});
-        const style = doc.createElement('style');
-        style.textContent = PBYP_HIDDEN_CSS;
-        (doc.head ?? doc.documentElement).appendChild(style);
-        mirror = { main, small, overlay, stream, style, gain, onVolume };
-        log('ad playing silenced under the live of the picture-by-picture player');
         onMirror(true);
+    }
+
+    /** Silences the ad with `gain` and leaves the volume and mute of the main video, which the live follows, to Twitch. */
+    function silenceThrough(m: Mirror, gain: GainNode): void {
+        const { main, overlay } = m;
+        gain.gain.value = 0;
+        main.removeEventListener('volumechange', m.onVolume);
+        m.gain = gain;
+        m.onVolume = () => {
+            overlay.volume = main.volume;
+            overlay.muted = main.muted;
+        };
+        main.addEventListener('volumechange', m.onVolume);
+    }
+
+    function stopGestures(m: Mirror): void {
+        if (!m.onGesture) return;
+        for (const type of GESTURES) doc.removeEventListener(type, m.onGesture, true);
+        m.onGesture = null;
+    }
+
+    /** Called in a user gesture, which `gainOf` needs: Web Audio is resumed before its first `await`. */
+    async function upgrade(m: Mirror): Promise<void> {
+        const gain = await gainOf(m.main);
+        if (mirror !== m || !gain || m.gain) return;
+        stopGestures(m);
+        silenceThrough(m, gain);
+        // The live's mute goes back to the main video, whose sound now goes through the silenced gain.
+        m.main.muted = m.overlay.muted;
+        log("ad silenced through Web Audio: Twitch's volume controls work again");
     }
 
     function unmirror(): void {
         if (!mirror) return;
-        const { main, overlay, stream, style, gain, onVolume } = mirror;
+        const m = mirror;
+        const { main, overlay, stream, style, gain, onVolume } = m;
         mirror = null;
+        stopGestures(m);
         main.removeEventListener('volumechange', onVolume);
         if (gain) gain.gain.value = 1;
         else main.muted = overlay.muted;

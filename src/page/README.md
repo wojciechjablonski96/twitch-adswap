@@ -74,7 +74,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     `captureStream()` (or `mozCaptureStream()` where `captureStream` is missing; sound included) right after the main video (`MAIN_VIDEO_SELECTOR`), under Twitch's controls,
     hides the small player with `PBYP_HIDDEN_CSS` and silences the main video through a Web Audio gain node at 0, so
     Twitch's volume and mute stay free and the overlay follows them (`volumechange`). If Web Audio is not running (no
-    user gesture yet) it mutes the main video instead and turns an unmute into an unmute of the overlay. The mirror
+    user gesture yet) it mutes the main video instead and turns an unmute into an unmute of the overlay (Twitch then
+    shows the player muted, volume at 0); at the user's first `pointerdown` / `keydown` on the page it starts Web Audio
+    in that gesture, moves to the gain node and gives the main video the overlay's mute back. The mirror
     is removed when the small player stops or is replaced, when the main video is replaced or the overlay is detached,
     on `stop`, 15 s after `end`, or 10 min after `start`. After a removal it stays armed and mirrors again at the next
     check, unless the small player closed, which disarms it.
