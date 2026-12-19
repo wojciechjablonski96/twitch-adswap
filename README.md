@@ -71,7 +71,8 @@ extra views of your session and give them a pre-roll of their own. The main thre
 captures the headers the site sends to GQL (`Client-Integrity`, `X-Device-Id`, ...) and passes
 them to the worker. If Twitch refuses a backup request, the worker first asks again as a
 signed-out viewer on a made-up device (a random `X-Device-Id`), and sends your headers only if
-Twitch refuses that too.
+Twitch refuses that too. Each backup also gets its own playback session (a random
+`play_session_id`), so it is not a second playback of the one you are watching.
 
 ## Installation
 
