@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.8.0...v1.8.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* end the ad break when the player stays silent after every stall reload ([#103](https://github.com/wojciechjablonski96/twitch-adswap/issues/103)) ([310a350](https://github.com/wojciechjablonski96/twitch-adswap/commit/310a3504a65177fa43b69d7fbda4f9e6ac0a7b81))
+
 ## [1.8.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.7.1...v1.8.0) (2026-12-17)
 
 
