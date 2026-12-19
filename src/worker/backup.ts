@@ -56,11 +56,23 @@ const ACCESS_TOKEN_QUERY =
  */
 const SESSION_HEADERS = ['Client-Integrity', 'X-Device-Id', 'Client-Version', 'Client-Session-Id'] as const;
 
-/** A random device id, in the form of Twitch's own (32 letters and digits), for signed-out backup tokens. */
-export function randomDeviceId(): string {
-    const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+/** 32 random characters of `alphabet`. */
+function randomId(alphabet: string): string {
     // Math.random: it only has to differ from the viewer's id, and `crypto` is not in every sandbox the worker runs in.
     return Array.from({ length: 32 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
+}
+
+/** A random device id, in the form of Twitch's own (32 letters and digits), for signed-out backup tokens. */
+export function randomDeviceId(): string {
+    return randomId('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789');
+}
+
+/**
+ * A random playback session id, in the form of Twitch's own (32 lowercase hex digits): each backup master request gets
+ * its own, so that a backup is not tied to the page's playback session.
+ */
+export function randomPlaySessionId(): string {
+    return randomId('0123456789abcdef');
 }
 
 export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDeps) {
@@ -137,6 +149,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         const url = new URL(info.masterUrl);
         url.searchParams.set('sig', token.signature);
         url.searchParams.set('token', token.value);
+        if (url.searchParams.has('play_session_id')) url.searchParams.set('play_session_id', randomPlaySessionId());
 
         const res = await fetch(url.href);
         if (!res.ok) return null;

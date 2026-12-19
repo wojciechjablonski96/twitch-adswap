@@ -29,6 +29,7 @@ source and sets the configuration global before it runs.
   - `interface CleanPlaylist extends BackupPlaylist { playerType }`.
   - `interface BackupDeps { config; fetch; getHeaders; log }`.
   - `randomDeviceId(): string`: 32 random letters and digits, the form of Twitch's own device ids.
+  - `randomPlaySessionId(): string`: 32 random lowercase hex digits, the form of Twitch's own `play_session_id`.
   - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, fetchBackupPlaylist }`:
     `findCleanPlaylist(info: StreamInfo, wanted?: Variant, except?: string): Promise<CleanPlaylist | null>` (`except`
     leaves out one player type: the backup a player is on, which got ads of its own), and
@@ -187,6 +188,9 @@ source and sets the configuration global before it runs.
   the known ones (logged as
   `backup token refused without the session headers, asking with them:`). `Authorization` goes with them only when
   `config.sendAuthorization` is true.
+- A backup master playlist is requested with the page's usher URL, its `sig` and `token` replaced. If that URL has a
+  `play_session_id`, every backup request gets a new one (`randomPlaySessionId`), so a backup is never a second
+  playback of the page's session; a URL without one gets none.
 - The `message` listener calls `stopImmediatePropagation()` on every message with a string `__adswap` field, so these
   messages never reach Twitch's own worker code (it must be registered before Twitch's listener).
 - Only live streams are handled: the access token query is sent with `isLive: true`, `isVod: false`.
@@ -195,7 +199,7 @@ source and sets the configuration global before it runs.
 
 - Overwrites `scope.fetch` in the worker global scope (`hook.ts`).
 - Network: `POST https://gql.twitch.tv/gql` (`PlaybackAccessToken_Template`) with `Client-ID: config.clientId`, then
-  `GET` of the original master playlist URL (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) with the token, then the chosen backup media playlist
+  `GET` of the original master playlist URL (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) with the token (and a new `play_session_id` if the page's had one), then the chosen backup media playlist
   (`backup.ts`). The GQL request carries `Content-Type: text/plain;charset=UTF-8`; a refused token is asked again with
   a made-up `X-Device-Id`, then with the session headers (see Invariants). During a break, the media playlists of the
   channel's other players are fetched too (`fromAdFreePlayer`).

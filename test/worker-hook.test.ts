@@ -92,6 +92,27 @@ test('the v2 usher API is handled, and backups use the same API version', async 
     assert.ok(backupUsher?.startsWith('https://usher.ttvnw.net/api/v2/channel/hls/somechannel.m3u8?'));
 });
 
+test('every backup gets its own playback session, not the page one', async () => {
+    const scope = fakeScope({ adPlayerTypes: ['embed'] });
+    installWorkerHook(scope, config);
+    await text(scope, `${USHER_URL}&play_session_id=page`);
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+
+    const sessions = scope.twitch.requests
+        .filter((url) => url.includes('sig=s'))
+        .map((url) => new URL(url).searchParams.get('play_session_id'));
+    assert.equal(sessions.length, 2);
+    for (const session of sessions) assert.match(session ?? '', /^[0-9a-f]{32}$/);
+    assert.notEqual(sessions[0], sessions[1]);
+});
+
+test('without a playback session in the page request, backups do not add one', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    const backupUsher = scope.twitch.requests.find((url) => url.includes('sig=s'));
+    assert.ok(backupUsher && !new URL(backupUsher).searchParams.has('play_session_id'));
+});
+
 test('if the backup has ads too, ad segments are stripped', async () => {
     const scope = await hooked({ backupHasAds: true });
     const out = await text(scope, MAIN_MEDIA_URL);
