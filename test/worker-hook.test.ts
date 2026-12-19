@@ -12,6 +12,7 @@ import {
     PROBE_MS,
     STALL_TIMEOUT_MS,
 } from '../src/worker/hook.ts';
+import { MAX_BACKUP_LAG_MS } from '../src/worker/backup.ts';
 import {
     AD_PLAYLIST,
     ADS_OVER_PLAYLIST,
@@ -111,6 +112,45 @@ test('without a playback session in the page request, backups do not add one', a
     await text(scope, MAIN_MEDIA_URL);
     const backupUsher = scope.twitch.requests.find((url) => url.includes('sig=s'));
     assert.ok(backupUsher && !new URL(backupUsher).searchParams.has('play_session_id'));
+});
+
+/** A one-segment playlist whose segment starts `seconds` after 10:00:00 UTC on 2026-12-19. */
+function timedPlaylist(seconds: number, segment: string, ad = false): string {
+    const time = new Date(Date.parse('2026-12-19T10:00:00.000Z') + seconds * 1000).toISOString();
+    return (
+        '#EXTM3U\n' +
+        (ad ? '#EXT-X-DATERANGE:CLASS="twitch-stitched-ad"\n' : '') +
+        `#EXT-X-PROGRAM-DATE-TIME:${time}\n#EXTINF:2.000,${ad ? 'Amazon' : 'live'}\n${segment}`
+    );
+}
+
+test('an ad-free backup too far behind the stream is passed over for the next one', async () => {
+    const lag = MAX_BACKUP_LAG_MS / 1000;
+    const scope = fakeScope({
+        mainPlaylist: timedPlaylist(100, 'https://ad.ts', true),
+        backupPlaylists: {
+            embed: timedPlaylist(100 - lag - 1, 'https://late.ts'),
+            popout: timedPlaylist(100 - lag, 'https://ontime.ts'),
+        },
+    });
+    installWorkerHook(scope, { ...config, debug: true });
+    await text(scope, USHER_URL);
+    assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ontime.ts'));
+    assert.deepEqual(scope.lastEvent, { __adswap: 'ad-swapped', channel: 'somechannel', playerType: 'popout' });
+    assert.ok(scope.logs.some((line) => line.endsWith(`backup embed is ${lag + 1} s behind the stream`)));
+});
+
+test('when every ad-free backup is too far behind, the ads are stripped', async () => {
+    const late = timedPlaylist(0, 'https://late.ts');
+    const scope = await hooked({
+        mainPlaylist: `${timedPlaylist(60, 'https://ad.ts', true)}\n#EXTINF:2.000,live\nhttps://live.ts`,
+        backupPlaylists: { embed: late, popout: late },
+    });
+    const out = await text(scope, MAIN_MEDIA_URL);
+    assert.ok(!hasSegment(out, 'https://late.ts'));
+    assert.ok(!hasSegment(out, 'https://ad.ts'));
+    assert.ok(hasSegment(out, 'https://live.ts'));
+    assert.deepEqual(scope.events, ['ad-start', 'ad-stripped']);
 });
 
 test('if the backup has ads too, ad segments are stripped', async () => {

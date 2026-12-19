@@ -19,6 +19,7 @@ import {
     hasSegments,
     isHevc,
     lastLiveSegment,
+    lastProgramTime,
     parseMasterPlaylist,
     pickVariant,
     removeSideAds,
@@ -555,6 +556,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         const { info } = state;
         master.serving = 'original';
         master.holding = false;
+        // Where the stream is now: a backup further behind than `MAX_BACKUP_LAG_MS` is not used.
+        const liveAt = lastProgramTime(text);
         // Twitch keeps the ads in the playlist for about 30 s after the live is back: its live marker ends them sooner.
         // The playlist is still served as is: `renumber` numbers the ads before the live segments the player has.
         const marked = hasAds(text, config.adMarkers);
@@ -662,10 +665,10 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         const prerollSwap = config.prerollSwap && !(wanted && isHevc(wanted.codecs));
         if (master.adsShown && !master.adCut && !(prerollSwap && (master.backup ?? state.swappedPlayer))) {
             if (prerollSwap) {
-                const clean = await checkDuringPreroll(state, wanted, true);
+                const clean = await checkDuringPreroll(state, wanted, liveAt, true);
                 if (clean) return swapTo(state, master, clean, true);
             } else if (config.debug) {
-                void checkDuringPreroll(state, wanted, false);
+                void checkDuringPreroll(state, wanted, liveAt, false);
             }
             master.serving = 'ads left in';
             return text;
@@ -701,7 +704,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 master.serving = describe(swapped, backup.height);
                 state.swappedPlayer ??= swapped;
                 if (hasAds(backup.text, config.adMarkers)) {
-                    const clean = await findCleanPlaylist(info, wanted, swapped);
+                    const clean = await findCleanPlaylist(info, wanted, swapped, liveAt);
                     if (clean) return swapTo(state, master, clean);
                     return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, backup.text);
                 }
@@ -719,7 +722,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             }
         }
 
-        const clean = await findCleanPlaylist(info, wanted);
+        const clean = await findCleanPlaylist(info, wanted, undefined, liveAt);
         if (clean) return swapTo(state, master, clean);
         return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, text);
     }
@@ -732,13 +735,14 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     async function checkDuringPreroll(
         state: ChannelState,
         wanted: Variant | undefined,
+        liveAt: number | null,
         swap: boolean,
     ): Promise<CleanPlaylist | null> {
         const now = Date.now();
         if (now - state.probedAt < PROBE_MS) return null;
         state.probedAt = now;
         const since = `${Math.round((now - state.breakStartedAt) / 1000)} s into the break`;
-        const clean = await findCleanPlaylist(state.info, wanted);
+        const clean = await findCleanPlaylist(state.info, wanted, undefined, liveAt);
         if (!clean) log(`${swap ? 'pre-roll' : 'probe'}, ${since}: every backup still has ads`);
         else if (swap) log(`pre-roll, ${since}: backup ${clean.playerType} ${clean.height}p is ad-free, moving to it`);
         else

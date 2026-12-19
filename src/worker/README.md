@@ -27,11 +27,12 @@ source and sets the configuration global before it runs.
     version, and same query) with `sig` and `token` replaced by the backup token.
   - `interface BackupPlaylist { text; height }`: a backup media playlist and the height of the variant picked.
   - `interface CleanPlaylist extends BackupPlaylist { playerType }`.
+  - `MAX_BACKUP_LAG_MS` (20 s): how far an ad-free backup may be behind the stream and still be used.
   - `interface BackupDeps { config; fetch; getHeaders; log }`.
   - `randomDeviceId(): string`: 32 random letters and digits, the form of Twitch's own device ids.
   - `randomPlaySessionId(): string`: 32 random lowercase hex digits, the form of Twitch's own `play_session_id`.
   - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, fetchBackupPlaylist }`:
-    `findCleanPlaylist(info: StreamInfo, wanted?: Variant, except?: string): Promise<CleanPlaylist | null>` (`except`
+    `findCleanPlaylist(info: StreamInfo, wanted?: Variant, except?: string, liveAt?: number | null): Promise<CleanPlaylist | null>` (`liveAt`: the time of the stream the player is on, see Invariants; `except`
     leaves out one player type: the backup a player is on, which got ads of its own), and
     `fetchBackupPlaylist(info, playerType, wanted?): Promise<BackupPlaylist | null>` (`{ text, height }`: the media
     playlist, without its `twitch-maf-ad` ranges, and the height of the variant picked), of one configured backup player type whether it has ads or not (null if it cannot be fetched or the type is not configured).
@@ -67,6 +68,8 @@ source and sets the configuration global before it runs.
     preceding `#EXT-X-PROGRAM-DATE-TIME`), and all `#EXT-X-TWITCH-PREFETCH:` lines.
   - `hasSegments(text: string): boolean`: true if the playlist has at least one `#EXTINF` segment.
   - `lastLiveSegment(text: string): string | null`: the last `,live` `#EXTINF` line with its URL line.
+  - `lastProgramTime(text: string): number | null`: the time (ms since the epoch) of the last
+    `#EXT-X-PROGRAM-DATE-TIME` line, or null if there is none or it does not parse.
   - `interface SequenceTrack { seen; end }`, `createSequenceTrack(): SequenceTrack` and
     `renumber(text: string, track: SequenceTrack): string`: the numbering of the segments served to one player (see
     Invariants).
@@ -175,7 +178,7 @@ source and sets the configuration global before it runs.
   where the breaks leave it until it is left. A break in which no ad was cut short emits no `reload-player` at its end.
 - `findCleanPlaylist` requests every backup in `config.backupPlayers` at once, and returns the first ad-free one in
   configured order, except that `info.lastGoodPlayer` comes first. It returns as soon as that one is known: the
-  requests still pending go on, and only fill the variant cache. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false. A backup is skipped
+  requests still pending go on, and only fill the variant cache. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false, and only if it is at most `MAX_BACKUP_LAG_MS` behind the playlist the player asked for (both by `lastProgramTime`; the check is skipped when either has no time). One further behind is logged (`backup <name> is <n> s behind the stream`) and skipped, so the next backup is tried; it is not remembered as the last good player. A backup the player is already on is kept whatever its time. A backup is skipped
   when GQL answers with an error or without a usable token, or when the usher or media playlist answers with an
   error or the backup master playlist has no variants (such a playlist is not cached); each skipped or ad backup is
   logged (`backup <name> failed` or `backup <name> has ads`, the name from `backupName`). Thrown errors are logged (`backup failed:`) and also

@@ -6,6 +6,7 @@ import {
     createSequenceTrack,
     hasAds,
     isHevc,
+    lastProgramTime,
     parseAttributes,
     parseMasterPlaylist,
     pickVariant,
@@ -175,6 +176,20 @@ describe('buildAvcMaster', () => {
     test('is null unless HEVC and H.264 variants are mixed', () => {
         assert.equal(buildAvcMaster(MASTER), null);
         assert.equal(buildAvcMaster(HEVC_MASTER.replace('avc1.64002A', 'hvc1.2')), null);
+    });
+});
+
+describe('lastProgramTime', () => {
+    test('is the time of the last program date-time line', () => {
+        const text =
+            '#EXTM3U\n#EXT-X-PROGRAM-DATE-TIME:2026-12-19T10:00:00.000Z\n#EXTINF:2.000,live\nhttps://a.ts\n' +
+            '#EXT-X-PROGRAM-DATE-TIME:2026-12-19T10:00:02.000Z\n#EXTINF:2.000,live\nhttps://b.ts';
+        assert.equal(lastProgramTime(text), Date.parse('2026-12-19T10:00:02.000Z'));
+    });
+
+    test('is null without one, or when the last one does not parse', () => {
+        assert.equal(lastProgramTime(CLEAN_PLAYLIST), null);
+        assert.equal(lastProgramTime(AD_PLAYLIST), null);
     });
 });
 

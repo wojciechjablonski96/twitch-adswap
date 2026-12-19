@@ -68,6 +68,8 @@ export interface FakeTwitch {
     backupHasAds: boolean;
     /** The main media playlist served instead, whatever `mainHasAds` says. */
     mainPlaylist: string | null;
+    /** The media playlists served for some backup player types (`type-platform` if not web), whatever else is set. */
+    backupPlaylists: Record<string, string>;
     /** Backup player types (`type-platform` if not web) whose stream carries ads, whatever `backupHasAds` says. */
     adPlayerTypes: string[];
     /** Whether GQL refuses to hand out backup tokens. */
@@ -119,6 +121,7 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
         if (url.includes('backup.m3u8')) {
             if (state.backupFails) return new Response('', { status: 404 });
             const playerType = new URL(url).searchParams.get('type') ?? '';
+            if (state.backupPlaylists[playerType] !== undefined) return new Response(state.backupPlaylists[playerType]);
             const ads = state.backupHasAds || state.adPlayerTypes.includes(playerType);
             return new Response(ads ? AD_PLAYLIST : CLEAN_PLAYLIST);
         }
@@ -148,6 +151,7 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
         backupHasAds: false,
         mainPlaylist: null,
         adPlayerTypes: [],
+        backupPlaylists: {},
         gqlFails: false,
         gqlNeedsIntegrity: false,
         gqlNeedsDevice: false,
