@@ -12,7 +12,6 @@ import {
     PROBE_MS,
     STALL_TIMEOUT_MS,
 } from '../src/worker/hook.ts';
-import { FRESH_VIEWER_MS } from '../src/worker/backup.ts';
 import {
     AD_PLAYLIST,
     ADS_OVER_PLAYLIST,
@@ -26,8 +25,7 @@ import {
     type FakeTwitch,
 } from './fixtures.ts';
 
-// The pre-roll swap and the new-viewer retry are on by default: off here, so that a pre-roll is shown whole and a
-// backup with ads is not asked for again, unless a test turns them on.
+// The pre-roll swap is on by default: off here, so that a pre-roll is shown whole unless a test turns it on.
 const config: Config = {
     ...DEFAULT_CONFIG,
     backupPlayers: [
@@ -35,7 +33,6 @@ const config: Config = {
         { playerType: 'popout', platform: 'web' },
     ],
     prerollSwap: false,
-    freshViewers: false,
 };
 
 /** True when the playlist lists `url` as a segment (an exact line, not a substring). */
@@ -1166,76 +1163,5 @@ describe('a side-by-side ad range', () => {
             scope.captures.map((p) => p.text),
             [playlist],
         );
-    });
-});
-
-describe('with every backup on ads, the experimental new-viewer retry (freshViewers)', () => {
-    const freshConfig: Config = { ...config, freshViewers: true, debug: true };
-
-    async function freshHooked(overrides: Partial<FakeTwitch> = {}) {
-        mock.timers.enable({ apis: ['Date'], now: 0 });
-        const scope = fakeScope({ backupHasAds: true, ...overrides });
-        installWorkerHook(scope, freshConfig);
-        await text(scope, USHER_URL);
-        return scope;
-    }
-
-    /** The `X-Device-Id` of each backup token request, null if none was sent. */
-    const devices = (scope: { twitch: FakeTwitch }) => scope.twitch.gqlHeaders.map((h) => h.get('X-Device-Id'));
-
-    test('asks the backups again as new viewers, each on its own made-up device, and swaps in an ad-free one', async (t) => {
-        t.after(() => mock.timers.reset());
-        const scope = await freshHooked({ newViewersAdFree: true });
-        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
-        assert.deepEqual(scope.events, ['ad-start', 'ad-swapped']);
-        assert.deepEqual(scope.lastEvent, { __adswap: 'ad-swapped', channel: 'somechannel', playerType: 'embed' });
-        assert.ok(scope.logs.some((line) => line.includes('is ad-free as a new viewer')));
-
-        // Two tokens as usual, with no device, then one per backup, each on a new device.
-        const [first, second, ...rest] = devices(scope);
-        assert.deepEqual([first, second], [null, null]);
-        assert.equal(rest.length, 2);
-        assert.ok(rest.every((id) => /^[A-Za-z0-9]{32}$/.test(id ?? '')));
-        assert.notEqual(rest[0], rest[1]);
-
-        // The ad-free new viewer is kept: the next playlist uses it, with no new token.
-        const tokens = scope.twitch.gqlBodies.length;
-        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
-        assert.equal(scope.twitch.gqlBodies.length, tokens);
-        assert.ok(scope.twitch.requests.at(-1)!.endsWith(`type=embed~${rest[0]}`));
-    });
-
-    test('a new viewer with ads too is not kept, and the retry waits FRESH_VIEWER_MS', async (t) => {
-        t.after(() => mock.timers.reset());
-        const scope = await freshHooked();
-        const out = await text(scope, MAIN_MEDIA_URL);
-        assert.ok(!hasSegment(out, 'https://ad.ts') && hasSegment(out, 'https://live.ts'));
-        assert.deepEqual(scope.events, ['ad-start', 'ad-stripped']);
-        assert.equal(scope.twitch.gqlBodies.length, 4);
-        assert.ok(scope.logs.some((line) => line.includes('every backup still has ads as a new viewer')));
-
-        // Too soon: no new viewer, and the backups are asked on the tokens they had, not the new viewers'.
-        mock.timers.tick(FRESH_VIEWER_MS - 1);
-        const before = scope.twitch.requests.length;
-        await text(scope, MAIN_MEDIA_URL);
-        assert.equal(scope.twitch.gqlBodies.length, 4);
-        const backups = scope.twitch.requests.slice(before).filter((url) => url.includes('backup.m3u8'));
-        assert.deepEqual(
-            backups.map((url) => new URL(url).searchParams.get('type')),
-            ['embed', 'popout'],
-        );
-
-        mock.timers.tick(1);
-        await text(scope, MAIN_MEDIA_URL);
-        assert.equal(scope.twitch.gqlBodies.length, 6);
-    });
-
-    test('is not tried when freshViewers is off', async () => {
-        const scope = fakeScope({ backupHasAds: true, newViewersAdFree: true });
-        installWorkerHook(scope, config);
-        await text(scope, USHER_URL);
-        assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
-        assert.deepEqual(scope.events, ['ad-start', 'ad-stripped']);
-        assert.deepEqual(devices(scope), [null, null]);
     });
 });

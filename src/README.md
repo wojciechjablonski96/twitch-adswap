@@ -11,21 +11,18 @@ configuration, the logger, and the message protocol between page and worker.
 - `config.ts`:
   - `interface BackupPlayer { playerType: string; platform: string; name?: string }` and `backupName(backup)`: its
     `name`, or else its `playerType`.
-  - `interface Config { clientId; backupPlayers; adMarkers; sendAuthorization; showBanner; debug; prerollSwap; freshViewers; capture }`.
+  - `interface Config { clientId; backupPlayers; adMarkers; sendAuthorization; showBanner; debug; prerollSwap; capture }`.
   - `DEFAULT_CONFIG: Config`: Twitch web `clientId`, backup players `site`/web, `site`/ios (named `site-ios`),
     `embed`/web, `popout`/web, `autoplay`/android, `picture-by-picture`/web (each name at most once: the backup
     cache, `lastGoodPlayer`, the logs and the events tell backups apart by it), ad markers `stitched`, `twitch-stitched-ad`,
     `X-TV-TWITCH-AD`, `sendAuthorization: false`,
-    `showBanner: true`, `prerollSwap: true` (move a pre-roll shown whole to an ad-free backup), `freshViewers: true` (experimental: when
-    every backup has ads, ask them again as new viewers), `capture: false`, and
+    `showBanner: true`, `prerollSwap: true` (move a pre-roll shown whole to an ad-free backup), `capture: false`, and
     `debug` true only when the build defines `__DEBUG__` as `true`.
   - `DEBUG_STORAGE_KEY` (`'adswapDebug'`) and `debugFlagSet(storage)`: true when `localStorage.adswapDebug` is `'1'` (false if the storage cannot be read). The page
     turns `debug` on when it is set, in any build.
   - `storageFlagSet(storage, key)`: true when that key is `'1'`.
   - `PREROLL_SWAP_STORAGE_KEY` (`'adswapPrerollSwap'`) and `prerollSwapOn(storage)`: true unless that key is `'0'`. The
     page turns `prerollSwap` off when `localStorage.adswapPrerollSwap = '0'`.
-  - `FRESH_VIEWERS_STORAGE_KEY` (`'adswapFreshViewers'`) and `freshViewersOn(storage)`: true unless that key is `'0'`
-    (true if the storage cannot be read). The page turns `freshViewers` off when `localStorage.adswapFreshViewers = '0'`.
   - `CAPTURE_STORAGE_KEY` (`'adswapCapture'`) and `captureFlagSet(storage)`: true when that key is `'1'`. The page turns
     `capture` on when it is set.
 - `log.ts`:

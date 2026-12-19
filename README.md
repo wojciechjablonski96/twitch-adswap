@@ -150,7 +150,6 @@ The defaults are in [`src/config.ts`](src/config.ts):
 | `showBanner`        | Show a notice on the player during ad breaks             |
 | `debug`             | Write detailed logs to the console (see below)           |
 | `prerollSwap`       | Move a pre-roll to an ad-free backup (default: on)       |
-| `freshViewers`      | Experimental: ask backups again as new viewers (on)      |
 | `capture`           | Keep the playlists around each ad break (default: off)   |
 
 To change them, edit the file and run `npm run build`; the scripts are written to `dist/`.
@@ -170,14 +169,6 @@ whole instead, run this in the console and reload:
 
 ```js
 localStorage.adswapPrerollSwap = '0';
-```
-
-When every backup has ads too, AdSwap (experimentally) asks for each backup again as a new signed-out
-viewer, on a new made-up device, at most every 10 seconds, and moves the player to the first one that is
-ad-free. To turn this off, run this in the console and reload:
-
-```js
-localStorage.adswapFreshViewers = '0';
 ```
 
 With the debug logs on, a playlist tag (`EXT-X-DATERANGE`) of a class AdSwap does not know is
@@ -333,7 +324,7 @@ an ad cut short, to recover a stalled player, or to leave a lower-quality backup
 ## Subdirectories & System Boundaries
 
 - `src`: [`./src/README.md`](./src/README.md) - shared `Config` / `DEFAULT_CONFIG` and the `localStorage` flag helpers
-  (`debugFlagSet` / `DEBUG_STORAGE_KEY`, `prerollSwapOn`, `freshViewersOn`, `captureFlagSet`), `createLogger` / `recordLogLine`, and the
+  (`debugFlagSet` / `DEBUG_STORAGE_KEY`, `prerollSwapOn`, `captureFlagSet`), `createLogger` / `recordLogLine`, and the
   page-worker message protocol (`CONFIG_GLOBAL`, `HeadersMessage`, `WorkerEvent`, `CaptureMessage`,
   `isAdSwapMessage`).
 - `src/page`: [`./src/page/README.md`](./src/page/README.md) - page entry point, `hookWorkerConstructor`,
@@ -378,7 +369,7 @@ an ad cut short, to recover a stalled player, or to leave a lower-quality backup
   routed through a Web Audio gain node.
 - Capture-phase passive `pointerdown` / `keydown` listeners on `document` (to tell a pause by the user from a stalled
   player).
-- Reads `localStorage.adswapDebug`, `adswapPrerollSwap`, `adswapFreshViewers` and `adswapCapture`; sets the `__twitchAdSwapInstalled`
+- Reads `localStorage.adswapDebug`, `adswapPrerollSwap` and `adswapCapture`; sets the `__twitchAdSwapInstalled`
   global, and with debug or capture on keeps `__adswapLog` / `__adswapCapture` in memory.
 - Reloads Twitch's player (React `setSrc` with a fresh access token) when the worker sends `reload-player`.
 - Build tooling writes `dist/`; `npm run dev` serves it on `http://127.0.0.1:8787` by default.

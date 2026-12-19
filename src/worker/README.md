@@ -22,14 +22,13 @@ source and sets the configuration global before it runs.
   - `installWorkerHook(scope: WorkerScope, config: Config): void`: replaces `scope.fetch`, registers a `message`
     listener for page messages, and posts `WorkerEvent`s to the page.
 - `backup.ts`:
-  - `interface StreamInfo { channel; masterUrl; variants; backupVariants; lastGoodPlayer; inAd; freshViewersAt }`: per-stream state.
+  - `interface StreamInfo { channel; masterUrl; variants; backupVariants; lastGoodPlayer; inAd }`: per-stream state.
     `masterUrl` is the original master playlist URL; each backup usher request reuses it (same path, so the same API
     version, and same query) with `sig` and `token` replaced by the backup token.
   - `interface BackupPlaylist { text; height }`: a backup media playlist and the height of the variant picked.
   - `interface CleanPlaylist extends BackupPlaylist { playerType }`.
   - `interface BackupDeps { config; fetch; getHeaders; log }`.
   - `randomDeviceId(): string`: 32 random letters and digits, the form of Twitch's own device ids.
-  - `FRESH_VIEWER_MS` (10 000): how often, at most, the backups are asked again as new viewers (`config.freshViewers`).
   - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, fetchBackupPlaylist }`:
     `findCleanPlaylist(info: StreamInfo, wanted?: Variant, except?: string): Promise<CleanPlaylist | null>` (`except`
     leaves out one player type: the backup a player is on, which got ads of its own), and
@@ -180,14 +179,6 @@ source and sets the configuration global before it runs.
   error or the backup master playlist has no variants (such a playlist is not cached); each skipped or ad backup is
   logged (`backup <name> failed` or `backup <name> has ads`, the name from `backupName`). Thrown errors are logged (`backup failed:`) and also
   skip that backup.
-- Experimental, with `config.freshViewers` (on by default): when no backup is ad-free, `findCleanPlaylist` asks every
-  backup that has ads (and the `except` one) again as a new signed-out viewer: a token with only `Client-ID` and
-  `X-Device-Id` set to a new `randomDeviceId()` per backup, its master and its media playlist, all at once. The first
-  ad-free one, in that order, is logged (`backup <name> is ad-free as a new viewer`), its variants replace the cached
-  ones (so the backup stays that viewer) and it is returned; a new viewer with ads is not kept (its pre-roll may last
-  longer than the old viewer's break), and failures do not clear the cache. If none is ad-free it logs `every backup
-still has ads as a new viewer`. At most every `FRESH_VIEWER_MS` (10 s) per stream (`StreamInfo.freshViewersAt`,
-  by `Date.now()`, carried over when the master is fetched again), as it holds up the player's playlist request.
 - Backup tokens are first requested with only `Client-ID`: with the session headers (`SESSION_HEADERS`:
   `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`) Twitch counts a backup as one more view of
   the session and can give it a pre-roll of its own. When GQL refuses that token, it is requested again with only

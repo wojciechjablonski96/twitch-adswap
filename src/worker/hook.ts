@@ -278,7 +278,6 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             // A reload in the middle of an ad break must not lose track of it.
             lastGoodPlayer: previous?.info.lastGoodPlayer ?? null,
             inAd: previous?.info.inAd ?? false,
-            freshViewersAt: previous?.info.freshViewersAt ?? -Infinity,
         };
         const state: ChannelState = previous ?? {
             info,

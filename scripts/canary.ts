@@ -80,7 +80,6 @@ export async function checkChannel(
         backupVariants: new Map(),
         lastGoodPlayer: null,
         inAd: false,
-        freshViewersAt: -Infinity,
     };
     const fetched = await Promise.all(players.map((p) => finder.fetchBackupPlaylist(info, backupName(p))));
     const site = fetched[0];
