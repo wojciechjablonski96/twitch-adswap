@@ -17,6 +17,8 @@ export interface StreamInfo {
     backupVariants: Map<string, Variant[]>;
     lastGoodPlayer: string | null;
     inAd: boolean;
+    /** When the backups were last asked for as new viewers (`config.freshViewers`), by `Date.now()`; -Infinity if never. */
+    freshViewersAt: number;
 }
 
 /** A backup media playlist, and the height of its variant (a backup may not have the quality the player asks). */
@@ -56,6 +58,19 @@ const ACCESS_TOKEN_QUERY =
  */
 const SESSION_HEADERS = ['Client-Integrity', 'X-Device-Id', 'Client-Version', 'Client-Session-Id'] as const;
 
+/**
+ * With `config.freshViewers`, when every backup has ads, they are asked for again as new viewers at most this often: a
+ * token, a master and a media playlist each, while the player waits for its playlist.
+ */
+export const FRESH_VIEWER_MS = 10_000;
+
+/** A backup media playlist as fetched, with its variant and the master playlist's variants it was picked from. */
+interface FetchedBackup {
+    text: string;
+    variant: Variant;
+    variants: Variant[];
+}
+
 /** A random device id, in the form of Twitch's own (32 letters and digits), for signed-out backup tokens. */
 export function randomDeviceId(): string {
     const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -89,12 +104,13 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         channel: string,
         backup: BackupPlayer,
         identity: 'none' | 'device' | 'session',
+        device = deviceId,
     ): Promise<AccessToken | null> {
         const headers: Record<string, string> = {
             'Client-ID': config.clientId,
             'Content-Type': 'text/plain;charset=UTF-8',
         };
-        if (identity === 'device') headers['X-Device-Id'] = deviceId;
+        if (identity === 'device') headers['X-Device-Id'] = device;
         if (identity === 'session') {
             const known = getHeaders();
             for (const name of SESSION_HEADERS) {
@@ -126,12 +142,22 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         return token?.value && token.signature ? { value: token.value, signature: token.signature } : null;
     }
 
-    async function getBackupVariants(info: StreamInfo, backup: BackupPlayer): Promise<Variant[] | null> {
+    /**
+     * The master playlist's variants of one backup: kept from the last time, else asked for. With `newDevice`, always
+     * asked for, as a new signed-out viewer on that made-up device, and not kept: `accept` keeps them if ad-free.
+     */
+    async function getBackupVariants(
+        info: StreamInfo,
+        backup: BackupPlayer,
+        newDevice?: string,
+    ): Promise<Variant[] | null> {
         const name = backupName(backup);
-        const cached = info.backupVariants.get(name);
+        const cached = newDevice ? undefined : info.backupVariants.get(name);
         if (cached) return cached;
 
-        const token = await getAccessToken(info.channel, backup);
+        const token = newDevice
+            ? await requestAccessToken(info.channel, backup, 'device', newDevice)
+            : await getAccessToken(info.channel, backup);
         if (!token) return null;
 
         const url = new URL(info.masterUrl);
@@ -142,7 +168,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         if (!res.ok) return null;
         const variants = parseMasterPlaylist(await res.text());
         if (!variants.length) return null;
-        info.backupVariants.set(name, variants);
+        if (!newDevice) info.backupVariants.set(name, variants);
         return variants;
     }
 
@@ -164,10 +190,39 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
                 (a, b) => Number(backupName(b) === info.lastGoodPlayer) - Number(backupName(a) === info.lastGoodPlayer),
             );
         const pending = order.map((backup) => fetchBackup(info, backup, wanted));
+        const withAds: BackupPlayer[] = config.backupPlayers.filter((b) => backupName(b) === except);
         for (const [i, backup] of order.entries()) {
-            const clean = accept(info, backup, await pending[i]!);
+            const fetched = await pending[i]!;
+            const clean = accept(info, backup, fetched);
             if (clean) return clean;
+            if (fetched) withAds.push(backup);
         }
+        return config.freshViewers ? findCleanAsNewViewers(info, withAds, wanted) : null;
+    }
+
+    /**
+     * Experimental (`config.freshViewers`). The backups in `backups` all have ads: their tokens are kept for the whole
+     * session, so each is the same viewer, still in its ad. Asks them again as new signed-out viewers, each on a new
+     * made-up device, and returns the first that is ad-free. At most every `FRESH_VIEWER_MS`. The new viewer of a
+     * backup is kept only if ad-free: one that has ads may be in a pre-roll longer than the break of the old one.
+     */
+    async function findCleanAsNewViewers(
+        info: StreamInfo,
+        backups: BackupPlayer[],
+        wanted?: Variant,
+    ): Promise<CleanPlaylist | null> {
+        const now = Date.now();
+        if (!backups.length || now - info.freshViewersAt < FRESH_VIEWER_MS) return null;
+        info.freshViewersAt = now;
+        const pending = backups.map((backup) => fetchBackup(info, backup, wanted, randomDeviceId()));
+        for (const [i, backup] of backups.entries()) {
+            const fetched = await pending[i]!;
+            if (!fetched || hasAds(fetched.text, config.adMarkers)) continue;
+            log('backup', backupName(backup), 'is ad-free as a new viewer');
+            info.backupVariants.set(backupName(backup), fetched.variants);
+            return accept(info, backup, fetched);
+        }
+        log('every backup still has ads as a new viewer');
         return null;
     }
 
@@ -185,38 +240,35 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         return fetched && { text: fetched.text, height: fetched.variant.height };
     }
 
-    /** The media playlist of one backup player type and its variant, or null. */
+    /** The media playlist of one backup player type and its variant, or null. `newDevice` as in `getBackupVariants`. */
     async function fetchBackup(
         info: StreamInfo,
         backup: BackupPlayer,
         wanted?: Variant,
-    ): Promise<{ text: string; variant: Variant } | null> {
+        newDevice?: string,
+    ): Promise<FetchedBackup | null> {
         const name = backupName(backup);
         try {
-            const variants = await getBackupVariants(info, backup);
+            const variants = await getBackupVariants(info, backup, newDevice);
             const variant = variants && pickVariant(variants, wanted);
             if (!variant) return null;
 
             const res = await fetch(variant.url);
             if (!res.ok) {
-                info.backupVariants.delete(name);
+                if (!newDevice) info.backupVariants.delete(name);
                 return null;
             }
-            return { text: removeSideAds(await res.text()), variant };
+            return { text: removeSideAds(await res.text()), variant, variants };
         } catch (err) {
             // e.g. the media playlist cannot be reached: get fresh variants next time
-            info.backupVariants.delete(name);
+            if (!newDevice) info.backupVariants.delete(name);
             log('backup failed:', name, err);
             return null;
         }
     }
 
     /** The fetched media playlist of one backup player type if it is ad-free, or null. */
-    function accept(
-        info: StreamInfo,
-        backup: BackupPlayer,
-        fetched: { text: string; variant: Variant } | null,
-    ): CleanPlaylist | null {
+    function accept(info: StreamInfo, backup: BackupPlayer, fetched: FetchedBackup | null): CleanPlaylist | null {
         const name = backupName(backup);
         if (!fetched || hasAds(fetched.text, config.adMarkers)) {
             log('backup', name, fetched ? 'has ads' : 'failed');

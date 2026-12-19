@@ -70,6 +70,11 @@ export interface FakeTwitch {
     mainPlaylist: string | null;
     /** Backup player types (`type-platform` if not web) whose stream carries ads, whatever `backupHasAds` says. */
     adPlayerTypes: string[];
+    /**
+     * Whether a backup token asked for with an `X-Device-Id` header gives an ad-free stream, whatever `backupHasAds` and
+     * `adPlayerTypes` say: a new viewer, not yet in an ad break. Such a token (and its stream) names its device.
+     */
+    newViewersAdFree: boolean;
     /** Whether GQL refuses to hand out backup tokens. */
     gqlFails: boolean;
     /** Whether GQL refuses backup tokens asked for without a `Client-Integrity` header. */
@@ -102,10 +107,11 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
             if (state.gqlNeedsDevice && !new Headers(init?.headers).has('X-Device-Id')) {
                 return Response.json({ data: { streamPlaybackAccessToken: null } });
             }
-            // The token names the player type (and the platform, if not web), so each backup gets its own media
-            // playlist URL.
+            // The token names the player type (and the platform, if not web, and the device, if any), so each backup
+            // gets its own media playlist URL.
             const { playerType, platform } = JSON.parse(String(init?.body)).variables;
-            const value = `v-${playerType}${platform === 'web' ? '' : `-${platform}`}`;
+            const device = new Headers(init?.headers).get('X-Device-Id');
+            const value = `v-${playerType}${platform === 'web' ? '' : `-${platform}`}${device ? `~${device}` : ''}`;
             return Response.json({ data: { streamPlaybackAccessToken: { value, signature: 's' } } });
         }
         if (host === 'usher.ttvnw.net') {
@@ -118,8 +124,9 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
         }
         if (url.includes('backup.m3u8')) {
             if (state.backupFails) return new Response('', { status: 404 });
-            const playerType = new URL(url).searchParams.get('type') ?? '';
-            const ads = state.backupHasAds || state.adPlayerTypes.includes(playerType);
+            const [playerType = '', device] = (new URL(url).searchParams.get('type') ?? '').split('~');
+            const newViewer = state.newViewersAdFree && device !== undefined;
+            const ads = !newViewer && (state.backupHasAds || state.adPlayerTypes.includes(playerType));
             return new Response(ads ? AD_PLAYLIST : CLEAN_PLAYLIST);
         }
         return new Response('', { status: 404 });
@@ -148,6 +155,7 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
         backupHasAds: false,
         mainPlaylist: null,
         adPlayerTypes: [],
+        newViewersAdFree: false,
         gqlFails: false,
         gqlNeedsIntegrity: false,
         gqlNeedsDevice: false,

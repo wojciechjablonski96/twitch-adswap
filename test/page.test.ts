@@ -6,6 +6,8 @@ import {
     backupName,
     debugFlagSet,
     DEFAULT_CONFIG,
+    FRESH_VIEWERS_STORAGE_KEY,
+    freshViewersOn,
     PREROLL_SWAP_STORAGE_KEY,
     prerollSwapOn,
     storageFlagSet,
@@ -194,6 +196,28 @@ describe('prerollSwapOn', () => {
     test('stays on when the storage cannot be read', () => {
         assert.equal(
             prerollSwapOn(() => {
+                throw new Error('blocked');
+            }),
+            true,
+        );
+    });
+});
+
+describe('freshViewersOn', () => {
+    test("is on by default, and off only when the key is '0'", () => {
+        assert.equal(DEFAULT_CONFIG.freshViewers, true);
+        const storage = (value: string | null) => () => ({
+            getItem: (key: string) => (key === FRESH_VIEWERS_STORAGE_KEY ? value : null),
+        });
+        assert.equal(FRESH_VIEWERS_STORAGE_KEY, 'adswapFreshViewers');
+        assert.equal(freshViewersOn(storage(null)), true);
+        assert.equal(freshViewersOn(storage('1')), true);
+        assert.equal(freshViewersOn(storage('0')), false);
+    });
+
+    test('stays on when the storage cannot be read', () => {
+        assert.equal(
+            freshViewersOn(() => {
                 throw new Error('blocked');
             }),
             true,

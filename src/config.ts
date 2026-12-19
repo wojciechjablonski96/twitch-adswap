@@ -29,6 +29,11 @@ export interface Config {
      */
     prerollSwap: boolean;
     /**
+     * Experimental. When every backup has ads, ask their tokens again as new signed-out viewers (a new made-up device
+     * each), at most every `FRESH_VIEWER_MS`, and use the first one that is ad-free. On by default.
+     */
+    freshViewers: boolean;
+    /**
      * Keep a copy of the player's media playlists around each ad break, for test fixtures: on the page in
      * `globalThis.__adswapCapture`. Off by default.
      */
@@ -57,6 +62,7 @@ export const DEFAULT_CONFIG: Config = {
     showBanner: true,
     debug: typeof __DEBUG__ !== 'undefined' && __DEBUG__ === true,
     prerollSwap: true,
+    freshViewers: true,
     capture: false,
 };
 
@@ -65,6 +71,9 @@ export const DEBUG_STORAGE_KEY = 'adswapDebug';
 
 /** `localStorage` key that turns off `prerollSwap`: `localStorage.adswapPrerollSwap = '0'`, then reload. */
 export const PREROLL_SWAP_STORAGE_KEY = 'adswapPrerollSwap';
+
+/** `localStorage` key that turns off `freshViewers`: `localStorage.adswapFreshViewers = '0'`, then reload. */
+export const FRESH_VIEWERS_STORAGE_KEY = 'adswapFreshViewers';
 
 /** `localStorage` key that turns on `capture`: `localStorage.adswapCapture = '1'`, then reload. */
 export const CAPTURE_STORAGE_KEY = 'adswapCapture';
@@ -82,8 +91,18 @@ export function storageFlagSet(storage: () => Pick<Storage, 'getItem'>, key: str
  * Whether `prerollSwap` stays on: unless `storage` has it set to '0'. A storage that cannot be read counts as not set.
  */
 export function prerollSwapOn(storage: () => Pick<Storage, 'getItem'>): boolean {
+    return storageFlagNotOff(storage, PREROLL_SWAP_STORAGE_KEY);
+}
+
+/** Whether `freshViewers` stays on: unless `storage` has it set to '0'. A storage that cannot be read counts as not set. */
+export function freshViewersOn(storage: () => Pick<Storage, 'getItem'>): boolean {
+    return storageFlagNotOff(storage, FRESH_VIEWERS_STORAGE_KEY);
+}
+
+/** Whether `storage` does not have `key` set to '0'. A storage that cannot be read counts as not set. */
+function storageFlagNotOff(storage: () => Pick<Storage, 'getItem'>, key: string): boolean {
     try {
-        return storage().getItem(PREROLL_SWAP_STORAGE_KEY) !== '0';
+        return storage().getItem(key) !== '0';
     } catch {
         return true;
     }
