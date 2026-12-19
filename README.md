@@ -113,6 +113,7 @@ extension, because they replace `Worker` too.
   [`twitch-adswap-chrome.zip` from the latest release](https://github.com/wojciechjablonski96/twitch-adswap/releases/latest/download/twitch-adswap-chrome.zip)
   and unzip it. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and
   pick the unzipped folder. It does not update itself: repeat with each release.
+
 - **Firefox:** use the userscript or uBlock Origin for now. Firefox only keeps add-ons signed by
   Mozilla installed.
 
