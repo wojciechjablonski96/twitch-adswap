@@ -213,6 +213,20 @@ export function lastLiveSegment(text: string): string | null {
     return null;
 }
 
+/**
+ * The time of the last `#EXT-X-PROGRAM-DATE-TIME` of a media playlist (the wall-clock start of its last segment), in
+ * ms since the epoch, or null if it has none that parses.
+ */
+export function lastProgramTime(text: string): number | null {
+    const lines = text.split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+        if (!lines[i]!.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) continue;
+        const time = Date.parse(lines[i]!.slice('#EXT-X-PROGRAM-DATE-TIME:'.length).trim());
+        return Number.isNaN(time) ? null : time;
+    }
+    return null;
+}
+
 /** The numbering of the segments one player was served, kept by `renumber`. */
 export interface SequenceTrack {
     /** The number served for each segment URL (the latest ones only). */

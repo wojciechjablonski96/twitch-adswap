@@ -3,7 +3,7 @@
 import { type BackupPlayer, type Config, backupName } from '../config.ts';
 import type { Logger } from '../log.ts';
 import type { GqlHeaders } from '../messages.ts';
-import { hasAds, parseMasterPlaylist, pickVariant, removeSideAds, type Variant } from './playlist.ts';
+import { hasAds, lastProgramTime, parseMasterPlaylist, pickVariant, removeSideAds, type Variant } from './playlist.ts';
 
 export interface StreamInfo {
     channel: string;
@@ -28,6 +28,12 @@ export interface BackupPlaylist {
 export interface CleanPlaylist extends BackupPlaylist {
     playerType: string;
 }
+
+/**
+ * How far an ad-free backup may be behind the stream the player is on (by `#EXT-X-PROGRAM-DATE-TIME`) and still be
+ * used. One further behind would play again what the player has already shown, or make it jump.
+ */
+export const MAX_BACKUP_LAG_MS = 20_000;
 
 export interface BackupDeps {
     config: Config;
@@ -169,6 +175,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         info: StreamInfo,
         wanted?: Variant,
         except?: string,
+        liveAt: number | null = null,
     ): Promise<CleanPlaylist | null> {
         // Prefer the player type that worked last time.
         const order = config.backupPlayers
@@ -178,7 +185,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
             );
         const pending = order.map((backup) => fetchBackup(info, backup, wanted));
         for (const [i, backup] of order.entries()) {
-            const clean = accept(info, backup, await pending[i]!);
+            const clean = accept(info, backup, await pending[i]!, liveAt);
             if (clean) return clean;
         }
         return null;
@@ -229,6 +236,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         info: StreamInfo,
         backup: BackupPlayer,
         fetched: { text: string; variant: Variant } | null,
+        liveAt: number | null,
     ): CleanPlaylist | null {
         const name = backupName(backup);
         if (!fetched || hasAds(fetched.text, config.adMarkers)) {
@@ -236,6 +244,11 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
             return null;
         }
         const { text, variant } = fetched;
+        const backupAt = lastProgramTime(text);
+        if (liveAt !== null && backupAt !== null && liveAt - backupAt > MAX_BACKUP_LAG_MS) {
+            log('backup', name, `is ${Math.round((liveAt - backupAt) / 1000)} s behind the stream`);
+            return null;
+        }
         if (info.lastGoodPlayer !== name) {
             log('ad-free backup:', name, `${variant.height}p`);
         }
