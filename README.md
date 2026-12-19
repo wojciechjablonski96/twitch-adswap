@@ -104,12 +104,16 @@ extension, because they replace `Worker` too.
 
 ### Option C: browser extension
 
-The extension is not in the browser stores yet. Until then:
+- **Chrome, Edge and other Chromium browsers:** install
+  [Twitch AdSwap from the Chrome Web Store](https://chromewebstore.google.com/detail/twitch-adswap/icbagkingookejhmheobgafcnoocpion).
+  It updates itself. Edge can install it from there too, after you allow extensions from other
+  stores.
 
-- **Chrome, Edge and other Chromium browsers:** download
+  To load it by hand instead, download
   [`twitch-adswap-chrome.zip` from the latest release](https://github.com/wojciechjablonski96/twitch-adswap/releases/latest/download/twitch-adswap-chrome.zip)
   and unzip it. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and
   pick the unzipped folder. It does not update itself: repeat with each release.
+
 - **Firefox:** use the userscript or uBlock Origin for now. Firefox only keeps add-ons signed by
   Mozilla installed.
 
