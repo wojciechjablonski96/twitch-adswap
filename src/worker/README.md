@@ -29,8 +29,11 @@ source and sets the configuration global before it runs.
   - `interface CleanPlaylist extends BackupPlaylist { playerType }`.
   - `MAX_BACKUP_LAG_MS` (20 s): how far an ad-free backup may be behind the stream and still be used.
   - `BACKUP_TIMEOUT_MS` (5 s): how long one backup request (token, master or media playlist, body included) may take.
-  - `interface BackupDeps { config; fetch; getHeaders; log; setTimeout; clearTimeout }`: the timers are the worker
-    scope's (the canary passes the global ones).
+  - `interface Timers { setTimeout; clearTimeout }`.
+  - `withTimeout(timers, request: (signal) => Promise<T>): Promise<T>`: runs `request` with a signal that aborts it,
+    and rejects with `no answer in 5000 ms` once it has taken `BACKUP_TIMEOUT_MS`, even if `request` ignores the signal.
+  - `interface BackupDeps extends Timers { config; fetch; getHeaders; log }`: the timers are the worker scope's (the
+    canary passes the global ones).
   - `randomDeviceId(): string`: 32 random letters and digits, the form of Twitch's own device ids.
   - `randomPlaySessionId(): string`: 32 random lowercase hex digits, the form of Twitch's own `play_session_id`.
   - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, fetchBackupPlaylist }`:
@@ -125,8 +128,9 @@ source and sets the configuration global before it runs.
   `BYSTANDER_REFRESHES` of the channel) and, up to `MAX_MASTERS` (4), gone ones whose last playlist was ad-free. When
   every backup has ads, `fromAdFreePlayer` serves a player the playlist of another master with an ad-free one
   (`MasterPlaylist.borrowed`, tried first on later refreshes), and emits `ad-swapped` with `playerType`
-  `'another player'`. Once the break is over, a borrowing player goes back to
-  its own playlist, with no reload. A break does not end while another playing master had ads in it
+  `'another player'`. That request has the same `BACKUP_TIMEOUT_MS` limit (`withTimeout`): a playlist that does not come
+  in time counts as gone, so the master is dropped and the next source is tried. Once the break is over, a borrowing
+  player goes back to its own playlist, with no reload. A break does not end while another playing master had ads in it
   (`otherPlayerHasAds`).
 - Every media playlist served goes through `renumber` (`MasterPlaylist.sequence`): sources have their own
   `#EXT-X-MEDIA-SEQUENCE`, and a player served a lower number than before stalls for good. A segment URL already
