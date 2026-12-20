@@ -22,6 +22,7 @@ import {
     HEVC_MASTER,
     HEVC_MEDIA_URL,
     MAIN_MEDIA_URL,
+    MASTER,
     text,
     USHER_URL,
     type FakeTwitch,
@@ -1302,5 +1303,23 @@ describe('a failing hook never breaks the player', () => {
         failOn(scope, 'ad-end');
         const other = USHER_URL.replace('somechannel', 'otherchannel');
         assert.match(await text(scope, other), /^#EXTM3U/);
+    });
+
+    test('a media playlist that cannot be handled is served as Twitch served it', async () => {
+        const scope = await hooked();
+        scope.setTimeout = () => {
+            throw new Error('setTimeout failed');
+        };
+        assert.equal(await text(scope, MAIN_MEDIA_URL), AD_PLAYLIST);
+    });
+
+    test('a master playlist that cannot be handled is served as Twitch served it', async () => {
+        const scope = await hooked();
+        await text(scope, MAIN_MEDIA_URL);
+        scope.clearTimeout = () => {
+            throw new Error('clearTimeout failed');
+        };
+        const other = USHER_URL.replace('somechannel', 'otherchannel');
+        assert.equal(await text(scope, other), MASTER);
     });
 });
