@@ -75,6 +75,12 @@ export const PRE_ROLL_WINDOW_MS = 60_000;
  * the player's own pre-roll is over: Twitch gives the backups shorter pre-rolls.
  */
 export const PROBE_MS = 10_000;
+/**
+ * During a break, once a search for an ad-free source (the backups, then the other players' playlists) found none, a
+ * player's refreshes (about one a second while it is held) search again only after this long: else every refresh asks
+ * for each backup playlist again, hundreds of requests over a long break that every backup gets ads in.
+ */
+export const SEARCH_RETRY_MS = 3000;
 /** Pre-rolls after such reloads before a channel stays where the break left it until the page is reloaded. */
 export const MAX_HEVC_RESTORES = 3;
 
@@ -154,6 +160,8 @@ interface MasterPlaylist {
     sideAd: boolean;
     /** `ChannelState.adBreak` of the last break in which one of its media playlists had ads. */
     adBreak: number;
+    /** `Date.now()` of the last search for an ad-free source, for its player, that found none (`SEARCH_RETRY_MS`). */
+    noAdFreeAt: number;
 }
 
 /** Per-channel state that outlives a master playlist, which the player fetches again on every reload. */
@@ -324,6 +332,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             adCut: false,
             sideAd: false,
             adBreak: -1,
+            noAdFreeAt: -Infinity,
         };
         // Players gone with an ad-free playlist are kept: their playlist can stand in for a new player's ads.
         state.masters = [
@@ -600,7 +609,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                     log(`player #${master.id} was shown ads cut short: the page reloads it if Twitch's ad UI stays up`);
                     state.adUiReloads++;
                     notify({ __adswap: 'reload-player', channel: info.channel, ifAdUi: true });
-                    return text;
+                    return ownOrBackup(state, master, wanted, text);
                 }
                 if (!master.adCut) state.adUiReloads = 0;
             }
@@ -704,9 +713,10 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 master.serving = describe(swapped, backup.height);
                 state.swappedPlayer ??= swapped;
                 if (hasAds(backup.text, config.adMarkers)) {
-                    const clean = await findCleanPlaylist(info, wanted, swapped, liveAt);
-                    if (clean) return swapTo(state, master, clean);
-                    return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, backup.text);
+                    return (
+                        (await searchAdFree(state, master, wanted, swapped, liveAt)) ??
+                        strip(state, master, backup.text)
+                    );
                 }
                 notify({ __adswap: 'ad-swapped', channel: info.channel, playerType: swapped });
                 return backup.text;
@@ -722,9 +732,26 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             }
         }
 
-        const clean = await findCleanPlaylist(info, wanted, undefined, liveAt);
+        return (await searchAdFree(state, master, wanted, undefined, liveAt)) ?? strip(state, master, text);
+    }
+
+    /**
+     * An ad-free backup other than `except` (the player is moved to it), else another player's ad-free playlist, else
+     * null. Not searched again within `SEARCH_RETRY_MS` of a search that found none, for that player: null at once.
+     */
+    async function searchAdFree(
+        state: ChannelState,
+        master: MasterPlaylist,
+        wanted: Variant | undefined,
+        except: string | undefined,
+        liveAt: number | null,
+    ): Promise<string | null> {
+        if (Date.now() - master.noAdFreeAt < SEARCH_RETRY_MS) return null;
+        const clean = await findCleanPlaylist(state.info, wanted, except, liveAt);
         if (clean) return swapTo(state, master, clean);
-        return (await fromAdFreePlayer(state, master, wanted)) ?? strip(state, master, text);
+        const borrowed = await fromAdFreePlayer(state, master, wanted);
+        if (borrowed === null) master.noAdFreeAt = Date.now();
+        return borrowed;
     }
 
     /**
