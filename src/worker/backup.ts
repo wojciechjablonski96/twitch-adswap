@@ -145,11 +145,25 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         return token?.value && token.signature ? { value: token.value, signature: token.signature } : null;
     }
 
-    async function getBackupVariants(info: StreamInfo, backup: BackupPlayer): Promise<Variant[] | null> {
+    /** The variant requests in flight, by stream and player type: playlists asked for at once share them. */
+    const variantRequests = new WeakMap<StreamInfo, Map<string, Promise<Variant[] | null>>>();
+
+    function getBackupVariants(info: StreamInfo, backup: BackupPlayer): Promise<Variant[] | null> {
         const name = backupName(backup);
         const cached = info.backupVariants.get(name);
-        if (cached) return cached;
+        if (cached) return Promise.resolve(cached);
 
+        let requests = variantRequests.get(info);
+        if (!requests) variantRequests.set(info, (requests = new Map()));
+        const inFlight = requests.get(name);
+        if (inFlight) return inFlight;
+        const request = requestBackupVariants(info, backup).finally(() => requests.delete(name));
+        requests.set(name, request);
+        return request;
+    }
+
+    async function requestBackupVariants(info: StreamInfo, backup: BackupPlayer): Promise<Variant[] | null> {
+        const name = backupName(backup);
         const token = await getAccessToken(info.channel, backup);
         if (!token) return null;
 
