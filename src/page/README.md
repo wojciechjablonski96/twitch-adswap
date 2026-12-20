@@ -13,7 +13,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `globalThis.__twitchAdSwapInstalled` is not set. Uses `DEFAULT_CONFIG` overridden by `localStorage` flags
   ([`../config.ts`](../config.ts)): `debug` on with `debugFlagSet` (`adswapDebug = '1'`), `prerollSwap` off with
   `prerollSwapOn` (`adswapPrerollSwap = '0'`), `capture` on with `captureFlagSet` (`adswapCapture = '1'`). Wires `captureGqlHeaders` to
-  `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. On `reload-player` it calls `reloadPlayer(document, log)` and leaves the banner as is; when the
+  `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. On `reload-player` it calls `reloadPlayer(document, log)` and does not update the banner itself (the
+  picture-by-picture mirror stops, and removes its banner if it was showing); when the
   event has `ifAdUi`, it calls `reloadIfAdUiUp(document, log)` after `AD_UI_CHECK_MS`, unless an `ad-start` came in
   between; when the event has `stalledSince`, it calls `reloadPlayer(document, log, { force: true })` only if `shouldRecoverStall` accepts
   it, given `document.hidden` (the time of the last `pointerdown` / `keydown` on the page is tracked for this). On
@@ -153,7 +154,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   source (`worker-hook.ts`).
 - Posts `HeadersMessage` (`{ __adswap: 'headers', headers }`) to patched workers.
 - DOM: appends a styled `div` to `.video-player__container, .video-player` during ad breaks and removes it on
-  `ad-end` (`banner.ts`).
+  `ad-end` (`banner.ts`), and when the picture-by-picture mirror stops, which a `reload-player` does too.
 - DOM: a `<style>` added at startup hides Twitch's display ads on the player for good (`hideTwitchDisplayAds`).
 - DOM and media: separate ad `<video>` elements get `data-adswap-ad-video` and an inline `display: none !important`,
   and are muted and paused, every 500 ms for the life of the page (`video-ads.ts`). Logged once per video
