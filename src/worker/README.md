@@ -18,7 +18,7 @@ source and sets the configuration global before it runs.
     worker global scope the hook uses (tests pass a fake).
   - Exported timing constants (described under Invariants): `STALL_TIMEOUT_MS` (8 s), `MAX_STALL_RELOADS` (3),
     `MAX_HOLD_MS` (10 s), `BYSTANDER_REFRESHES` (6), `HEVC_RESTORE_MS` (2 min), `PRE_ROLL_WINDOW_MS` (60 s),
-    `PROBE_MS` (10 s), `SEARCH_RETRY_MS` (3 s), `MAX_HEVC_RESTORES` (3).
+    `PROBE_MS` (10 s), `SEARCH_RETRY_MS` (3 s), `MAX_HEVC_RESTORES` (3), `GONE_MS` (30 min).
   - `installWorkerHook(scope: WorkerScope, config: Config): void`: replaces `scope.fetch`, registers a `message`
     listener for page messages, and posts `WorkerEvent`s to the page.
 - `backup.ts`:
@@ -80,6 +80,10 @@ source and sets the configuration global before it runs.
   (`usher.ttvnw.net/api/channel/hls/<channel>.m3u8` or `usher.ttvnw.net/api/v2/channel/hls/<channel>.m3u8`) and media playlist URLs previously registered in
   `masterByMediaUrl`. Every other request is passed to the original `fetch` unchanged. Request URLs are trimmed
   before matching, because `buildAvcMaster` pads URL lines with spaces.
+- Each new master playlist forgets the players gone for `GONE_MS` (30 min with no media playlist request, counted from
+  their master if they made none): their URLs leave `masterByMediaUrl`, so their playlists pass through unchanged, and
+  they leave `ChannelState.masters`. A channel left with no master is forgotten too, except the one of the new
+  master (`forgetGone`). The debug traces (`traceFetch`) are kept in a `WeakMap`, so they go with their master.
 - Non-`ok` responses are returned unmodified. Rewritten responses keep status and headers but drop `content-length`
   and `content-encoding` (`textResponse`).
 - `StreamInfo.channel` is lower-cased from the master playlist URL.
