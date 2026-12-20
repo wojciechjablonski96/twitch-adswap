@@ -174,7 +174,8 @@ source and sets the configuration global before it runs.
   reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. If it fires once more after the last
   reload (the stream most likely ended during the break), the break is ended as when the player moves to another
-  channel (see below): `ad-end`, no `reload-player`. It is stopped when the break ends. While a media playlist request
+  channel (see below): `ad-end`, no `reload-player`, and `breakEndedAt` is set. It is stopped when the break
+  ends. While a media playlist request
   of the channel is still being answered (`pending`, as during a slow search for an ad-free source), it does nothing
   and is re-armed: the player waits on the hook, it is not stalled.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
@@ -186,7 +187,8 @@ source and sets the configuration global before it runs.
   stays on after the break are stripped silently, since no `ad-end` would follow. A master playlist of another channel also ends every
   break in progress on the other channels (the player moved away, so their playlists are no longer fetched): `ad-end`
   is sent for each, and their `inAd`, `backupVariants`, `swappedPlayer` and `useAvcMaster` are cleared, with no
-  `reload-player`. It also stops the stall watchdog of every other channel.
+  `reload-player`. Their `breakEndedAt` is set, as at every end of a break. It also stops the stall watchdog of every
+  other channel.
 - `reload-player` is emitted (a) during an ad break, instead of a swap, the first time the requested variant is HEVC
   and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break, then only retried (see below). While the requested
   variant is HEVC and `avcMaster` exists, ads are only stripped (`ad-stripped`), never swapped for an H.264 backup; a

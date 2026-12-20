@@ -626,6 +626,26 @@ describe('after an ad break on a backup of a lower quality than the player asks'
         await text(scope, MAIN_MEDIA_URL);
         assert.equal(reloads(scope), 2);
     });
+
+    test('a break ended by the stall watchdog counts as the last break for the wait', async (t) => {
+        t.after(() => mock.timers.reset());
+        const scope = await afterBreak();
+        mock.timers.tick(HEVC_RESTORE_MS * 10);
+        // A mid-roll, then the player goes silent until the watchdog gives the break up.
+        scope.twitch.mainHasAds = true;
+        await text(scope, MAIN_MEDIA_URL);
+        scope.advance(STALL_TIMEOUT_MS * (MAX_STALL_RELOADS + 1));
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+        const stallReloads = reloads(scope);
+
+        // The player comes back ad-free, still on the backup: the wait starts from the end of that break.
+        scope.twitch.mainHasAds = false;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), stallReloads);
+        mock.timers.tick(HEVC_RESTORE_MS);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), stallReloads + 1);
+    });
 });
 
 describe('a pre-roll on a fresh HEVC player', () => {
