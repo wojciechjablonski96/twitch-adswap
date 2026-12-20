@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.9.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.8.0...v1.9.0) (2026-12-20)
+
+
+### Features
+
+* give every backup its own playback session ([#106](https://github.com/wojciechjablonski96/twitch-adswap/issues/106)) ([396db4a](https://github.com/wojciechjablonski96/twitch-adswap/commit/396db4aeafde3c46a12f78854abe3be3f13a98a2))
+* pass over a backup that is too far behind the stream ([#107](https://github.com/wojciechjablonski96/twitch-adswap/issues/107)) ([3283dad](https://github.com/wojciechjablonski96/twitch-adswap/commit/3283dad6ca8e04c9036325a1dcc95bab9214092d))
+
+
+### Bug Fixes
+
+* end the ad break when the player stays silent after every stall reload ([#103](https://github.com/wojciechjablonski96/twitch-adswap/issues/103)) ([310a350](https://github.com/wojciechjablonski96/twitch-adswap/commit/310a3504a65177fa43b69d7fbda4f9e6ac0a7b81))
+* search the backups again only every 3 s once none is ad-free ([#108](https://github.com/wojciechjablonski96/twitch-adswap/issues/108)) ([d4ae063](https://github.com/wojciechjablonski96/twitch-adswap/commit/d4ae06340afd53aff990ddfe38f3c2b5020558d2))
+
 ## [1.8.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.7.1...v1.8.0) (2026-12-17)
 
 
