@@ -81,6 +81,8 @@ export function createPbypMirror(
     let clean = false;
     let audio: AudioContext | null = null;
     const gains = new WeakMap<HTMLVideoElement, GainNode>();
+    /** The context `keepRunning` watches. */
+    let kept: AudioContext | null = null;
 
     /**
      * A gain node the main video's sound goes through, to silence the ad while leaving its volume and mute to Twitch's
@@ -98,12 +100,36 @@ export function createPbypMirror(
             if (audio.state !== 'running') return null;
             const gain = audio.createGain();
             audio.createMediaElementSource(main).connect(gain).connect(audio.destination);
+            keepRunning(audio);
             gains.set(main, gain);
             return gain;
         } catch (err) {
             log('Web Audio unavailable:', err);
             return null;
         }
+    }
+
+    /**
+     * The main video's sound goes through `ctx` for good once routed, so a suspended context leaves it silent: start it
+     * again at once, or on the user's next click or key press when the browser asks for one.
+     */
+    function keepRunning(ctx: AudioContext): void {
+        if (kept === ctx) return;
+        kept = ctx;
+        const resume = () => void ctx.resume().catch(() => {});
+        let waiting = false;
+        ctx.addEventListener('statechange', () => {
+            const stopped = ctx.state !== 'running' && ctx.state !== 'closed';
+            if (stopped === waiting) return;
+            waiting = stopped;
+            for (const type of GESTURES) {
+                if (stopped) doc.addEventListener(type, resume, true);
+                else doc.removeEventListener(type, resume, true);
+            }
+            if (!stopped) return;
+            log('Web Audio suspended: starting it again');
+            resume();
+        });
     }
 
     async function begin(main: HTMLVideoElement, small: HTMLVideoElement): Promise<void> {
