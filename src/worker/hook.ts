@@ -59,7 +59,7 @@ export const MAX_HOLD_MS = 10_000;
  */
 export const BYSTANDER_REFRESHES = 6;
 /** Players of a channel kept after they are gone, for their ad-free playlist. */
-const MAX_MASTERS = 4;
+export const MAX_MASTERS = 4;
 /**
  * A player whose media playlist was not asked for this long is gone: its playlists are no longer handled, and a channel
  * left with no player is forgotten.
@@ -398,11 +398,12 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             reloadAsked: null,
             reloadAsks: 0,
         };
-        // Players gone with an ad-free playlist are kept: their playlist can stand in for a new player's ads.
-        state.masters = [
-            ...state.masters.filter((m) => isPlaying(state, m) || m.hadAds === false).slice(-MAX_MASTERS),
-            master,
-        ];
+        // Players gone with an ad-free playlist are kept, the last `MAX_MASTERS`: their playlist can stand in for a new
+        // player's ads. Players still fetching are all kept: one that plays its ads holds the break.
+        const spare = new Set(
+            state.masters.filter((m) => !isPlaying(state, m) && m.hadAds === false).slice(-MAX_MASTERS),
+        );
+        state.masters = [...state.masters.filter((m) => isPlaying(state, m) || spare.has(m)), master];
         for (const variant of info.variants) masterByMediaUrl.set(variant.url, { channel, master });
         forgetGone(channel);
         log('stream registered:', channel, info.variants.length, 'variants', `(player #${master.id})`);
