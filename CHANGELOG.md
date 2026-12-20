@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.9.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.0...v1.9.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* ask again for a player reload the page did not carry out ([#125](https://github.com/wojciechjablonski96/twitch-adswap/issues/125)) ([89e641b](https://github.com/wojciechjablonski96/twitch-adswap/commit/89e641b801bbb7d66ae890e8d95f14b414c54c87))
+* do not end a break that a newer player worker still has ([#126](https://github.com/wojciechjablonski96/twitch-adswap/issues/126)) ([37f81fa](https://github.com/wojciechjablonski96/twitch-adswap/commit/37f81fa1d389b7960d63758fc7d0c30d8b91aebb))
+* do not reload a player that waits on a slow backup search ([#124](https://github.com/wojciechjablonski96/twitch-adswap/issues/124)) ([05c32db](https://github.com/wojciechjablonski96/twitch-adswap/commit/05c32db62e21649442696877347923ce2a4856d8))
+* find the segment URL when tags precede it in the held segment and renumbering ([#123](https://github.com/wojciechjablonski96/twitch-adswap/issues/123)) ([d6d4810](https://github.com/wojciechjablonski96/twitch-adswap/commit/d6d4810e8f0a8884c5082fc02a79abeede40fc88))
+* forget the players gone for 30 minutes ([#112](https://github.com/wojciechjablonski96/twitch-adswap/issues/112)) ([dc94289](https://github.com/wojciechjablonski96/twitch-adswap/commit/dc942897ebde1457853f259c344e19ee21376c8c))
+* free the blob URL of the patched player worker ([#133](https://github.com/wojciechjablonski96/twitch-adswap/issues/133)) ([8539b71](https://github.com/wojciechjablonski96/twitch-adswap/commit/8539b711597d5f37309a37cdc8ba3abd25822e8d))
+* give the picture-by-picture player its own master during an H.264 switch ([#117](https://github.com/wojciechjablonski96/twitch-adswap/issues/117)) ([f8e181f](https://github.com/wojciechjablonski96/twitch-adswap/commit/f8e181ff26f98a1638e13e263a8545a1e00e1f11))
+* give up a backup request that takes too long ([#119](https://github.com/wojciechjablonski96/twitch-adswap/issues/119)) ([f17d18d](https://github.com/wojciechjablonski96/twitch-adswap/commit/f17d18d494df9d5e5baf90c0e53dcc1ffdd91fe8))
+* give up another player's playlist that takes too long ([#121](https://github.com/wojciechjablonski96/twitch-adswap/issues/121)) ([854e98c](https://github.com/wojciechjablonski96/twitch-adswap/commit/854e98ce19e582230d3c87e564886f4c9ba86256))
+* install the Worker hook even when a page UI step fails ([#131](https://github.com/wojciechjablonski96/twitch-adswap/issues/131)) ([cb872b1](https://github.com/wojciechjablonski96/twitch-adswap/commit/cb872b13b3135007fcd7fa17f1b8fffe8d3af624))
+* keep checking the other videos when one throws ([#120](https://github.com/wojciechjablonski96/twitch-adswap/issues/120)) ([76f72a2](https://github.com/wojciechjablonski96/twitch-adswap/commit/76f72a2f2ad175ef0005771206afad2494718db6))
+* keep every player still playing in the channel's master list ([#130](https://github.com/wojciechjablonski96/twitch-adswap/issues/130)) ([7ba9979](https://github.com/wojciechjablonski96/twitch-adswap/commit/7ba9979ecb6149324dd0aea4a75bf0483eed8569))
+* keep the backups when the player reloads the master playlist ([#109](https://github.com/wojciechjablonski96/twitch-adswap/issues/109)) ([0c8fa4e](https://github.com/wojciechjablonski96/twitch-adswap/commit/0c8fa4ea0842bca6b98df116be18b1fd003ee6ed))
+* never break the player when the fetch hook fails ([#111](https://github.com/wojciechjablonski96/twitch-adswap/issues/111)) ([069a139](https://github.com/wojciechjablonski96/twitch-adswap/commit/069a13971cbae84b4021c3b62c23f0a43cd5dc49))
+* never let a page error reach Twitch's worker calls ([#122](https://github.com/wojciechjablonski96/twitch-adswap/issues/122)) ([7c78079](https://github.com/wojciechjablonski96/twitch-adswap/commit/7c78079d6c9df9e4795c4065730879af0e2ac81f))
+* reload the page's player only for the channel it shows ([#127](https://github.com/wojciechjablonski96/twitch-adswap/issues/127)) ([e408dcc](https://github.com/wojciechjablonski96/twitch-adswap/commit/e408dcc12272a95d8a2b53d0b03332df2ea64d64))
+* share the token request of a backup between playlists asked for at once ([#114](https://github.com/wojciechjablonski96/twitch-adswap/issues/114)) ([0470cc4](https://github.com/wojciechjablonski96/twitch-adswap/commit/0470cc4cfaea29a84169d5b39992413a6a7dcb5f))
+* start the wait for a better quality at the end of every ad break ([#129](https://github.com/wojciechjablonski96/twitch-adswap/issues/129)) ([7701d9d](https://github.com/wojciechjablonski96/twitch-adswap/commit/7701d9d8dfeb19eebda150179c573263025aae69))
+* start Web Audio again when the browser suspends it ([#116](https://github.com/wojciechjablonski96/twitch-adswap/issues/116)) ([9ba5e1e](https://github.com/wojciechjablonski96/twitch-adswap/commit/9ba5e1e924ab0bccd65496e663919526b5160cf4))
+* strip the URL of an ad segment when tags precede it ([#113](https://github.com/wojciechjablonski96/twitch-adswap/issues/113)) ([36e4c47](https://github.com/wojciechjablonski96/twitch-adswap/commit/36e4c478d3c1c8ad8b69c3e1cdd41dccc6c53a18))
+* try the next token identity when a backup token request throws ([#118](https://github.com/wojciechjablonski96/twitch-adswap/issues/118)) ([075a322](https://github.com/wojciechjablonski96/twitch-adswap/commit/075a3226b7f6397f202dbe65040197dd93087e72))
+* try the player's backup twice before reloading it during an ad break ([#132](https://github.com/wojciechjablonski96/twitch-adswap/issues/132)) ([c2ccb7f](https://github.com/wojciechjablonski96/twitch-adswap/commit/c2ccb7f37454420f9cdc797d900a081dc56d82a5))
+* use again another player whose playlist did not answer in time ([#128](https://github.com/wojciechjablonski96/twitch-adswap/issues/128)) ([72f13fb](https://github.com/wojciechjablonski96/twitch-adswap/commit/72f13fb819caa9ad02f2237228b9d6f8091d1017))
+
 ## [1.9.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.8.0...v1.9.0) (2026-12-20)
 
 
