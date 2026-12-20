@@ -252,6 +252,21 @@ test('after the break the player stays on the backup, with no reload that would 
     assert.ok(!scope.events.includes('reload-player'));
 });
 
+test('the backups are kept when the player loads the master playlist of the channel again', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    scope.twitch.mainHasAds = false;
+    await text(scope, MAIN_MEDIA_URL);
+    await text(scope, MAIN_MEDIA_URL);
+    const tokens = () => scope.twitch.requests.filter((url) => url.includes('gql.twitch.tv')).length;
+    const before = tokens();
+    // A reload or a quality change: a fresh backup would start with a pre-roll of its own.
+    await text(scope, USHER_URL);
+    scope.twitch.mainHasAds = true;
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.equal(tokens(), before);
+});
+
 test('a player on a backup shown an ad cut short stays on that backup when the break ends', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 0 });
     const scope = await hooked();

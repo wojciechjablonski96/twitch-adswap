@@ -283,7 +283,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             channel,
             masterUrl: url,
             variants: parseMasterPlaylist(text),
-            backupVariants: new Map(),
+            // A reload or a quality change keeps the backups: a fresh one starts with a pre-roll of its own.
+            backupVariants: previous?.info.backupVariants ?? new Map(),
             // A reload in the middle of an ad break must not lose track of it.
             lastGoodPlayer: previous?.info.lastGoodPlayer ?? null,
             inAd: previous?.info.inAd ?? false,

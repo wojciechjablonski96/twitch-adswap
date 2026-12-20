@@ -84,8 +84,10 @@ source and sets the configuration global before it runs.
   and `content-encoding` (`textResponse`).
 - `StreamInfo.channel` is lower-cased from the master playlist URL.
 - `StreamInfo.backupVariants` is kept from one ad break to the next: a freshly requested backup playlist starts with a
-  pre-roll of its own, an older one is past it. A backup entry is deleted when its media playlist answers with an error
-  or a request for that backup throws, and is requested again next time.
+  pre-roll of its own, an older one is past it. It is also kept when a new master playlist of the same channel is
+  registered (a player reload, a quality change). A backup entry is deleted when its media playlist answers with an
+  error or a request for that backup throws, and is requested again next time. The whole map is cleared when the
+  player moves to another channel in the middle of this channel's ad break.
 - Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `breakEndedAt`, `restoredAt`,
   `failedRestores`, `swappedPlayer`, the stall watchdog (`lastFetch`, `watchdog`, `stallReloads`), the break counters
   (`adBreak`, `breakStartedAt`, `bystanderRefreshes`, `adUiReloads`, `adFreePlayer`, `probedAt`), `fetches` and

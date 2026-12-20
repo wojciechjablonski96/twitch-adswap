@@ -11,8 +11,9 @@ export interface StreamInfo {
     masterUrl: string;
     variants: Variant[];
     /**
-     * Backup master playlists by player type. Kept from one ad break to the next; an entry is deleted when its
-     * backup fails, and the whole map is cleared when a master playlist of another channel is registered.
+     * Backup master playlists by player type. Kept from one ad break to the next, and when a new master playlist of
+     * the same channel is registered; an entry is deleted when its backup fails, and the whole map is cleared when
+     * the player moves to another channel in the middle of this channel's ad break.
      */
     backupVariants: Map<string, Variant[]>;
     lastGoodPlayer: string | null;
