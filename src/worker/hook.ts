@@ -239,6 +239,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         fetch: realFetch,
         getHeaders: () => gqlHeaders,
         log,
+        setTimeout: (handler, timeout) => scope.setTimeout(handler, timeout),
+        clearTimeout: (id) => scope.clearTimeout(id),
     });
 
     // Registered before Twitch's own listener, so our messages never reach it.

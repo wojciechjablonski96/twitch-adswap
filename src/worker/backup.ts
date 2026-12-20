@@ -36,11 +36,21 @@ export interface CleanPlaylist extends BackupPlaylist {
  */
 export const MAX_BACKUP_LAG_MS = 20_000;
 
+/**
+ * How long one backup request (a token, a master or a media playlist, its body included) may take. One that takes
+ * longer is aborted and counts as failed, so the next backup is tried: a request that never answers would otherwise
+ * hold that backup, and every playlist waiting on it, for good.
+ */
+export const BACKUP_TIMEOUT_MS = 5_000;
+
 export interface BackupDeps {
     config: Config;
     fetch: typeof fetch;
     getHeaders: () => GqlHeaders;
     log: Logger;
+    /** Timers for `BACKUP_TIMEOUT_MS`: the worker scope's. */
+    setTimeout(handler: () => void, timeout: number): unknown;
+    clearTimeout(id: unknown): void;
 }
 
 interface AccessToken {
@@ -82,9 +92,26 @@ export function randomPlaySessionId(): string {
     return randomId('0123456789abcdef');
 }
 
-export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDeps) {
+export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout, clearTimeout }: BackupDeps) {
     /** One made-up device for this worker: it is not the viewer's, so its backups are not views of their session. */
     const deviceId = randomDeviceId();
+
+    /**
+     * Runs one backup request with a signal that aborts it, and rejects once it has taken `BACKUP_TIMEOUT_MS`, even if
+     * `request` ignores the signal. Reading the body belongs in `request`, so a body that stops coming is cut too.
+     */
+    function timed<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+        const controller = new AbortController();
+        let timer: unknown;
+        const timeout = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+                const err = new Error(`no answer in ${BACKUP_TIMEOUT_MS} ms`);
+                controller.abort(err);
+                reject(err);
+            }, BACKUP_TIMEOUT_MS);
+        });
+        return Promise.race([request(controller.signal), timeout]).finally(() => clearTimeout(timer));
+    }
 
     /**
      * A backup token requested without the session headers. If Twitch refuses it, it is asked for again as a signed-out
@@ -125,25 +152,28 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
 
         // A request that fails or a reply that is not JSON counts as a refusal, so the next identity is still tried.
         try {
-            const res = await fetch('https://gql.twitch.tv/gql', {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({
-                    operationName: 'PlaybackAccessToken_Template',
-                    query: ACCESS_TOKEN_QUERY,
-                    variables: {
-                        isLive: true,
-                        login: channel,
-                        isVod: false,
-                        vodID: '',
-                        playerType: backup.playerType,
-                        platform: backup.platform,
-                    },
-                }),
+            const json = await timed(async (signal) => {
+                const res = await fetch('https://gql.twitch.tv/gql', {
+                    method: 'POST',
+                    headers,
+                    signal,
+                    body: JSON.stringify({
+                        operationName: 'PlaybackAccessToken_Template',
+                        query: ACCESS_TOKEN_QUERY,
+                        variables: {
+                            isLive: true,
+                            login: channel,
+                            isVod: false,
+                            vodID: '',
+                            playerType: backup.playerType,
+                            platform: backup.platform,
+                        },
+                    }),
+                });
+                if (!res.ok) return null;
+                return (await res.json()) as { data?: { streamPlaybackAccessToken?: Partial<AccessToken> | null } };
             });
-            if (!res.ok) return null;
-            const json = (await res.json()) as { data?: { streamPlaybackAccessToken?: Partial<AccessToken> | null } };
-            const token = json.data?.streamPlaybackAccessToken;
+            const token = json?.data?.streamPlaybackAccessToken;
             return token?.value && token.signature ? { value: token.value, signature: token.signature } : null;
         } catch (err) {
             log('backup token request failed:', backupName(backup), identity, err);
@@ -178,9 +208,12 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
         url.searchParams.set('token', token.value);
         if (url.searchParams.has('play_session_id')) url.searchParams.set('play_session_id', randomPlaySessionId());
 
-        const res = await fetch(url.href);
-        if (!res.ok) return null;
-        const variants = parseMasterPlaylist(await res.text());
+        const master = await timed(async (signal) => {
+            const res = await fetch(url.href, { signal });
+            return res.ok ? res.text() : null;
+        });
+        if (master === null) return null;
+        const variants = parseMasterPlaylist(master);
         if (!variants.length) return null;
         info.backupVariants.set(name, variants);
         return variants;
@@ -238,12 +271,15 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
             const variant = variants && pickVariant(variants, wanted);
             if (!variant) return null;
 
-            const res = await fetch(variant.url);
-            if (!res.ok) {
+            const text = await timed(async (signal) => {
+                const res = await fetch(variant.url, { signal });
+                return res.ok ? res.text() : null;
+            });
+            if (text === null) {
                 info.backupVariants.delete(name);
                 return null;
             }
-            return { text: removeSideAds(await res.text()), variant };
+            return { text: removeSideAds(text), variant };
         } catch (err) {
             // e.g. the media playlist cannot be reached: get fresh variants next time
             info.backupVariants.delete(name);
