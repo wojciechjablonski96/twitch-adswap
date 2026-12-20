@@ -1,6 +1,7 @@
 // Reloads Twitch's video player through its React internals (same approach as vaft).
 
 import type { Logger } from '../log.ts';
+import type { WorkerEvent } from '../messages.ts';
 
 /** Twitch's React internals have no types. */
 type Node = Record<string, any>;
@@ -85,6 +86,51 @@ export function reloadIfAdUiUp(doc: Document, log: Logger): boolean {
     return reloadPlayer(doc, log);
 }
 
+/** Whether the page at `href` shows `channel`: its page, popout, or the embed player with `?channel=`. */
+export function playsChannel(channel: string, href: string): boolean {
+    const url = new URL(href);
+    const ch = channel.toLowerCase();
+    return url.searchParams.get('channel')?.toLowerCase() === ch || url.pathname.toLowerCase().split('/').includes(ch);
+}
+
+/** First path segments of Twitch pages that are not a channel, where the mini-player can keep playing one. */
+const NOT_CHANNEL_PATHS = new Set([
+    'directory',
+    'following',
+    'search',
+    'settings',
+    'subscriptions',
+    'inventory',
+    'drops',
+    'wallet',
+    'friends',
+    'messages',
+    'videos',
+    'downloads',
+    'turbo',
+    'prime',
+    'store',
+    'jobs',
+    'p',
+]);
+
+/**
+ * Whether the address `href` names a channel other than `channel`: a `channel` query parameter, a popout, moderator
+ * or embed path, or a channel page (a first path segment that is not one of `NOT_CHANNEL_PATHS`). The front page and
+ * the other pages name none: their player can show any channel.
+ */
+export function namesOtherChannel(channel: string, href: string): boolean {
+    const url = new URL(href);
+    const ch = channel.toLowerCase();
+    const param = url.searchParams.get('channel');
+    if (param) return param.toLowerCase() !== ch;
+    const segments = url.pathname.toLowerCase().split('/').filter(Boolean);
+    const [first, second] = segments;
+    if (first === undefined || NOT_CHANNEL_PATHS.has(first)) return false;
+    const named = ['popout', 'moderator', 'embed'].includes(first) ? second : first;
+    return named !== undefined && named !== ch;
+}
+
 /** A user input this close to the player's last playlist fetch means the user paused it: no recovery reload. */
 const USER_PAUSE_WINDOW = { before: 1000, after: 3000 };
 
@@ -101,12 +147,44 @@ export function shouldRecoverStall(
     lastUserInput: number,
     pageHidden: boolean,
 ): boolean {
-    if (pageHidden) return false;
-    const url = new URL(href);
-    const ch = channel.toLowerCase();
-    const plays =
-        url.searchParams.get('channel')?.toLowerCase() === ch || url.pathname.toLowerCase().split('/').includes(ch);
-    if (!plays) return false;
+    if (pageHidden || !playsChannel(channel, href)) return false;
     const delta = lastUserInput - stalledSince;
     return delta < -USER_PAUSE_WINDOW.before || delta > USER_PAUSE_WINDOW.after;
+}
+
+/** What `handleReloadRequest` needs from the page, read at the time it is used. */
+export interface ReloadPage {
+    doc: Document;
+    log: Logger;
+    href: () => string;
+    hidden: () => boolean;
+    /** `Date.now()` time of the last pointer or key input. */
+    lastUserInput: () => number;
+    /** Number of ad breaks seen so far. */
+    adBreaks: () => number;
+    later: (run: () => void, ms: number) => void;
+}
+
+/** Carries out a worker's `reload-player` request on the page's player. */
+export function handleReloadRequest(
+    event: Extract<WorkerEvent, { __adswap: 'reload-player' }>,
+    page: ReloadPage,
+): void {
+    const { doc, log } = page;
+    // The page reloads its main player: a request from the worker of a channel other than the one the page shows (a
+    // preview, a player left from the last channel) is not about it.
+    const shown = () => !namesOtherChannel(event.channel, page.href());
+    if (event.ifAdUi) {
+        const breakAtRequest = page.adBreaks();
+        page.later(() => {
+            if (page.adBreaks() === breakAtRequest && shown()) reloadIfAdUiUp(doc, log);
+        }, AD_UI_CHECK_MS);
+    } else if (event.stalledSince === undefined) {
+        if (shown()) reloadPlayer(doc, log);
+        else log('reload for another channel left alone:', event.channel);
+    } else if (
+        shouldRecoverStall(event.channel, event.stalledSince, page.href(), page.lastUserInput(), page.hidden())
+    ) {
+        reloadPlayer(doc, log, { force: true });
+    } else log('stalled player left alone (paused by the user, background tab, or another channel)');
 }
