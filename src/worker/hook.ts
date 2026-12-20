@@ -190,6 +190,11 @@ interface ChannelState {
     lastFetch: number;
     /** Fires when the player stops fetching media playlists during an ad break. */
     watchdog: unknown;
+    /**
+     * Media playlist requests of the channel still being answered: a player that waits on one (a slow search for an
+     * ad-free source) is not stalled.
+     */
+    pending: number;
     /** Reloads sent since the last media playlist request. */
     stallReloads: number;
     /** Counts ad breaks, to tell the players that had ads in the current one. */
@@ -272,6 +277,11 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         state.watchdog = scope.setTimeout(() => {
             state.watchdog = null;
             if (!state.info.inAd) return;
+            // The player is waiting on us: wait again. The answer arms the watchdog afresh.
+            if (state.pending > 0) {
+                armWatchdog(state);
+                return;
+            }
             if (state.stallReloads >= MAX_STALL_RELOADS) {
                 // Still silent after every reload: the stream most likely ended during the break. End the break, or
                 // its banner would stay up over the offline screen.
@@ -320,6 +330,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             swappedPlayer: null,
             lastFetch: 0,
             watchdog: null,
+            pending: 0,
             stallReloads: 0,
             adBreak: 0,
             bystanderRefreshes: 0,
@@ -866,6 +877,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             media.master.lastFetch = ++state.fetches;
             media.master.seenAt = Date.now();
             const raw = await res.text();
+            state.pending++;
             try {
                 if (config.debug) logNewClasses(media.master, raw);
                 capture?.({
@@ -910,6 +922,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 // A bug here must not break the stream: the player gets the original playlist.
                 log(`player #${media.master.id}: error`, err);
                 return textResponse(res, raw);
+            } finally {
+                state.pending--;
             }
         }
 

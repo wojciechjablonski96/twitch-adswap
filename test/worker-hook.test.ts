@@ -1001,6 +1001,39 @@ describe('stall watchdog', () => {
         assert.ok(scope.events.every((e, i) => e !== 'reload-player' || scope.events[i - 1] === 'ad-end'));
     });
 
+    test('it does not reload a player that waits on a slow search for an ad-free source', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 0 });
+        const scope = fakeScope({ backupHasAds: true });
+        let hangs = false;
+        const twitchFetch = scope.fetch;
+        scope.fetch = (input, init) =>
+            hangs && !String(input).includes('main')
+                ? new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))
+                : twitchFetch(input, init);
+        installWorkerHook(scope, config);
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        scope.advance(SEARCH_RETRY_MS);
+        t.mock.timers.tick(SEARCH_RETRY_MS);
+        // Every backup request now hangs until it is given up: the search outlasts the watchdog.
+        hangs = true;
+        const settled = async () => {
+            for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+        };
+        let playlist: string | undefined;
+        void text(scope, MAIN_MEDIA_URL).then((answer) => (playlist = answer));
+        for (let ms = 0; playlist === undefined && ms < BACKUP_TIMEOUT_MS * 10; ms += 1000) {
+            await settled();
+            scope.advance(1000);
+        }
+        await settled();
+        assert.ok(playlist !== undefined, 'the player got no playlist');
+        assert.ok(!scope.events.includes('reload-player'));
+        // Silent from then on: it is reloaded.
+        scope.advance(STALL_TIMEOUT_MS);
+        assert.equal(scope.lastEvent?.__adswap, 'reload-player');
+    });
+
     test('it stops when the player moves to another channel', async () => {
         const scope = await hooked();
         await text(scope, MAIN_MEDIA_URL);
