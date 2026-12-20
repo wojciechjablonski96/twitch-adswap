@@ -291,6 +291,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         state.info.backupVariants.clear();
         state.swappedPlayer = null;
         state.useAvcMaster = false;
+        state.breakEndedAt = Date.now();
     }
 
     function armWatchdog(state: ChannelState): void {
