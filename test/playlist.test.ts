@@ -6,6 +6,7 @@ import {
     createSequenceTrack,
     hasAds,
     isHevc,
+    lastLiveSegment,
     lastProgramTime,
     parseAttributes,
     parseMasterPlaylist,
@@ -217,6 +218,25 @@ describe('lastProgramTime', () => {
     });
 });
 
+describe('lastLiveSegment', () => {
+    test('is the last live #EXTINF line and its URL line', () => {
+        const playlist = '#EXTM3U\n#EXTINF:2.000,live\nhttps://a.ts\n#EXTINF:2.000,live\nhttps://b.ts\n';
+        assert.equal(lastLiveSegment(playlist), '#EXTINF:2.000,live\nhttps://b.ts');
+        assert.equal(lastLiveSegment('#EXTM3U\n#EXTINF:2.000,\nhttps://ad.ts\n'), null);
+    });
+
+    test('keeps the tags between the #EXTINF line and its URL line', () => {
+        const playlist =
+            '#EXTM3U\n#EXTINF:2.000,live\nhttps://a.ts\n#EXTINF:2.000,live\n#EXT-X-BITRATE:1\nhttps://b.ts\n';
+        assert.equal(lastLiveSegment(playlist), '#EXTINF:2.000,live\n#EXT-X-BITRATE:1\nhttps://b.ts');
+    });
+
+    test('skips a live #EXTINF line with no URL after it', () => {
+        const playlist = '#EXTM3U\n#EXTINF:2.000,live\nhttps://a.ts\n#EXTINF:2.000,live\n#EXT-X-BITRATE:1\n';
+        assert.equal(lastLiveSegment(playlist), '#EXTINF:2.000,live\nhttps://a.ts');
+    });
+});
+
 describe('renumber', () => {
     const playlist = (sequence: number, segments: string[]) =>
         [
@@ -242,6 +262,16 @@ describe('renumber', () => {
         assert.equal(sequenceOf(own), 7376); // o3 is 7378
         // Its refreshes keep that numbering.
         assert.equal(sequenceOf(renumber(playlist(22, ['o2', 'o3', 'o4']), track)), 7377);
+    });
+
+    test('numbers segments by their URL line when tags precede it', () => {
+        const track = createSequenceTrack();
+        const tagged = (sequence: number, segments: string[]) =>
+            playlist(sequence, segments).replaceAll('live\n', 'live\n#EXT-X-BITRATE:1\n');
+        renumber(tagged(10, ['t1', 't2']), track);
+        assert.deepEqual([...track.seen.keys()], ['https://video.test/t1.ts', 'https://video.test/t2.ts']);
+        // A new source numbered lower comes right after t2.
+        assert.equal(sequenceOf(renumber(tagged(3, ['u1', 'u2']), track)), 11);
     });
 
     test('keeps the numbers when ad segments are stripped from the window', () => {

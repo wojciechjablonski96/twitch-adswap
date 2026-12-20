@@ -73,12 +73,13 @@ source and sets the configuration global before it runs.
     tags between the two, and a preceding `#EXT-X-PROGRAM-DATE-TIME`), and all `#EXT-X-TWITCH-PREFETCH:` lines. An ad
     `#EXTINF` with no URL before the next `#EXTINF` is removed alone.
   - `hasSegments(text: string): boolean`: true if the playlist has at least one `#EXTINF` segment.
-  - `lastLiveSegment(text: string): string | null`: the last `,live` `#EXTINF` line with its URL line.
+  - `lastLiveSegment(text: string): string | null`: the last `,live` `#EXTINF` line with its URL line (and any
+    tag between the two). A `,live` `#EXTINF` with no URL is skipped.
   - `lastProgramTime(text: string): number | null`: the time (ms since the epoch) of the last
     `#EXT-X-PROGRAM-DATE-TIME` line, or null if there is none or it does not parse.
   - `interface SequenceTrack { seen; end }`, `createSequenceTrack(): SequenceTrack` and
-    `renumber(text: string, track: SequenceTrack): string`: the numbering of the segments served to one player (see
-    Invariants).
+    `renumber(text: string, track: SequenceTrack): string`: the numbering of the segments served to one player, by
+    the URL line of each `#EXTINF` (past any tag between them; see Invariants).
 
 ## Invariants
 
