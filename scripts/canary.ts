@@ -72,6 +72,8 @@ export async function checkChannel(
         fetch,
         getHeaders: () => ({}),
         log: (...args) => errors.push(args.map(String).join(' ')),
+        setTimeout: (handler, timeout) => setTimeout(handler, timeout),
+        clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
     });
     const info: StreamInfo = {
         channel,

@@ -180,6 +180,7 @@ test('the bundled worker code hooks fetch and swaps ads', async () => {
         Headers,
         Response,
         Request,
+        AbortController,
         console,
     });
     vm.runInContext(release.workerCode, context);

@@ -14,7 +14,7 @@ import {
     SEARCH_RETRY_MS,
     STALL_TIMEOUT_MS,
 } from '../src/worker/hook.ts';
-import { MAX_BACKUP_LAG_MS } from '../src/worker/backup.ts';
+import { BACKUP_TIMEOUT_MS, MAX_BACKUP_LAG_MS } from '../src/worker/backup.ts';
 import {
     AD_PLAYLIST,
     ADS_OVER_PLAYLIST,
@@ -1100,6 +1100,46 @@ for (const [failure, answer] of [
         assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
         assert.deepEqual(scope.events, ['ad-start', 'ad-swapped']);
         assert.ok(scope.twitch.gqlHeaders.some((headers) => headers.has('X-Device-Id')));
+    });
+}
+
+for (const [stage, hangs] of [
+    [
+        'token',
+        (url: string, init?: RequestInit) =>
+            url.startsWith('https://gql.twitch.tv/') && init?.body?.toString().includes('"embed"'),
+    ],
+    ['master playlist', (url: string) => url.includes('sig=s') && url.includes('token=v-embed')],
+    ['media playlist', (url: string) => url.includes('backup.m3u8?type=embed')],
+] as const) {
+    test(`a backup whose ${stage} never comes is given up after a while, and the next backup is used`, async () => {
+        const scope = fakeScope();
+        const twitchFetch = scope.fetch;
+        const aborted: string[] = [];
+        scope.fetch = (input, init) => {
+            const url = String(input);
+            if (!hangs(url, init)) return twitchFetch(input, init);
+            return new Promise((_, reject) =>
+                init?.signal?.addEventListener('abort', () => {
+                    aborted.push(url);
+                    reject(init.signal!.reason);
+                }),
+            );
+        };
+        installWorkerHook(scope, config);
+        await text(scope, USHER_URL);
+        let playlist: string | undefined;
+        void text(scope, MAIN_MEDIA_URL).then((answer) => (playlist = answer));
+        // A token is asked for twice (without and with a device) before the backup is given up.
+        for (let tries = 0; playlist === undefined && tries < 3; tries++) {
+            for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+            assert.equal(playlist, undefined);
+            scope.advance(BACKUP_TIMEOUT_MS);
+            for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+        }
+        assert.equal(playlist, CLEAN_PLAYLIST);
+        assert.deepEqual(scope.lastEvent, { __adswap: 'ad-swapped', channel: 'somechannel', playerType: 'popout' });
+        assert.equal(aborted.length, stage === 'token' ? 2 : 1);
     });
 }
 

@@ -28,7 +28,9 @@ source and sets the configuration global before it runs.
   - `interface BackupPlaylist { text; height }`: a backup media playlist and the height of the variant picked.
   - `interface CleanPlaylist extends BackupPlaylist { playerType }`.
   - `MAX_BACKUP_LAG_MS` (20 s): how far an ad-free backup may be behind the stream and still be used.
-  - `interface BackupDeps { config; fetch; getHeaders; log }`.
+  - `BACKUP_TIMEOUT_MS` (5 s): how long one backup request (token, master or media playlist, body included) may take.
+  - `interface BackupDeps { config; fetch; getHeaders; log; setTimeout; clearTimeout }`: the timers are the worker
+    scope's (the canary passes the global ones).
   - `randomDeviceId(): string`: 32 random letters and digits, the form of Twitch's own device ids.
   - `randomPlaySessionId(): string`: 32 random lowercase hex digits, the form of Twitch's own `play_session_id`.
   - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, fetchBackupPlaylist }`:
@@ -208,6 +210,11 @@ source and sets the configuration global before it runs.
   `backup token refused without the session headers, asking with them:`). `Authorization` goes with them only when
   `config.sendAuthorization` is true. A token request that throws (the request fails, or the reply is not JSON) counts
   as a refusal: it is logged (`backup token request failed:`) and the next identity is still tried.
+- Every backup request (each token, the master and the media playlist) is aborted once it has taken
+  `BACKUP_TIMEOUT_MS`, body included, and counts as failed: a token as refused, so the next identity is tried; a master
+  or media playlist as a failed backup (`backup failed: <name> Error: no answer in 5000 ms`), so the next backup is used.
+  Without it, one request that never answers held that backup, every playlist sharing its variant request, and the
+  result of `findCleanPlaylist` (which waits for the backups in order) for good.
 - A backup master playlist is requested with the page's usher URL, its `sig` and `token` replaced. If that URL has a
   `play_session_id`, every backup request gets a new one (`randomPlaySessionId`), so a backup is never a second
   playback of the page's session; a URL without one gets none.
