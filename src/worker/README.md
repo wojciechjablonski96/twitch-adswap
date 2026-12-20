@@ -102,7 +102,7 @@ source and sets the configuration global before it runs.
   error or a request for that backup throws, and is requested again next time. The whole map is cleared when the
   player moves to another channel in the middle of this channel's ad break.
 - Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `breakEndedAt`, `restoredAt`,
-  `failedRestores`, `swappedPlayer`, the stall watchdog (`lastFetch`, `watchdog`, `stallReloads`), the break counters
+  `failedRestores`, `swappedPlayer`, the stall watchdog (`lastFetch`, `watchdog`, `pending`, `stallReloads`), the break counters
   (`adBreak`, `breakStartedAt`, `bystanderRefreshes`, `adUiReloads`, `adFreePlayer`, `probedAt`), `fetches` and
   `masters`) outlives master playlists: each new master of a channel replaces `info`, and `avcMaster` when it has HEVC variants (a master without any, such as the picture-by-picture player's, keeps the old one), but keeps
   `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
@@ -172,7 +172,9 @@ source and sets the configuration global before it runs.
   reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. If it fires once more after the last
   reload (the stream most likely ended during the break), the break is ended as when the player moves to another
-  channel (see below): `ad-end`, no `reload-player`. It is stopped when the break ends.
+  channel (see below): `ad-end`, no `reload-player`. It is stopped when the break ends. While a media playlist request
+  of the channel is still being answered (`pending`, as during a slow search for an ad-free source), it does nothing
+  and is re-armed: the player waits on the hook, it is not stalled.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
   refresh (or `ad-shown` once, when its ads are left in), then `ad-end` once the playlist of a player that had ads in the break has no ad markers or `adsOver` says its ads
   are over, or after `BYSTANDER_REFRESHES` (see above). When `adsOver` ends the break, the playlist is still served as
