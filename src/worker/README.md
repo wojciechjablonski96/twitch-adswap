@@ -203,6 +203,9 @@ source and sets the configuration global before it runs.
 - The `message` listener calls `stopImmediatePropagation()` on every message with a string `__adswap` field, so these
   messages never reach Twitch's own worker code (it must be registered before Twitch's listener).
 - Only live streams are handled: the access token query is sent with `isLive: true`, `isVod: false`.
+- The fetch hook never breaks the player: if handling a master or media playlist throws, the error is logged
+  (`master playlist: error` or `player #<n>: error`) and the player gets the playlist as Twitch served it. A failed
+  or refused request is passed on as it is. A `postMessage` that throws (log, capture or event) is dropped.
 
 ## Side Effects
 

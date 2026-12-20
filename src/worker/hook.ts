@@ -205,8 +205,17 @@ interface ChannelState {
 
 export function installWorkerHook(scope: WorkerScope, config: Config): void {
     const realFetch = scope.fetch.bind(scope);
+    // A message the page cannot take (the page gone, a value that cannot be cloned) must not break the fetch that
+    // sends it: it is dropped.
+    const post = (message: unknown) => {
+        try {
+            scope.postMessage(message);
+        } catch {
+            // Nothing to report it to: the log goes through here too.
+        }
+    };
     // The page keeps the worker's debug lines with its own.
-    const log = createLogger('[AdSwap/worker]', config.debug, (line) => scope.postMessage({ __adswap: 'log', line }));
+    const log = createLogger('[AdSwap/worker]', config.debug, (line) => post({ __adswap: 'log', line }));
     const channels = new Map<string, ChannelState>();
     const masterByMediaUrl = new Map<string, { channel: string; master: MasterPlaylist }>();
     let gqlHeaders: GqlHeaders = {};
@@ -214,10 +223,10 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     // Logged once each, to spot a new kind of ad Twitch might mark with a class of its own.
     const seenClasses = new Set<string>();
     const capture: CaptureRecorder | null = config.capture
-        ? createPlaylistCapture((playlist) => scope.postMessage({ __adswap: 'capture', playlist } as CaptureMessage))
+        ? createPlaylistCapture((playlist) => post({ __adswap: 'capture', playlist } as CaptureMessage))
         : null;
 
-    const notify = (event: WorkerEvent) => scope.postMessage(event);
+    const notify = (event: WorkerEvent) => post(event);
     const { findCleanPlaylist, fetchBackupPlaylist } = createBackupFinder({
         config,
         fetch: realFetch,
@@ -805,7 +814,14 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         if (master) {
             const res = await realFetch(input, init);
             if (!res.ok) return res;
-            return textResponse(res, registerMaster(url, master[1]!.toLowerCase(), await res.text()));
+            const raw = await res.text();
+            try {
+                return textResponse(res, registerMaster(url, master[1]!.toLowerCase(), raw));
+            } catch (err) {
+                // A bug here must not break the stream: the player gets the original playlist.
+                log('master playlist: error', err);
+                return textResponse(res, raw);
+            }
         }
 
         // Media playlist of a known stream (refreshed every ~2 seconds).
@@ -816,45 +832,51 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             if (!res.ok) return res;
             media.master.lastFetch = ++state.fetches;
             const raw = await res.text();
-            if (config.debug) logNewClasses(media.master, raw);
-            capture?.({
-                player: media.master.id,
-                channel: media.channel,
-                url,
-                at: Date.now(),
-                ads: hasAds(raw, config.adMarkers),
-                text: raw,
-            });
-            // Twitch's side-by-side ad (the stream shrunk into a corner beside an ad) goes, before anything reads the
-            // playlist: the stream itself is live, so it is no ad break either.
-            const text = removeSideAds(raw);
-            const sideAd = text.length !== raw.length;
-            if (sideAd && !media.master.sideAd) log(`player #${media.master.id}: side-by-side ad range removed`);
-            media.master.sideAd = sideAd;
-            let out = text;
             try {
-                out = await processMediaPlaylist(url, state, media.master, text, requested !== url);
-                if (!media.master.holding) media.master.heldSince = null;
-                reportAdFreePlayer(state);
+                if (config.debug) logNewClasses(media.master, raw);
+                capture?.({
+                    player: media.master.id,
+                    channel: media.channel,
+                    url,
+                    at: Date.now(),
+                    ads: hasAds(raw, config.adMarkers),
+                    text: raw,
+                });
+                // Twitch's side-by-side ad (the stream shrunk into a corner beside an ad) goes, before anything reads the
+                // playlist: the stream itself is live, so it is no ad break either.
+                const text = removeSideAds(raw);
+                const sideAd = text.length !== raw.length;
+                if (sideAd && !media.master.sideAd) log(`player #${media.master.id}: side-by-side ad range removed`);
+                media.master.sideAd = sideAd;
+                let out = text;
+                try {
+                    out = await processMediaPlaylist(url, state, media.master, text, requested !== url);
+                    if (!media.master.holding) media.master.heldSince = null;
+                    reportAdFreePlayer(state);
+                } catch (err) {
+                    // A bug here must not break the stream: the player gets the original playlist.
+                    log(`player #${media.master.id}: error`, err);
+                }
+                out = renumber(out, media.master.sequence);
+                if (config.debug) traceFetch(media.master, url, out);
+                if (media.master.served !== media.master.serving) {
+                    media.master.served = media.master.serving;
+                    log(`player #${media.master.id} served:`, media.master.serving);
+                }
+                media.master.lastLiveSegment = lastLiveSegment(out) ?? media.master.lastLiveSegment;
+                // Another player of the channel during the break: it says nothing about the player with the ads (stalled
+                // or not).
+                if (isBystander(state, media.master)) return textResponse(res, out);
+                state.lastFetch = Date.now();
+                state.stallReloads = 0;
+                if (state.info.inAd) armWatchdog(state);
+                else stopWatchdog(state);
+                return textResponse(res, out);
             } catch (err) {
                 // A bug here must not break the stream: the player gets the original playlist.
                 log(`player #${media.master.id}: error`, err);
+                return textResponse(res, raw);
             }
-            out = renumber(out, media.master.sequence);
-            if (config.debug) traceFetch(media.master, url, out);
-            if (media.master.served !== media.master.serving) {
-                media.master.served = media.master.serving;
-                log(`player #${media.master.id} served:`, media.master.serving);
-            }
-            media.master.lastLiveSegment = lastLiveSegment(out) ?? media.master.lastLiveSegment;
-            // Another player of the channel during the break: it says nothing about the player with the ads (stalled
-            // or not).
-            if (isBystander(state, media.master)) return textResponse(res, out);
-            state.lastFetch = Date.now();
-            state.stallReloads = 0;
-            if (state.info.inAd) armWatchdog(state);
-            else stopWatchdog(state);
-            return textResponse(res, out);
         }
 
         return realFetch(input, init);
