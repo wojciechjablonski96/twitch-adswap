@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { DEFAULT_CONFIG } from '../src/config.ts';
 import { captureGqlHeaders } from '../src/page/gql-headers.ts';
-import { hookWorkerConstructor, type WorkerHookOptions } from '../src/page/worker-hook.ts';
+import { hookWorkerConstructor, WORKER_BLOB_TTL_MS, type WorkerHookOptions } from '../src/page/worker-hook.ts';
 import type { GqlHeaders, WorkerEvent } from '../src/messages.ts';
 
 const GQL_URL = 'https://gql.twitch.tv/gql';
@@ -105,6 +105,7 @@ describe('hookWorkerConstructor', () => {
     function setup(headers: GqlHeaders = {}) {
         const events: WorkerEvent[] = [];
         const logs: unknown[][] = [];
+        const timers: [() => void, number][] = [];
         const win = { Worker: FakeWorker as unknown as typeof Worker };
         const options: WorkerHookOptions = {
             config: DEFAULT_CONFIG,
@@ -112,9 +113,10 @@ describe('hookWorkerConstructor', () => {
             getHeaders: () => headers,
             onEvent: (event) => events.push(event),
             log: (...args: unknown[]) => logs.push(args),
+            later: (run, ms) => timers.push([run, ms]),
         };
         const hook = hookWorkerConstructor(win, options);
-        return { win, hook, events, logs };
+        return { win, hook, events, logs, timers };
     }
 
     test("patches Twitch's player worker and filters our messages", async () => {
@@ -132,6 +134,19 @@ describe('hookWorkerConstructor', () => {
         assert.equal(worker.receive({ other: 'twitch message' }), true);
         assert.equal(worker.receive({ __adswap: 'unknown', channel: 'c' }), false);
         assert.deepEqual(events, [{ __adswap: 'ad-start', channel: 'c' }]);
+    });
+
+    test('frees the patched worker blob once the worker has started', async () => {
+        const { win, timers } = setup();
+        const worker = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        const url = String(worker.url);
+        assert.ok(await (await fetch(url)).text());
+        assert.deepEqual(
+            timers.map(([, ms]) => ms),
+            [WORKER_BLOB_TTL_MS],
+        );
+        timers[0]![0]();
+        await assert.rejects(fetch(url));
     });
 
     test('keeps the playlists the worker captures, and passes them on as no event', () => {
@@ -237,6 +252,7 @@ describe('hookWorkerConstructor', () => {
                 throw new Error('banner broken');
             },
             log: (...args: unknown[]) => logs.push(args),
+            later: () => {},
         });
         const worker = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
         assert.doesNotThrow(() => worker.receive({ __adswap: 'ad-start', channel: 'a' }));
