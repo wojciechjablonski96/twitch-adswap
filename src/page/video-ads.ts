@@ -69,24 +69,32 @@ export function isSeparateAdVideo(video: HTMLVideoElement, doc: Document): boole
  * Twitch may show or play them again), and gives back a video it hid that no longer plays an ad. Returns the check.
  */
 export function hideSeparateVideoAds(doc: Document, log: Logger): () => void {
+    const check = (video: HTMLVideoElement) => {
+        const mark = video.getAttribute(AD_VIDEO_ATTRIBUTE);
+        if (isSeparateAdVideo(video, doc)) {
+            if (mark === null) {
+                video.setAttribute(AD_VIDEO_ATTRIBUTE, video.muted ? 'hidden' : 'muted');
+                log('separate video ad hidden');
+            }
+            if (video.style.getPropertyValue('display') !== 'none') {
+                video.style.setProperty('display', 'none', 'important');
+            }
+            video.muted = true;
+            if (!video.paused) video.pause();
+        } else if (mark !== null) {
+            video.removeAttribute(AD_VIDEO_ATTRIBUTE);
+            video.style.removeProperty('display');
+            if (mark === 'muted') video.muted = false;
+            log('video no longer an ad: shown again');
+        }
+    };
     const sweep = () => {
         for (const video of doc.querySelectorAll('video')) {
-            const mark = video.getAttribute(AD_VIDEO_ATTRIBUTE);
-            if (isSeparateAdVideo(video, doc)) {
-                if (mark === null) {
-                    video.setAttribute(AD_VIDEO_ATTRIBUTE, video.muted ? 'hidden' : 'muted');
-                    log('separate video ad hidden');
-                }
-                if (video.style.getPropertyValue('display') !== 'none') {
-                    video.style.setProperty('display', 'none', 'important');
-                }
-                video.muted = true;
-                if (!video.paused) video.pause();
-            } else if (mark !== null) {
-                video.removeAttribute(AD_VIDEO_ATTRIBUTE);
-                video.style.removeProperty('display');
-                if (mark === 'muted') video.muted = false;
-                log('video no longer an ad: shown again');
+            // One video that throws must not stop the check of the others, nor throw out of the timer.
+            try {
+                check(video);
+            } catch (err) {
+                log('could not check a video:', err);
             }
         }
     };
