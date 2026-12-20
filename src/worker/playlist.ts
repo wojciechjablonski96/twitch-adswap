@@ -207,17 +207,34 @@ function isUrlLine(line: string): boolean {
     return line.trim() !== '' && !line.startsWith('#');
 }
 
+/**
+ * The index of the URL line of the segment whose `#EXTINF` line is at `extinf`, past any tag or blank line between
+ * them, or -1 if the next `#EXTINF` (or the end) comes first.
+ */
+function segmentUrlIndex(lines: string[], extinf: number): number {
+    for (let i = extinf + 1; i < lines.length; i++) {
+        if (isUrlLine(lines[i]!)) return i;
+        if (lines[i]!.startsWith('#EXTINF')) return -1;
+    }
+    return -1;
+}
+
 /** True if the media playlist has at least one segment. */
 export function hasSegments(text: string): boolean {
     return text.split('\n').some((line) => line.startsWith('#EXTINF'));
 }
 
-/** The last live segment of a media playlist (its `#EXTINF` line and URL line), or null if it has none. */
+/**
+ * The last live segment of a media playlist (its `#EXTINF` line, any tag between them and its URL line), or null if it
+ * has none.
+ */
 export function lastLiveSegment(text: string): string | null {
     const lines = text.split('\n');
     for (let i = lines.length - 2; i >= 0; i--) {
         const line = lines[i]!;
-        if (line.startsWith('#EXTINF') && line.includes(',live')) return `${line}\n${lines[i + 1]}`;
+        if (!line.startsWith('#EXTINF') || !line.includes(',live')) continue;
+        const url = segmentUrlIndex(lines, i);
+        if (url !== -1) return lines.slice(i, url + 1).join('\n');
     }
     return null;
 }
@@ -266,7 +283,9 @@ export function renumber(text: string, track: SequenceTrack): string {
     if (!Number.isFinite(first)) return text;
     const segments: string[] = [];
     for (let i = 0; i < lines.length - 1; i++) {
-        if (lines[i]!.startsWith('#EXTINF')) segments.push(lines[i + 1]!.trim());
+        if (!lines[i]!.startsWith('#EXTINF')) continue;
+        const url = segmentUrlIndex(lines, i);
+        if (url !== -1) segments.push(lines[url]!.trim());
     }
     if (segments.length === 0) return text;
 
