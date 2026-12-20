@@ -861,7 +861,7 @@ describe('picture-by-picture player during an ad break', () => {
         PBYP_MEDIA_URL +
         '\n';
 
-    async function withPbyp() {
+    async function withPbyp(hookConfig = config) {
         const scope = fakeScope();
         const pbyp = { hasAds: false, hangs: false };
         const twitchFetch = scope.fetch;
@@ -876,7 +876,7 @@ describe('picture-by-picture player during an ad break', () => {
                 return Promise.resolve(new Response(pbyp.hasAds ? AD_PLAYLIST : CLEAN_PLAYLIST));
             return twitchFetch(input, init);
         };
-        installWorkerHook(scope, config);
+        installWorkerHook(scope, hookConfig);
         await text(scope, USHER_URL);
         await text(scope, MAIN_MEDIA_URL);
         await text(scope, PBYP_USHER_URL);
@@ -942,6 +942,32 @@ describe('picture-by-picture player during an ad break', () => {
         const swaps = scope.events.filter((event) => event === 'ad-swapped').length;
         assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
         assert.equal(scope.events.filter((event) => event === 'ad-swapped').length, swaps);
+    });
+
+    test('a small player given up for no answer is used again once it fetches its playlist again', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 0 });
+        const scope = await withPbyp({ ...config, debug: true });
+        await text(scope, PBYP_MEDIA_URL);
+        scope.twitch.backupHasAds = true;
+        scope.pbyp.hangs = true;
+        let playlist: string | undefined;
+        void text(scope, MAIN_MEDIA_URL).then((answer) => (playlist = answer));
+        for (let tries = 0; playlist === undefined && tries < 3; tries++) {
+            for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+            scope.advance(BACKUP_TIMEOUT_MS);
+            for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+        }
+        assert.ok(playlist !== undefined, 'the main player got no playlist');
+        assert.ok(
+            scope.logs.some((line) => line.includes('no answer in')),
+            'the error is logged',
+        );
+        // The small player answers again: its own fetch shows it is there, and the main player gets its playlist.
+        scope.pbyp.hangs = false;
+        await text(scope, PBYP_MEDIA_URL);
+        t.mock.timers.tick(SEARCH_RETRY_MS);
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.equal(scope.lastEvent?.__adswap, 'ad-swapped');
     });
 
     test('the main player stays on that ad-free playlist after the small player is gone, until the break ends', async () => {

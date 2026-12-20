@@ -151,6 +151,11 @@ interface MasterPlaylist {
      * that player is gone: an older playlist session stays ad-free while a fresh one gets a pre-roll.
      */
     borrowed: MasterPlaylist | null;
+    /**
+     * True once `fromAdFreePlayer` gave up its playlist for no answer (a timeout or a network error). It is put back
+     * among the channel's players when its own player fetches a playlist again, which shows it is still there.
+     */
+    unanswered: boolean;
     /** The numbering of the segments served to its player, whatever playlist they come from (`renumber`). */
     sequence: SequenceTrack;
     /**
@@ -379,6 +384,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             backup: null,
             backupHeight: 0,
             borrowed: null,
+            unanswered: false,
             sequence: createSequenceTrack(),
             lastLiveSegment: null,
             heldSince: null,
@@ -630,14 +636,19 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         for (const other of master.borrowed ? [master.borrowed, ...others] : others) {
             const variant = pickVariant(other.variants, wanted);
             if (!variant) continue;
-            let text: string | null = null;
+            let text: string | null;
             try {
                 text = await withTimeout(timers, async (signal) => {
                     const res = await realFetch(variant.url, { signal });
                     return res.ok ? await res.text() : null;
                 });
-            } catch {
-                // gone, or no answer in time
+            } catch (err) {
+                // No answer in time, or a network error: given up until its own player fetches a playlist again.
+                log(`playlist of player #${other.id} not fetched:`, err);
+                // Not one asked to reload meanwhile: its ads must not hold the break again.
+                other.unanswered = other.reloadAsked === null && state.masters.includes(other);
+                state.masters = state.masters.filter((m) => m !== other);
+                continue;
             }
             if (text === null) {
                 log(`playlist of player #${other.id} gone`);
@@ -950,6 +961,12 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             if (!res.ok) return res;
             media.master.lastFetch = ++state.fetches;
             media.master.seenAt = Date.now();
+            if (media.master.unanswered) {
+                media.master.unanswered = false;
+                if (media.master.reloadAsked === null && !state.masters.includes(media.master)) {
+                    state.masters = [...state.masters, media.master];
+                }
+            }
             const raw = await res.text();
             state.pending++;
             try {

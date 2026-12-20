@@ -129,10 +129,12 @@ source and sets the configuration global before it runs.
   `BYSTANDER_REFRESHES` of the channel) and, up to `MAX_MASTERS` (4), gone ones whose last playlist was ad-free. When
   every backup has ads, `fromAdFreePlayer` serves a player the playlist of another master with an ad-free one
   (`MasterPlaylist.borrowed`, tried first on later refreshes), and emits `ad-swapped` with `playerType`
-  `'another player'`. That request has the same `BACKUP_TIMEOUT_MS` limit (`withTimeout`): a playlist that does not come
-  in time counts as gone, so the master is dropped and the next source is tried. Once the break is over, a borrowing
-  player goes back to its own playlist, with no reload. A break does not end while another playing master had ads in it
-  (`otherPlayerHasAds`).
+  `'another player'`. That request has the same `BACKUP_TIMEOUT_MS` limit (`withTimeout`): an error answer drops the
+  master as gone. A playlist that does not come in time, or a network error, is logged
+  (`playlist of player #<id> not fetched:`) and the master is dropped, marked `unanswered`. It is put back in `masters`
+  when its own player fetches a media playlist again, unless a reload was asked for it (`reloadAsked`). Either way the
+  next source is tried. Once the break is over, a borrowing player goes back to its own playlist, with no reload. A
+  break does not end while another playing master had ads in it (`otherPlayerHasAds`).
 - Every media playlist served goes through `renumber` (`MasterPlaylist.sequence`): sources have their own
   `#EXT-X-MEDIA-SEQUENCE`, and a player served a lower number than before stalls for good. A segment URL already
   served keeps its number; a new source continues after the last number served.
