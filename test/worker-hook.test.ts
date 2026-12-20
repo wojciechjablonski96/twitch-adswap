@@ -8,6 +8,7 @@ import {
     installWorkerHook,
     MAX_HEVC_RESTORES,
     MAX_HOLD_MS,
+    MAX_MASTERS,
     MAX_RELOAD_ASKS,
     MAX_STALL_RELOADS,
     PRE_ROLL_WINDOW_MS,
@@ -888,6 +889,12 @@ describe('picture-by-picture player during an ad break', () => {
         scope.fetch = (input, init) => {
             const url = String(input);
             if (url === PBYP_USHER_URL) return Promise.resolve(new Response(PBYP_MASTER));
+            // Other players of the channel, loaded but not (yet) fetching.
+            const extra = /sig=extra(\d+)/.exec(url)?.[1];
+            if (extra !== undefined)
+                return Promise.resolve(
+                    new Response(PBYP_MASTER.replace(PBYP_MEDIA_URL, `https://weaver/extra${extra}.m3u8`)),
+                );
             if (url === PBYP_MEDIA_URL && pbyp.hangs)
                 return new Promise((_, reject) =>
                     init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)),
@@ -1048,6 +1055,20 @@ describe('picture-by-picture player during an ad break', () => {
         assert.ok(scope.twitch.requests.length > backupRequests + 3);
         assert.ok(!scope.events.includes('ad-end') && !scope.events.includes('reload-player'));
         // Then the small player's.
+        scope.pbyp.hasAds = false;
+        await text(scope, PBYP_MEDIA_URL);
+        assert.deepEqual(scope.events.slice(-1), ['ad-end']);
+    });
+
+    test('it is kept while it plays its ads, however many players load after it', async () => {
+        const scope = await withPbyp();
+        scope.pbyp.hasAds = true;
+        await text(scope, PBYP_MEDIA_URL);
+        for (let i = 0; i <= MAX_MASTERS; i++) await text(scope, USHER_URL.replace('sig=orig', `sig=extra${i}`));
+        // The main player's ads are over first: the break goes on until the small player's are.
+        scope.twitch.mainHasAds = false;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.ok(!scope.events.includes('ad-end'));
         scope.pbyp.hasAds = false;
         await text(scope, PBYP_MEDIA_URL);
         assert.deepEqual(scope.events.slice(-1), ['ad-end']);

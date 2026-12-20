@@ -125,7 +125,7 @@ source and sets the configuration global before it runs.
   as long as the backup answers (`ownOrBackup`; two failures in a row clear it and emit `reload-player`), unless its
   variant is lower than the one the player asks (`MasterPlaylist.backupHeight`, see (d) below). The debug log names
   the height of the backup variant actually served, not the one asked.
-- `ChannelState.masters` keeps the masters whose players still fetch (`isPlaying`: a request in the last
+- `ChannelState.masters` keeps every master whose player still fetches (`isPlaying`: a request in the last
   `BYSTANDER_REFRESHES` of the channel) and, up to `MAX_MASTERS` (4), gone ones whose last playlist was ad-free. When
   every backup has ads, `fromAdFreePlayer` serves a player the playlist of another master with an ad-free one
   (`MasterPlaylist.borrowed`, tried first on later refreshes), and emits `ad-swapped` with `playerType`
