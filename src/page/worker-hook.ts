@@ -53,6 +53,15 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
 
     const headersMessage = (headers: GqlHeaders): HeadersMessage => ({ __adswap: 'headers', headers });
 
+    /** Hands an event to the page. An error there is logged: it must never reach Twitch's worker code. */
+    function emit(event: WorkerEvent): void {
+        try {
+            onEvent(event);
+        } catch (err) {
+            log('could not handle a worker event:', event.__adswap, err);
+        }
+    }
+
     /** Returns the URL of a patched copy of Twitch's player worker, or null to leave it alone. */
     function patchedWorkerUrl(scriptURL: string | URL): string | null {
         const url = String(scriptURL);
@@ -89,7 +98,7 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
                 else if (event.data.__adswap !== 'reload-player' && event.data.__adswap !== 'ad-free-player') {
                     this.#inAd.add(event.data.channel);
                 }
-                onEvent(event.data);
+                emit(event.data);
             });
             const headers = getHeaders();
             if (Object.keys(headers).length) this.postMessage(headersMessage(headers));
@@ -99,7 +108,7 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
         override terminate(): void {
             hooked.delete(this);
             super.terminate();
-            for (const channel of this.#inAd) onEvent({ __adswap: 'ad-end', channel });
+            for (const channel of this.#inAd) emit({ __adswap: 'ad-end', channel });
             this.#inAd.clear();
         }
     }

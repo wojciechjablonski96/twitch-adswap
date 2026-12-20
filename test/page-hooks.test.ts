@@ -198,6 +198,28 @@ describe('hookWorkerConstructor', () => {
         assert.equal(events.length, 1);
     });
 
+    test('a page handler that throws is logged, and never reaches Twitch', () => {
+        const logs: unknown[][] = [];
+        const win = { Worker: FakeWorker as unknown as typeof Worker };
+        hookWorkerConstructor(win, {
+            config: DEFAULT_CONFIG,
+            workerCode: '/* adswap */',
+            getHeaders: () => ({}),
+            onEvent: () => {
+                throw new Error('banner broken');
+            },
+            log: (...args: unknown[]) => logs.push(args),
+        });
+        const worker = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        assert.doesNotThrow(() => worker.receive({ __adswap: 'ad-start', channel: 'a' }));
+        assert.doesNotThrow(() => worker.receive({ __adswap: 'ad-start', channel: 'b' }));
+        assert.doesNotThrow(() => worker.terminate());
+        assert.equal(worker.terminated, true);
+        // Both channels still get their ad-end, the second after the first has thrown.
+        const failed = logs.filter(([line]) => line === 'could not handle a worker event:').map(([, type]) => type);
+        assert.deepEqual(failed, ['ad-start', 'ad-start', 'ad-end', 'ad-end']);
+    });
+
     test('cannot be undone by reassigning Worker', () => {
         const { win } = setup();
         const hooked = win.Worker;

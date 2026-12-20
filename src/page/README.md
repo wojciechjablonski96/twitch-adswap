@@ -134,7 +134,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `globalThis.__adswapLog`, with the page's own debug lines) and a `capture` message's playlist to `recordCapture`;
   other AdSwap messages are dropped. Each patched worker tracks the channels
   with a break in progress (from `ad-start` / `ad-swapped` / `ad-stripped` / `ad-shown` to `ad-end`; `ad-free-player` and `reload-player` change nothing); when it is terminated,
-  `onEvent` receives an `ad-end` for each of them, so the banner never outlives its worker.
+  `onEvent` receives an `ad-end` for each of them, so the banner never outlives its worker. An error thrown by
+  `onEvent` is logged (`could not handle a worker event:`) and goes no further: never into Twitch's message dispatch
+  or its `terminate()`.
 - Captured headers are sent to a new patched worker only if at least one is known, and broadcast to all live patched
   workers whenever they change. Workers whose `postMessage` throws, or that are terminated, are dropped from the set.
 - The `fetch` wrapper in `captureGqlHeaders` never throws into the site: header capture errors are swallowed and the
