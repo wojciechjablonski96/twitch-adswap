@@ -180,6 +180,15 @@ test('the backups are all requested at once, not one after the other', async () 
     assert.ok(lastToken < firstPlaylist, 'both tokens are requested before any backup playlist');
 });
 
+test('playlists asked for at once share the token request of each backup', async () => {
+    const scope = await hooked({ backupHasAds: true });
+    await Promise.all([text(scope, MAIN_MEDIA_URL), text(scope, MAIN_MEDIA_URL)]);
+    assert.deepEqual(
+        scope.twitch.gqlBodies.map((body) => body.variables.playerType),
+        ['embed', 'popout'],
+    );
+});
+
 test('once no source was ad-free, the next refreshes look again only after SEARCH_RETRY_MS', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 0 });
     const scope = await hooked({ backupHasAds: true });
