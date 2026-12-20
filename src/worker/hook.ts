@@ -88,6 +88,13 @@ export const PROBE_MS = 10_000;
 export const SEARCH_RETRY_MS = 3000;
 /** Pre-rolls after such reloads before a channel stays where the break left it until the page is reloaded. */
 export const MAX_HEVC_RESTORES = 3;
+/**
+ * A player asked to reload that still fetches the media playlists of the same master this long after is not reloaded
+ * (the page skipped it: paused, or the player not found): it is asked again.
+ */
+export const RELOAD_RETRY_MS = 10_000;
+/** Reloads asked for one player (one master playlist) before it is left as it is. */
+export const MAX_RELOAD_ASKS = 3;
 
 /** The token fields of a master playlist URL that tell the player type and the ads, for the debug log. */
 function describeToken(url: string): string {
@@ -112,6 +119,12 @@ function textResponse(res: Response, text: string): Response {
     headers.delete('content-encoding');
     return new Response(text, { status: res.status, statusText: res.statusText, headers });
 }
+
+/**
+ * Why the worker asked for a reload of a player: moved to the H.264 variants for a break (`hevc`), its backup lost
+ * (`backup-lost`), back on the HEVC variants (`restore-hevc`) or off a lower-quality backup (`leave-backup`) after one.
+ */
+type ReloadReason = 'hevc' | 'backup-lost' | 'restore-hevc' | 'leave-backup';
 
 /** One master playlist fetch: a player (re)loading the channel. */
 interface MasterPlaylist {
@@ -169,6 +182,14 @@ interface MasterPlaylist {
     noAdFreeAt: number;
     /** `Date.now()` when the master was registered or its player last asked for a media playlist (`GONE_MS`). */
     seenAt: number;
+    /**
+     * The last reload asked for its player (`reload`): when, and in which part of the channel's breaks (the break
+     * number, and whether it was during or after it). It is asked again while its player still fetches (`RELOAD_RETRY_MS`)
+     * in that same part, once a break starts or ends the reason for it may be gone. Null when none is pending.
+     */
+    reloadAsked: { at: number; adBreak: number; inAd: boolean; reason: ReloadReason } | null;
+    /** Reloads asked for its player (`MAX_RELOAD_ASKS`). */
+    reloadAsks: number;
 }
 
 /** Per-channel state that outlives a master playlist, which the player fetches again on every reload. */
@@ -190,6 +211,11 @@ interface ChannelState {
     lastFetch: number;
     /** Fires when the player stops fetching media playlists during an ad break. */
     watchdog: unknown;
+    /**
+     * Media playlist requests of the channel still being answered: a player that waits on one (a slow search for an
+     * ad-free source) is not stalled.
+     */
+    pending: number;
     /** Reloads sent since the last media playlist request. */
     stallReloads: number;
     /** Counts ad breaks, to tell the players that had ads in the current one. */
@@ -272,6 +298,11 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         state.watchdog = scope.setTimeout(() => {
             state.watchdog = null;
             if (!state.info.inAd) return;
+            // The player is waiting on us: wait again. The answer arms the watchdog afresh.
+            if (state.pending > 0) {
+                armWatchdog(state);
+                return;
+            }
             if (state.stallReloads >= MAX_STALL_RELOADS) {
                 // Still silent after every reload: the stream most likely ended during the break. End the break, or
                 // its banner would stay up over the offline screen.
@@ -320,6 +351,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             swappedPlayer: null,
             lastFetch: 0,
             watchdog: null,
+            pending: 0,
             stallReloads: 0,
             adBreak: 0,
             bystanderRefreshes: 0,
@@ -357,6 +389,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             adBreak: -1,
             noAdFreeAt: -Infinity,
             seenAt: Date.now(),
+            reloadAsked: null,
+            reloadAsks: 0,
         };
         // Players gone with an ad-free playlist are kept: their playlist can stand in for a new player's ads.
         state.masters = [
@@ -456,9 +490,58 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     }
 
     /** Asks for a reload of the player of `master`, whose ads then no longer hold the break. */
-    function reload(state: ChannelState, master: MasterPlaylist): void {
+    function reload(state: ChannelState, master: MasterPlaylist, reason: ReloadReason): void {
         state.masters = state.masters.filter((m) => m !== master);
+        master.reloadAsked = { at: Date.now(), adBreak: state.adBreak, inAd: state.info.inAd, reason };
+        master.reloadAsks++;
         notify({ __adswap: 'reload-player', channel: state.info.channel });
+    }
+
+    /**
+     * A player asked to reload `RELOAD_RETRY_MS` ago that still fetches the playlists of the same master was not
+     * reloaded (the page skips a paused player, or does not find it): asks again, up to `MAX_RELOAD_ASKS` in all. Not
+     * once a break started or ended since, nor once its reason no longer holds (`stillNeeded`).
+     */
+    function retryReload(
+        state: ChannelState,
+        master: MasterPlaylist,
+        wanted: Variant | undefined,
+        wantsHevc: boolean,
+    ): void {
+        const asked = master.reloadAsked;
+        if (asked === null || Date.now() - asked.at < RELOAD_RETRY_MS) return;
+        if (
+            master.reloadAsks >= MAX_RELOAD_ASKS ||
+            asked.adBreak !== state.adBreak ||
+            asked.inAd !== state.info.inAd ||
+            !stillNeeded(state, master, asked.reason, wanted, wantsHevc)
+        ) {
+            master.reloadAsked = null;
+            return;
+        }
+        log(`player #${master.id} was not reloaded (${asked.reason}): asking again`);
+        reload(state, master, asked.reason);
+    }
+
+    /** True while the reason for a reload of the player of `master` still holds, on its current request. */
+    function stillNeeded(
+        state: ChannelState,
+        master: MasterPlaylist,
+        reason: ReloadReason,
+        wanted: Variant | undefined,
+        wantsHevc: boolean,
+    ): boolean {
+        switch (reason) {
+            case 'hevc':
+                return wanted !== undefined && isHevc(wanted.codecs) && state.useAvcMaster;
+            case 'backup-lost':
+                // Not once it was moved to another backup or another player's playlist.
+                return master.backup === null && master.borrowed === null;
+            case 'restore-hevc':
+                return wantsHevc && !state.useAvcMaster;
+            case 'leave-backup':
+                return shouldLeaveBackup(master, wanted);
+        }
     }
 
     /**
@@ -524,7 +607,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         if (backup === null) {
             log('backup lost:', type);
             master.backup = null;
-            reload(state, master);
+            reload(state, master, 'backup-lost');
             return text;
         }
         master.backupHeight = backup.height;
@@ -625,6 +708,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             );
         }
         const wanted = master.variants.find((v) => v.url === url);
+        // Not on an ad-free refresh during a break, which may end it: the reload would only bring a pre-roll.
+        if (ads || !info.inAd) retryReload(state, master, wanted, wantsHevc);
         if (!ads) {
             // During some ads Twitch plays the channel in a small picture-by-picture player too, ad-free: its
             // refreshes must not end the break of the main player.
@@ -662,7 +747,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 log(`player #${master.id}: no ad for a while, reloading it on the HEVC variants`);
                 state.useAvcMaster = false;
                 state.restoredAt = Date.now();
-                reload(state, master);
+                reload(state, master, 'restore-hevc');
                 return ownOrBackup(state, master, wanted, text);
             }
             // Checked once the backup variant for this request is known: Twitch's automatic quality can move the
@@ -674,7 +759,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                     `(${master.backupHeight}p, asks ${wanted?.height}p)`,
                 );
                 state.restoredAt = Date.now();
-                reload(state, master);
+                reload(state, master, 'leave-backup');
             }
             return served;
         }
@@ -730,7 +815,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             if (!state.useAvcMaster) {
                 log(`player #${master.id} plays HEVC: reloading it on the H.264 variants`);
                 state.useAvcMaster = true;
-                reload(state, master);
+                reload(state, master, 'hevc');
             }
             // Until the reload lands, splicing H.264 into the HEVC player would turn the video black: strip instead.
             return strip(state, master, text);
@@ -768,7 +853,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 log('backup lost:', swapped);
                 master.backup = null;
                 if (state.swappedPlayer === swapped) state.swappedPlayer = null;
-                reload(state, master);
+                reload(state, master, 'backup-lost');
                 master.serving = 'original';
                 return strip(state, master, text);
             }
@@ -866,6 +951,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             media.master.lastFetch = ++state.fetches;
             media.master.seenAt = Date.now();
             const raw = await res.text();
+            state.pending++;
             try {
                 if (config.debug) logNewClasses(media.master, raw);
                 capture?.({
@@ -910,6 +996,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 // A bug here must not break the stream: the player gets the original playlist.
                 log(`player #${media.master.id}: error`, err);
                 return textResponse(res, raw);
+            } finally {
+                state.pending--;
             }
         }
 

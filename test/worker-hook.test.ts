@@ -8,9 +8,11 @@ import {
     installWorkerHook,
     MAX_HEVC_RESTORES,
     MAX_HOLD_MS,
+    MAX_RELOAD_ASKS,
     MAX_STALL_RELOADS,
     PRE_ROLL_WINDOW_MS,
     PROBE_MS,
+    RELOAD_RETRY_MS,
     SEARCH_RETRY_MS,
     STALL_TIMEOUT_MS,
 } from '../src/worker/hook.ts';
@@ -349,6 +351,68 @@ test('on an HEVC stream the player is reloaded on H.264 variants for the ad brea
     await text(scope, MAIN_MEDIA_URL);
     assert.deepEqual(scope.events.slice(-1), ['ad-end']);
     assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
+});
+
+test('a reload the page did not carry out is asked again while the player fetches its old playlists', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 0 });
+    const scope = fakeScope();
+    const twitchFetch = scope.fetch;
+    scope.fetch = (input, init) =>
+        String(input).includes('sig=orig') ? Promise.resolve(new Response(HEVC_MASTER)) : twitchFetch(input, init);
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    const reloads = () => scope.events.filter((e) => e === 'reload-player').length;
+
+    // An ad on the HEVC variant: a reload to the H.264 variants is asked, but the player is not reloaded (paused, or
+    // not found by the page). It keeps fetching its HEVC playlist.
+    await text(scope, HEVC_MEDIA_URL);
+    assert.equal(reloads(), 1);
+    t.mock.timers.tick(RELOAD_RETRY_MS - 1);
+    await text(scope, HEVC_MEDIA_URL);
+    assert.equal(reloads(), 1);
+    t.mock.timers.tick(1);
+    await text(scope, HEVC_MEDIA_URL);
+    assert.equal(reloads(), 2);
+
+    // Asked a few times at most.
+    for (let i = 0; i < MAX_RELOAD_ASKS * 2; i++) {
+        t.mock.timers.tick(RELOAD_RETRY_MS);
+        await text(scope, HEVC_MEDIA_URL);
+    }
+    assert.equal(reloads(), MAX_RELOAD_ASKS);
+});
+
+test('a reload asked during a break is not asked again once the break is over', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 0 });
+    const scope = fakeScope();
+    const twitchFetch = scope.fetch;
+    scope.fetch = (input, init) =>
+        String(input).includes('sig=orig') ? Promise.resolve(new Response(HEVC_MASTER)) : twitchFetch(input, init);
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    await text(scope, HEVC_MEDIA_URL);
+    // The player was not reloaded, and the ad is over: it no longer needs the H.264 variants.
+    scope.twitch.mainHasAds = false;
+    await text(scope, HEVC_MEDIA_URL);
+    t.mock.timers.tick(RELOAD_RETRY_MS);
+    await text(scope, HEVC_MEDIA_URL);
+    assert.equal(scope.events.filter((e) => e === 'reload-player').length, 1);
+});
+
+test('a reload for a lost backup is not asked again once the player is on a new backup', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 0 });
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    scope.twitch.backupFails = true;
+    await text(scope, MAIN_MEDIA_URL);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'reload-player', 'ad-stripped']);
+    // The player was not reloaded, and a backup answers again: the player moves to it.
+    scope.twitch.backupFails = false;
+    await text(scope, MAIN_MEDIA_URL);
+    assert.equal(scope.lastEvent?.__adswap, 'ad-swapped');
+    t.mock.timers.tick(RELOAD_RETRY_MS);
+    await text(scope, MAIN_MEDIA_URL);
+    assert.equal(scope.events.filter((e) => e === 'reload-player').length, 1);
 });
 
 test('a second master without HEVC variants keeps the H.264 copy of the HEVC one', async () => {
@@ -999,6 +1063,39 @@ describe('stall watchdog', () => {
         scope.advance(STALL_TIMEOUT_MS * 10);
         assert.equal(scope.events.filter((e) => e === 'reload-player').length, reloads);
         assert.ok(scope.events.every((e, i) => e !== 'reload-player' || scope.events[i - 1] === 'ad-end'));
+    });
+
+    test('it does not reload a player that waits on a slow search for an ad-free source', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 0 });
+        const scope = fakeScope({ backupHasAds: true });
+        let hangs = false;
+        const twitchFetch = scope.fetch;
+        scope.fetch = (input, init) =>
+            hangs && !String(input).includes('main')
+                ? new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))
+                : twitchFetch(input, init);
+        installWorkerHook(scope, config);
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        scope.advance(SEARCH_RETRY_MS);
+        t.mock.timers.tick(SEARCH_RETRY_MS);
+        // Every backup request now hangs until it is given up: the search outlasts the watchdog.
+        hangs = true;
+        const settled = async () => {
+            for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+        };
+        let playlist: string | undefined;
+        void text(scope, MAIN_MEDIA_URL).then((answer) => (playlist = answer));
+        for (let ms = 0; playlist === undefined && ms < BACKUP_TIMEOUT_MS * 10; ms += 1000) {
+            await settled();
+            scope.advance(1000);
+        }
+        await settled();
+        assert.ok(playlist !== undefined, 'the player got no playlist');
+        assert.ok(!scope.events.includes('reload-player'));
+        // Silent from then on: it is reloaded.
+        scope.advance(STALL_TIMEOUT_MS);
+        assert.equal(scope.lastEvent?.__adswap, 'reload-player');
     });
 
     test('it stops when the player moves to another channel', async () => {
