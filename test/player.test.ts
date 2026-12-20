@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { reloadIfAdUiUp, reloadPlayer, shouldRecoverStall } from '../src/page/player.ts';
+import {
+    AD_UI_CHECK_MS,
+    handleReloadRequest,
+    reloadIfAdUiUp,
+    reloadPlayer,
+    shouldRecoverStall,
+    type ReloadPage,
+} from '../src/page/player.ts';
 
 function fakeTwitchPage({ paused = false, legacyRoot = false, adLabel = false } = {}) {
     const calls: string[] = [];
@@ -120,5 +127,89 @@ describe('shouldRecoverStall', () => {
     test('leaves alone a player in a background tab', () => {
         // Hidden, the player stops by itself: a fresh one would stop again after one playlist, in a loop.
         assert.equal(shouldRecoverStall('somechannel', stalled, page, Number.NEGATIVE_INFINITY, true), false);
+    });
+});
+
+describe('handleReloadRequest', () => {
+    function page(href: string, adLabel = false) {
+        const { doc, calls } = fakeTwitchPage({ adLabel });
+        const timers: { run: () => void; ms: number }[] = [];
+        let breaks = 0;
+        const reloadPage: ReloadPage = {
+            doc,
+            log: noLog,
+            href: () => href,
+            hidden: () => false,
+            lastUserInput: () => Number.NEGATIVE_INFINITY,
+            adBreaks: () => breaks,
+            later: (run, ms) => timers.push({ run, ms }),
+        };
+        return {
+            reloadPage,
+            calls,
+            timers,
+            setHref: (next: string) => (href = next),
+            nextBreak: () => breaks++,
+        };
+    }
+    const reloads = (calls: string[]) => calls.filter((call) => call.startsWith('setSrc')).length;
+
+    test("reloads the player of the request's channel", () => {
+        const { reloadPage, calls } = page('https://www.twitch.tv/somechannel');
+        handleReloadRequest({ __adswap: 'reload-player', channel: 'somechannel' }, reloadPage);
+        assert.equal(reloads(calls), 1);
+    });
+
+    test('leaves the player alone when the request is for another channel', () => {
+        const { reloadPage, calls, timers } = page('https://www.twitch.tv/other', true);
+        handleReloadRequest({ __adswap: 'reload-player', channel: 'somechannel' }, reloadPage);
+        handleReloadRequest({ __adswap: 'reload-player', channel: 'somechannel', ifAdUi: true }, reloadPage);
+        for (const timer of timers) timer.run();
+        assert.equal(reloads(calls), 0);
+    });
+
+    test('checks the ad UI later, unless the user moved to another channel or a new break started', () => {
+        const { reloadPage, calls, timers, setHref, nextBreak } = page('https://www.twitch.tv/somechannel', true);
+        const request = { __adswap: 'reload-player', channel: 'somechannel', ifAdUi: true } as const;
+        handleReloadRequest(request, reloadPage);
+        assert.deepEqual(
+            timers.map((timer) => timer.ms),
+            [AD_UI_CHECK_MS],
+        );
+        timers[0]!.run();
+        assert.equal(reloads(calls), 1);
+
+        handleReloadRequest(request, reloadPage);
+        setHref('https://www.twitch.tv/other');
+        timers[1]!.run();
+        handleReloadRequest(request, reloadPage);
+        setHref('https://www.twitch.tv/somechannel');
+        nextBreak();
+        timers[2]!.run();
+        assert.equal(reloads(calls), 1);
+    });
+
+    test('reloads on pages that name no channel: the front page carousel, the mini-player of other pages', () => {
+        for (const href of [
+            'https://www.twitch.tv/',
+            'https://www.twitch.tv/directory/category/just-chatting',
+            'https://www.twitch.tv/following',
+            'https://www.twitch.tv/popout/SomeChannel/chat',
+            'https://player.twitch.tv/?channel=SomeChannel',
+        ]) {
+            const { reloadPage, calls } = page(href);
+            handleReloadRequest({ __adswap: 'reload-player', channel: 'somechannel' }, reloadPage);
+            assert.equal(reloads(calls), 1, href);
+        }
+    });
+
+    test('a stalled player is reloaded, even paused, only on its channel', () => {
+        const stalled = { __adswap: 'reload-player', channel: 'somechannel', stalledSince: 1000 } as const;
+        const own = page('https://www.twitch.tv/somechannel');
+        handleReloadRequest(stalled, own.reloadPage);
+        assert.equal(reloads(own.calls), 1);
+        const other = page('https://www.twitch.tv/other');
+        handleReloadRequest(stalled, other.reloadPage);
+        assert.equal(reloads(other.calls), 0);
     });
 });

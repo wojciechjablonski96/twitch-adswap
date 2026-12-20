@@ -13,11 +13,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `globalThis.__twitchAdSwapInstalled` is not set. Uses `DEFAULT_CONFIG` overridden by `localStorage` flags
   ([`../config.ts`](../config.ts)): `debug` on with `debugFlagSet` (`adswapDebug = '1'`), `prerollSwap` off with
   `prerollSwapOn` (`adswapPrerollSwap = '0'`), `capture` on with `captureFlagSet` (`adswapCapture = '1'`). Wires `captureGqlHeaders` to
-  `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. On `reload-player` it calls `reloadPlayer(document, log)` and does not update the banner itself (the
-  picture-by-picture mirror stops, and removes its banner if it was showing); when the
-  event has `ifAdUi`, it calls `reloadIfAdUiUp(document, log)` after `AD_UI_CHECK_MS`, unless an `ad-start` came in
-  between; when the event has `stalledSince`, it calls `reloadPlayer(document, log, { force: true })` only if `shouldRecoverStall` accepts
-  it, given `document.hidden` (the time of the last `pointerdown` / `keydown` on the page is tracked for this). On
+  `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. On `reload-player` it calls `handleReloadRequest` (see `player.ts`) and does not update the banner itself (the
+  picture-by-picture mirror stops, and removes its banner if it was showing). On
   `ad-free-player` it does nothing more. On
   every other `WorkerEvent` it logs `ad-start` / `ad-end`, updates the banner and hides or shows Twitch's ad notice
   (`hidesTwitchAdUi`). Every event also goes to the picture-by-picture mirror (`createPbypMirror`), which sets the
@@ -115,8 +112,21 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   - `reloadIfAdUiUp(doc: Document, log: Logger): boolean` (called `AD_UI_CHECK_MS` = 5 s after an ad cut short):
     calls `reloadPlayer(doc, log)` only if Twitch's ad label (`[data-a-target="video-ad-label"]`) is still in the page,
     hidden by CSS or not, and logs either way. Returns true if a reload started.
+  - `playsChannel(channel, href): boolean`: true if `href` names `channel` (its `channel` query parameter or a path
+    segment, case ignored).
+  - `namesOtherChannel(channel, href): boolean`: true if `href` names a channel other than `channel`: its `channel`
+    query parameter, the second segment of a `/popout/`, `/moderator/` or `/embed/` path, or the first path segment
+    of a channel page. The front page and the pages in `NOT_CHANNEL_PATHS` (`/directory`, `/following`, `/search`,
+    ...) name no channel: the front page carousel and the mini-player there can show any channel.
+  - `handleReloadRequest(event, page: ReloadPage): void` carries out a `reload-player` event. `ReloadPage` gives the
+    document, the logger, and getters for `location.href`, `document.hidden`, the last `pointerdown` / `keydown` time
+    and the number of `ad-start` seen, plus a `setTimeout`. Without `stalledSince` it calls `reloadPlayer`, unless
+    the page names another channel (`namesOtherChannel`, logged as `reload for another channel left alone:`); with
+    `ifAdUi` it calls `reloadIfAdUiUp` after `AD_UI_CHECK_MS`, unless an `ad-start` came in between or the page now
+    names another channel; with `stalledSince` it calls `reloadPlayer(doc, log, { force: true })` only if
+    `shouldRecoverStall` accepts it.
   - `shouldRecoverStall(channel, stalledSince, href, lastUserInput, pageHidden): boolean`: true if `href` plays
-    `channel` (its `channel` query parameter or a path segment, case ignored), `pageHidden` is false (in a background
+    `channel` (`playsChannel`), `pageHidden` is false (in a background
     tab the player stops by itself, and a fresh one stops again after one playlist: reloading it would loop) and
     `lastUserInput` is not between 1 s before and 3 s after `stalledSince` (a user input then means the user paused
     the player).

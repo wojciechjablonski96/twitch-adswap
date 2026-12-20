@@ -13,7 +13,7 @@ import {
 } from './banner.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
 import { createPbypMirror, PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
-import { AD_UI_CHECK_MS, reloadIfAdUiUp, reloadPlayer, shouldRecoverStall } from './player.ts';
+import { handleReloadRequest, type ReloadPage } from './player.ts';
 import { hideSeparateVideoAds } from './video-ads.ts';
 import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
 
@@ -52,6 +52,16 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     // Ad breaks seen, so a check of Twitch's ad UI left over from one break is dropped once the next one starts.
     let adBreaks = 0;
 
+    const reloadPage: ReloadPage = {
+        doc: document,
+        log,
+        href: () => location.href,
+        hidden: () => document.hidden,
+        lastUserInput: () => lastUserInput,
+        adBreaks: () => adBreaks,
+        later: (run, ms) => setTimeout(run, ms),
+    };
+
     let workerHook: WorkerHook | null = null;
     const getHeaders = captureGqlHeaders(globalThis, (headers) => workerHook?.broadcastHeaders(headers));
 
@@ -64,17 +74,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
             mirrorPbyp(event);
             if (event.__adswap === 'ad-free-player') return;
             if (event.__adswap === 'reload-player') {
-                if (event.ifAdUi) {
-                    const breakAtRequest = adBreaks;
-                    setTimeout(() => {
-                        if (adBreaks === breakAtRequest) reloadIfAdUiUp(document, log);
-                    }, AD_UI_CHECK_MS);
-                } else if (event.stalledSince === undefined) reloadPlayer(document, log);
-                else if (
-                    shouldRecoverStall(event.channel, event.stalledSince, location.href, lastUserInput, document.hidden)
-                ) {
-                    reloadPlayer(document, log, { force: true });
-                } else log('stalled player left alone (paused by the user, background tab, or another channel)');
+                handleReloadRequest(event, reloadPage);
                 return;
             }
             if (event.__adswap === 'ad-start') {
