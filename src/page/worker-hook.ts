@@ -49,7 +49,7 @@ function readBlobSync(url: string): string {
 export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, options: WorkerHookOptions): WorkerHook {
     const { config, workerCode, getHeaders, onEvent, log } = options;
     const RealWorker = win.Worker;
-    const hooked = new Set<Worker>();
+    const hooked = new Set<AdSwapWorker>();
 
     const headersMessage = (headers: GqlHeaders): HeadersMessage => ({ __adswap: 'headers', headers });
 
@@ -105,10 +105,19 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
             log('player worker hooked');
         }
 
+        /** Whether a live patched worker still has a break in progress on this channel. */
+        static #inBreak(channel: string): boolean {
+            for (const worker of hooked) if (worker.#inAd.has(channel)) return true;
+            return false;
+        }
+
         override terminate(): void {
             hooked.delete(this);
             super.terminate();
-            for (const channel of this.#inAd) emit({ __adswap: 'ad-end', channel });
+            for (const channel of this.#inAd) {
+                // On a player reload the new worker starts before the old one goes: its break is still on.
+                if (!AdSwapWorker.#inBreak(channel)) emit({ __adswap: 'ad-end', channel });
+            }
             this.#inAd.clear();
         }
     }

@@ -198,6 +198,34 @@ describe('hookWorkerConstructor', () => {
         assert.equal(events.length, 1);
     });
 
+    test('a terminated worker does not end a break that a newer worker of the channel still has', () => {
+        const { win, events } = setup();
+        // On a player reload Twitch starts the new worker before it terminates the old one.
+        const old = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        old.receive({ __adswap: 'ad-start', channel: 'a' });
+        old.receive({ __adswap: 'ad-start', channel: 'b' });
+        const fresh = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        fresh.receive({ __adswap: 'ad-start', channel: 'a' });
+        events.length = 0;
+        old.terminate();
+        assert.deepEqual(events, [{ __adswap: 'ad-end', channel: 'b' }]);
+        // The break is ended once no worker has it.
+        fresh.terminate();
+        assert.deepEqual(events.at(-1), { __adswap: 'ad-end', channel: 'a' });
+    });
+
+    test('a terminated worker ends its break when the newer worker of the channel has already ended it', () => {
+        const { win, events } = setup();
+        const old = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        old.receive({ __adswap: 'ad-start', channel: 'a' });
+        const fresh = new win.Worker(TWITCH_BLOB) as unknown as FakeWorker;
+        fresh.receive({ __adswap: 'ad-start', channel: 'a' });
+        fresh.receive({ __adswap: 'ad-end', channel: 'a' });
+        events.length = 0;
+        old.terminate();
+        assert.deepEqual(events, [{ __adswap: 'ad-end', channel: 'a' }]);
+    });
+
     test('a page handler that throws is logged, and never reaches Twitch', () => {
         const logs: unknown[][] = [];
         const win = { Worker: FakeWorker as unknown as typeof Worker };
