@@ -13,7 +13,10 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `globalThis.__twitchAdSwapInstalled` is not set. Uses `DEFAULT_CONFIG` overridden by `localStorage` flags
   ([`../config.ts`](../config.ts)): `debug` on with `debugFlagSet` (`adswapDebug = '1'`), `prerollSwap` off with
   `prerollSwapOn` (`adswapPrerollSwap = '0'`), `capture` on with `captureFlagSet` (`adswapCapture = '1'`). Wires `captureGqlHeaders` to
-  `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. On `reload-player` it calls `handleReloadRequest` (see `player.ts`) and does not update the banner itself (the
+  `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. Each UI setup step (banner, ad UI
+  hiders, display ads, separate video ads, picture-by-picture mirror, user input listener) and the GQL header
+  capture (which then gives no headers) runs through `guarded`
+  ([`../log.ts`](../log.ts)): a step that throws is logged and left out, and the Worker hook is still installed. On `reload-player` it calls `handleReloadRequest` (see `player.ts`) and does not update the banner itself (the
   picture-by-picture mirror stops, and removes its banner if it was showing). On
   `ad-free-player` it does nothing more. On
   every other `WorkerEvent` it logs `ad-start` / `ad-end`, updates the banner and hides or shows Twitch's ad notice
@@ -134,6 +137,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 ## Invariants
 
 - The entry point installs at most once per page (`__twitchAdSwapInstalled` flag) and only on `twitch.tv` hosts.
+- A UI setup step or the GQL header capture that throws never stops the entry point: the `Worker` hook is always installed.
 - Only workers created from a Twitch `blob:` URL are patched. If the blob cannot be read or the patched source cannot
   be turned into a blob URL, a warning is logged and the original worker starts unpatched.
 - The replacement `Worker` is installed with `Object.defineProperty(win, 'Worker', { configurable: false, ... })` and
