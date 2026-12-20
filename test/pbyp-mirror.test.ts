@@ -123,16 +123,30 @@ class FakeAudioContext {
     static fail = false;
     static readonly gains: { gain: { value: number } }[] = [];
     static readonly routed: unknown[] = [];
+    static last: FakeAudioContext | null = null;
+    resumes = 0;
     state = FakeAudioContext.state;
     destination = {};
+    private readonly listeners: (() => void)[] = [];
 
     constructor() {
         if (FakeAudioContext.fail) throw new Error('no audio');
+        FakeAudioContext.last = this;
+    }
+    addEventListener(_: string, listener: () => void): void {
+        this.listeners.push(listener);
     }
     resume(): Promise<void> {
         // Starts once the page may play sound (a user gesture).
-        this.state = FakeAudioContext.state;
+        this.resumes++;
+        this.setState(FakeAudioContext.state);
         return Promise.resolve();
+    }
+    /** The browser changes the state of the context, as when it suspends it. */
+    setState(state: AudioContextState): void {
+        if (state === this.state) return;
+        this.state = state;
+        for (const listener of [...this.listeners]) listener();
     }
     createGain() {
         const gain = { gain: { value: 1 }, connect: (to: unknown) => to };
@@ -298,6 +312,35 @@ describe('createPbypMirror', () => {
 
         page.onEvent(event('ad-swapped'));
         assert.equal(FakeAudioContext.gains[0]!.gain.value, 1);
+    });
+
+    test('starts Web Audio again when the browser suspends it, as the main video plays through it', async () => {
+        const page = new FakePage();
+        page.onEvent(event('ad-shown'));
+        await settle();
+        page.onEvent(event('ad-swapped'));
+        assert.deepEqual(FakeAudioContext.routed, [page.main]);
+        assert.equal(page.gestureListeners, 0);
+
+        // Suspended, with no user gesture to start it again: it waits for the next click.
+        FakeAudioContext.state = 'suspended';
+        const resumes = FakeAudioContext.last!.resumes;
+        FakeAudioContext.last!.setState('suspended');
+        assert.equal(FakeAudioContext.last!.resumes, resumes + 1);
+        assert.equal(page.gestureListeners, 2);
+        assert.ok(page.logs.includes('Web Audio suspended: starting it again'));
+
+        FakeAudioContext.state = 'running';
+        page.click();
+        await settle();
+        assert.equal(FakeAudioContext.last!.state, 'running');
+        assert.equal(page.gestureListeners, 0);
+
+        // Suspended while the page may start it again: no click needed.
+        FakeAudioContext.last!.setState('suspended');
+        await settle();
+        assert.equal(FakeAudioContext.last!.state, 'running');
+        assert.equal(page.gestureListeners, 0);
     });
 
     test('stops waiting for a click once the mirror is removed', async () => {

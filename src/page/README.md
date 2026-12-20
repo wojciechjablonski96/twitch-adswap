@@ -161,7 +161,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   (`separate video ad hidden`, `video no longer an ad: shown again`), with no URL.
 - DOM and audio, during a pre-roll left in whole with a picture-by-picture player: an overlay `<video>` after the main
   video, a `<style>` hiding the small player, and the main video routed for good through a Web Audio gain node, at 0
-  while mirrored and 1 otherwise (`pbyp-mirror.ts`).
+  while mirrored and 1 otherwise (`pbyp-mirror.ts`). When the browser suspends that Web Audio context, it is started
+  again at once, or at the user's next `pointerdown` / `keydown` (capture listeners on `document`, removed once it
+  runs), so the main video is not left silent.
 - Twitch player: `setSrc(...)` and `play()` on Twitch's React components, which makes the player fetch a new access
   token and master playlist (`player.ts`).
 - Console: every message carries the UTC time (`logTime()`) after its prefix. `console.info` on ad start (with the script version) and end, `console.warn` when a worker cannot be read, debug logs (on in dev builds, or with `localStorage.adswapDebug = '1'`) via
