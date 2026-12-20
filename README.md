@@ -197,9 +197,9 @@ Firefox), to attach to an issue. They hold the stream's segment URLs, with no lo
   pre-roll, the ad can show for a moment, until the player is back on H.264. While the main player plays the picture-by-picture stream, the
   quality is 360p at most.
 - The player reload uses Twitch's internal React components; if Twitch renames them, the reload is
-  skipped (logged with `debug` on). It is also skipped while the player is paused. On a 1440p+
-  stream a skipped reload is not retried, so the ad segments are only stripped for the rest of that
-  ad break.
+  skipped (logged with `debug` on). It is also skipped while the player is paused. A skipped reload
+  is asked again every 10 seconds, 3 times at most, while it is still needed. On a 1440p+ stream
+  the ad segments are only stripped until the reload is done.
 - VODs are not handled, but they usually don't have ads stitched into the stream.
 
 ## Development
