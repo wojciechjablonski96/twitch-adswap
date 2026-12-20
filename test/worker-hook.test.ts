@@ -1082,6 +1082,27 @@ test('a backup token refused without a device is asked for as a signed-out viewe
     }
 });
 
+for (const [failure, answer] of [
+    ['fails', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['answers with something that is not JSON', () => Promise.resolve(new Response('<html>'))],
+] as const) {
+    test(`a backup token request that ${failure} is asked for once more, on a made-up device`, async () => {
+        const scope = fakeScope();
+        const twitchFetch = scope.fetch;
+        scope.fetch = (input, init) => {
+            const deviceless = !new Headers(init?.headers).has('X-Device-Id');
+            return String(input).startsWith('https://gql.twitch.tv/') && deviceless
+                ? answer()
+                : twitchFetch(input, init);
+        };
+        installWorkerHook(scope, config);
+        await text(scope, USHER_URL);
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.deepEqual(scope.events, ['ad-start', 'ad-swapped']);
+        assert.ok(scope.twitch.gqlHeaders.some((headers) => headers.has('X-Device-Id')));
+    });
+}
+
 test("Twitch's own messages are not swallowed", async () => {
     const scope = await hooked();
     assert.equal(scope.receive({ type: 'twitch' }), false);

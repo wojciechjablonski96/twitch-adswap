@@ -123,26 +123,32 @@ export function createBackupFinder({ config, fetch, getHeaders, log }: BackupDep
             if (config.sendAuthorization && known.Authorization) headers.Authorization = known.Authorization;
         }
 
-        const res = await fetch('https://gql.twitch.tv/gql', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-                operationName: 'PlaybackAccessToken_Template',
-                query: ACCESS_TOKEN_QUERY,
-                variables: {
-                    isLive: true,
-                    login: channel,
-                    isVod: false,
-                    vodID: '',
-                    playerType: backup.playerType,
-                    platform: backup.platform,
-                },
-            }),
-        });
-        if (!res.ok) return null;
-        const json = (await res.json()) as { data?: { streamPlaybackAccessToken?: Partial<AccessToken> | null } };
-        const token = json.data?.streamPlaybackAccessToken;
-        return token?.value && token.signature ? { value: token.value, signature: token.signature } : null;
+        // A request that fails or a reply that is not JSON counts as a refusal, so the next identity is still tried.
+        try {
+            const res = await fetch('https://gql.twitch.tv/gql', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    operationName: 'PlaybackAccessToken_Template',
+                    query: ACCESS_TOKEN_QUERY,
+                    variables: {
+                        isLive: true,
+                        login: channel,
+                        isVod: false,
+                        vodID: '',
+                        playerType: backup.playerType,
+                        platform: backup.platform,
+                    },
+                }),
+            });
+            if (!res.ok) return null;
+            const json = (await res.json()) as { data?: { streamPlaybackAccessToken?: Partial<AccessToken> | null } };
+            const token = json.data?.streamPlaybackAccessToken;
+            return token?.value && token.signature ? { value: token.value, signature: token.signature } : null;
+        } catch (err) {
+            log('backup token request failed:', backupName(backup), identity, err);
+            return null;
+        }
     }
 
     /** The variant requests in flight, by stream and player type: playlists asked for at once share them. */
