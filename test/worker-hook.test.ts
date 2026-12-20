@@ -3,6 +3,7 @@ import { describe, mock, test } from 'node:test';
 import { DEFAULT_CONFIG, type Config } from '../src/config.ts';
 import {
     BYSTANDER_REFRESHES,
+    GONE_MS,
     HEVC_RESTORE_MS,
     installWorkerHook,
     MAX_HEVC_RESTORES,
@@ -1336,5 +1337,36 @@ describe('a failing hook never breaks the player', () => {
         };
         const other = USHER_URL.replace('somechannel', 'otherchannel');
         assert.equal(await text(scope, other), MASTER);
+    });
+});
+
+describe('players gone for a long time', () => {
+    /** A player of somechannel fetched at `Date.now()` 0, then the player moves to otherchannel `ms` later. */
+    async function movedAfter(t: { mock: typeof mock }, ms: number) {
+        t.mock.timers.enable({ apis: ['Date'], now: 0 });
+        const scope = fakeScope({ mainHasAds: false });
+        const twitchFetch = scope.fetch;
+        // The other channel's variants have URLs of their own, as on Twitch.
+        scope.fetch = (input, init) =>
+            String(input).includes('otherchannel')
+                ? Promise.resolve(new Response(MASTER.replaceAll('weaver/main', 'weaver/othermain')))
+                : twitchFetch(input, init);
+        installWorkerHook(scope, config);
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        t.mock.timers.tick(ms);
+        await text(scope, USHER_URL.replace('somechannel', 'otherchannel'));
+        scope.twitch.mainHasAds = true;
+        return scope;
+    }
+
+    test('are forgotten: their playlist is no longer handled', async (t) => {
+        const scope = await movedAfter(t, GONE_MS);
+        assert.equal(await text(scope, MAIN_MEDIA_URL), AD_PLAYLIST);
+    });
+
+    test('are kept until then', async (t) => {
+        const scope = await movedAfter(t, GONE_MS - 1);
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
     });
 });

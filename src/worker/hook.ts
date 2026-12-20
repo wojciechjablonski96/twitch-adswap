@@ -61,6 +61,11 @@ export const BYSTANDER_REFRESHES = 6;
 /** Players of a channel kept after they are gone, for their ad-free playlist. */
 const MAX_MASTERS = 4;
 /**
+ * A player whose media playlist was not asked for this long is gone: its playlists are no longer handled, and a channel
+ * left with no player is forgotten.
+ */
+export const GONE_MS = 30 * 60_000;
+/**
  * After an ad break, a player moved to the H.264 variants for it (at most 1080p) is reloaded on the HEVC ones (1440p
  * and up), and a player left on a backup of a lower quality than it asks (e.g. autoplay, 360p at most) is reloaded on
  * the original stream, once this long has passed with no ad. Twitch usually holds pre-rolls back for a while after a
@@ -162,6 +167,8 @@ interface MasterPlaylist {
     adBreak: number;
     /** `Date.now()` of the last search for an ad-free source, for its player, that found none (`SEARCH_RETRY_MS`). */
     noAdFreeAt: number;
+    /** `Date.now()` when the master was registered or its player last asked for a media playlist (`GONE_MS`). */
+    seenAt: number;
 }
 
 /** Per-channel state that outlives a master playlist, which the player fetches again on every reload. */
@@ -343,6 +350,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             sideAd: false,
             adBreak: -1,
             noAdFreeAt: -Infinity,
+            seenAt: Date.now(),
         };
         // Players gone with an ad-free playlist are kept: their playlist can stand in for a new player's ads.
         state.masters = [
@@ -350,6 +358,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             master,
         ];
         for (const variant of info.variants) masterByMediaUrl.set(variant.url, { channel, master });
+        forgetGone(channel);
         log('stream registered:', channel, info.variants.length, 'variants', `(player #${master.id})`);
         log(`player #${master.id} token:`, describeToken(url));
         return state.useAvcMaster && state.avcMaster ? state.avcMaster : text;
@@ -394,6 +403,20 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     /** True when `master` is not the player that has the current ad break (or there is none). */
     function isBystander(state: ChannelState, master: MasterPlaylist): boolean {
         return state.info.inAd && master.adBreak !== state.adBreak;
+    }
+
+    /**
+     * Forgets the players not seen for `GONE_MS`, and the channels left with none but `current`: without this, every
+     * channel and reload of a long session would stay in memory.
+     */
+    function forgetGone(current: string): void {
+        const now = Date.now();
+        const gone = (master: MasterPlaylist) => now - master.seenAt >= GONE_MS;
+        for (const [url, entry] of masterByMediaUrl) if (gone(entry.master)) masterByMediaUrl.delete(url);
+        for (const [name, state] of channels) {
+            state.masters = state.masters.filter((m) => !gone(m));
+            if (name !== current && state.masters.length === 0) channels.delete(name);
+        }
     }
 
     /** True when the player of `master` fetched a media playlist in the last few of the channel. */
@@ -540,7 +563,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     }
 
     /** Debug only: every 30 s, what each player requested and was served. */
-    const traces = new Map<MasterPlaylist, { since: number; count: number }>();
+    const traces = new WeakMap<MasterPlaylist, { since: number; count: number }>();
     function traceFetch(master: MasterPlaylist, url: string, out: string): void {
         const now = Date.now();
         const trace = traces.get(master) ?? { since: now, count: 0 };
@@ -832,6 +855,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             const res = await realFetch(input, init);
             if (!res.ok) return res;
             media.master.lastFetch = ++state.fetches;
+            media.master.seenAt = Date.now();
             const raw = await res.text();
             try {
                 if (config.debug) logNewClasses(media.master, raw);
