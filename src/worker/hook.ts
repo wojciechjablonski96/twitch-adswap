@@ -9,7 +9,7 @@ import {
     type HeadersMessage,
     type WorkerEvent,
 } from '../messages.ts';
-import { createBackupFinder, type CleanPlaylist, type StreamInfo } from './backup.ts';
+import { createBackupFinder, withTimeout, type CleanPlaylist, type StreamInfo, type Timers } from './backup.ts';
 import { createPlaylistCapture, type CaptureRecorder } from './capture.ts';
 import {
     adsOver,
@@ -234,13 +234,16 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         : null;
 
     const notify = (event: WorkerEvent) => post(event);
+    const timers: Timers = {
+        setTimeout: (handler, timeout) => scope.setTimeout(handler, timeout),
+        clearTimeout: (id) => scope.clearTimeout(id),
+    };
     const { findCleanPlaylist, fetchBackupPlaylist } = createBackupFinder({
         config,
         fetch: realFetch,
         getHeaders: () => gqlHeaders,
         log,
-        setTimeout: (handler, timeout) => scope.setTimeout(handler, timeout),
-        clearTimeout: (id) => scope.clearTimeout(id),
+        ...timers,
     });
 
     // Registered before Twitch's own listener, so our messages never reach it.
@@ -546,10 +549,12 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             if (!variant) continue;
             let text: string | null = null;
             try {
-                const res = await realFetch(variant.url);
-                if (res.ok) text = await res.text();
+                text = await withTimeout(timers, async (signal) => {
+                    const res = await realFetch(variant.url, { signal });
+                    return res.ok ? await res.text() : null;
+                });
             } catch {
-                // gone
+                // gone, or no answer in time
             }
             if (text === null) {
                 log(`playlist of player #${other.id} gone`);

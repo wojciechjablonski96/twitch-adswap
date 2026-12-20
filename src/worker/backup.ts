@@ -43,14 +43,11 @@ export const MAX_BACKUP_LAG_MS = 20_000;
  */
 export const BACKUP_TIMEOUT_MS = 5_000;
 
-export interface BackupDeps {
+export interface BackupDeps extends Timers {
     config: Config;
     fetch: typeof fetch;
     getHeaders: () => GqlHeaders;
     log: Logger;
-    /** Timers for `BACKUP_TIMEOUT_MS`: the worker scope's. */
-    setTimeout(handler: () => void, timeout: number): unknown;
-    clearTimeout(id: unknown): void;
 }
 
 interface AccessToken {
@@ -92,26 +89,38 @@ export function randomPlaySessionId(): string {
     return randomId('0123456789abcdef');
 }
 
+/** Timers for `BACKUP_TIMEOUT_MS`: the worker scope's. */
+export interface Timers {
+    setTimeout(handler: () => void, timeout: number): unknown;
+    clearTimeout(id: unknown): void;
+}
+
+/**
+ * Runs one request with a signal that aborts it, and rejects once it has taken `BACKUP_TIMEOUT_MS`, even if `request`
+ * ignores the signal. Reading the body belongs in `request`, so a body that stops coming is cut too.
+ */
+export function withTimeout<T>(
+    { setTimeout, clearTimeout }: Timers,
+    request: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+    const controller = new AbortController();
+    let timer: unknown;
+    const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+            const err = new Error(`no answer in ${BACKUP_TIMEOUT_MS} ms`);
+            controller.abort(err);
+            reject(err);
+        }, BACKUP_TIMEOUT_MS);
+    });
+    return Promise.race([request(controller.signal), timeout]).finally(() => clearTimeout(timer));
+}
+
 export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout, clearTimeout }: BackupDeps) {
     /** One made-up device for this worker: it is not the viewer's, so its backups are not views of their session. */
     const deviceId = randomDeviceId();
 
-    /**
-     * Runs one backup request with a signal that aborts it, and rejects once it has taken `BACKUP_TIMEOUT_MS`, even if
-     * `request` ignores the signal. Reading the body belongs in `request`, so a body that stops coming is cut too.
-     */
-    function timed<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
-        const controller = new AbortController();
-        let timer: unknown;
-        const timeout = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => {
-                const err = new Error(`no answer in ${BACKUP_TIMEOUT_MS} ms`);
-                controller.abort(err);
-                reject(err);
-            }, BACKUP_TIMEOUT_MS);
-        });
-        return Promise.race([request(controller.signal), timeout]).finally(() => clearTimeout(timer));
-    }
+    const timed = <T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> =>
+        withTimeout({ setTimeout, clearTimeout }, request);
 
     /**
      * A backup token requested without the session headers. If Twitch refuses it, it is asked for again as a signed-out

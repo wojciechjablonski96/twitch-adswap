@@ -799,11 +799,15 @@ describe('picture-by-picture player during an ad break', () => {
 
     async function withPbyp() {
         const scope = fakeScope();
-        const pbyp = { hasAds: false };
+        const pbyp = { hasAds: false, hangs: false };
         const twitchFetch = scope.fetch;
         scope.fetch = (input, init) => {
             const url = String(input);
             if (url === PBYP_USHER_URL) return Promise.resolve(new Response(PBYP_MASTER));
+            if (url === PBYP_MEDIA_URL && pbyp.hangs)
+                return new Promise((_, reject) =>
+                    init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)),
+                );
             if (url === PBYP_MEDIA_URL)
                 return Promise.resolve(new Response(pbyp.hasAds ? AD_PLAYLIST : CLEAN_PLAYLIST));
             return twitchFetch(input, init);
@@ -852,6 +856,28 @@ describe('picture-by-picture player during an ad break', () => {
         await text(scope, PBYP_MEDIA_URL);
         assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
         assert.equal(scope.lastEvent?.__adswap, 'ad-stripped');
+    });
+
+    test('a playlist of the small player that never comes is given up after a while, and the ads are stripped', async () => {
+        const scope = await withPbyp();
+        await text(scope, PBYP_MEDIA_URL);
+        scope.twitch.backupHasAds = true;
+        scope.pbyp.hangs = true;
+        let playlist: string | undefined;
+        void text(scope, MAIN_MEDIA_URL).then((answer) => (playlist = answer));
+        for (let tries = 0; playlist === undefined && tries < 3; tries++) {
+            for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+            scope.advance(BACKUP_TIMEOUT_MS);
+            for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+        }
+        assert.ok(playlist !== undefined, 'the main player got no playlist');
+        assert.ok(!hasSegment(playlist, 'https://ad.ts'));
+        assert.ok(scope.events.includes('ad-stripped'));
+        // The small player counts as gone: its playlist is not asked for again, even once it would answer.
+        scope.pbyp.hangs = false;
+        const swaps = scope.events.filter((event) => event === 'ad-swapped').length;
+        assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+        assert.equal(scope.events.filter((event) => event === 'ad-swapped').length, swaps);
     });
 
     test('the main player stays on that ad-free playlist after the small player is gone, until the break ends', async () => {
