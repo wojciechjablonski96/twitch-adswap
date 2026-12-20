@@ -184,7 +184,7 @@ source and sets the configuration global before it runs.
   is sent for each, and their `inAd`, `backupVariants`, `swappedPlayer` and `useAvcMaster` are cleared, with no
   `reload-player`. It also stops the stall watchdog of every other channel.
 - `reload-player` is emitted (a) during an ad break, instead of a swap, the first time the requested variant is HEVC
-  and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break and never retried. While the requested
+  and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break, then only retried (see below). While the requested
   variant is HEVC and `avcMaster` exists, ads are only stripped (`ad-stripped`), never swapped for an H.264 backup; a
   swap can only happen on a later refresh, once the reloaded player requests an H.264 variant. (b) right after `ad-end`,
   with `ifAdUi`, if the player was shown an ad cut short in the break (`adCut`, see above); a player on a backup or on the
@@ -199,6 +199,12 @@ source and sets the configuration global before it runs.
   `restoredAt`. An ad break that starts less than `PRE_ROLL_WINDOW_MS` (60 s)
   after it counts as a pre-roll caused by it (`failedRestores`); after `MAX_HEVC_RESTORES` (3) the channel stays
   where the breaks leave it until it is left. A break in which no ad was cut short emits no `reload-player` at its end.
+- A reload of (a), (c) or (d) is asked for one master (`reload`, which drops it from `masters`). If that master's player
+  still requests its media playlists `RELOAD_RETRY_MS` (10 s) later, the page did not reload it (paused, or not
+  found): `reload-player` is emitted again on that request, up to `MAX_RELOAD_ASKS` (3) in all for the master. It is
+  not asked again once a break started or ended since the last ask (`reloadAsked`): the reason for it may be gone. Nor is it
+  asked again when its reason no longer holds (`stillNeeded`): the HEVC variant is no longer played or needed, the
+  player is on a new backup, or it no longer has to leave its backup.
 - `findCleanPlaylist` requests every backup in `config.backupPlayers` at once, and returns the first ad-free one in
   configured order, except that `info.lastGoodPlayer` comes first. It returns as soon as that one is known: the
   requests still pending go on, and only fill the variant cache. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false, and only if it is at most `MAX_BACKUP_LAG_MS` behind the playlist the player asked for (both by `lastProgramTime`; the check is skipped when either has no time). One further behind is logged (`backup <name> is <n> s behind the stream`) and skipped, so the next backup is tried; it is not remembered as the last good player. A backup the player is already on is kept whatever its time. A backup is skipped
