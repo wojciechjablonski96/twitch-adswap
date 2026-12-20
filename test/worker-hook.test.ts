@@ -22,6 +22,7 @@ import {
     HEVC_MASTER,
     HEVC_MEDIA_URL,
     MAIN_MEDIA_URL,
+    MASTER,
     text,
     USHER_URL,
     type FakeTwitch,
@@ -1290,5 +1291,50 @@ describe('a side-by-side ad range', () => {
             scope.captures.map((p) => p.text),
             [playlist],
         );
+    });
+});
+
+describe('a failing hook never breaks the player', () => {
+    /** Makes `scope.postMessage` throw for one kind of message, as when the page side is gone. */
+    function failOn(scope: ReturnType<typeof fakeScope>, kind: string) {
+        const post = scope.postMessage.bind(scope);
+        scope.postMessage = (message) => {
+            if ((message as { __adswap?: unknown }).__adswap === kind) throw new Error('postMessage failed');
+            post(message);
+        };
+    }
+
+    test('the media playlist is still served when the capture cannot be sent', async () => {
+        const scope = fakeScope();
+        installWorkerHook(scope, { ...config, capture: true });
+        await text(scope, USHER_URL);
+        failOn(scope, 'capture');
+        assert.match(await text(scope, MAIN_MEDIA_URL), /^#EXTM3U/);
+    });
+
+    test('the master playlist is still served when the end of a break cannot be sent', async () => {
+        const scope = await hooked();
+        await text(scope, MAIN_MEDIA_URL);
+        failOn(scope, 'ad-end');
+        const other = USHER_URL.replace('somechannel', 'otherchannel');
+        assert.match(await text(scope, other), /^#EXTM3U/);
+    });
+
+    test('a media playlist that cannot be handled is served as Twitch served it', async () => {
+        const scope = await hooked();
+        scope.setTimeout = () => {
+            throw new Error('setTimeout failed');
+        };
+        assert.equal(await text(scope, MAIN_MEDIA_URL), AD_PLAYLIST);
+    });
+
+    test('a master playlist that cannot be handled is served as Twitch served it', async () => {
+        const scope = await hooked();
+        await text(scope, MAIN_MEDIA_URL);
+        scope.clearTimeout = () => {
+            throw new Error('clearTimeout failed');
+        };
+        const other = USHER_URL.replace('somechannel', 'otherchannel');
+        assert.equal(await text(scope, other), MASTER);
     });
 });
