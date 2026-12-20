@@ -200,4 +200,22 @@ describe('hideSeparateVideoAds', () => {
         assert.equal(silent.muted, true);
         assert.ok(page.logs.includes('video no longer an ad: shown again'));
     });
+
+    test('a video that throws is logged and skipped, and the other videos are still checked', () => {
+        const page = new FakePage();
+        const broken = page.add(new FakeVideo({ src: AD_URL }));
+        broken.pause = () => {
+            throw new DOMException('detached', 'InvalidStateError');
+        };
+        const ad = page.add(new FakeVideo({ src: AD_URL }));
+
+        assert.doesNotThrow(() => start(page));
+        assert.equal(ad.style.getPropertyValue('display'), 'none');
+        assert.equal(ad.paused, true);
+        assert.ok(page.logs.some((line) => line.startsWith('could not check a video:')));
+
+        ad.paused = false;
+        assert.doesNotThrow(() => mock.timers.tick(500));
+        assert.equal(ad.paused, true);
+    });
 });

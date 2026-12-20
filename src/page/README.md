@@ -100,7 +100,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   - `hideSeparateVideoAds(doc, log)`: checks every `<video>` at once and every 500 ms. An ad is marked with
     `AD_VIDEO_ATTRIBUTE` (`muted` if AdSwap muted it, `hidden` if it was muted already), and at every check hidden
     (inline `display: none !important`), muted and paused. A marked video that no longer plays an ad (Twitch reuses
-    elements) loses the mark and the inline `display`, and is unmuted only if AdSwap muted it. Returns the check.
+    elements) loses the mark and the inline `display`, and is unmuted only if AdSwap muted it. A video that
+    throws is logged (`could not check a video:`) and skipped, so the others are still checked. Returns the check.
 
 - `player.ts`:
   - `findStateNode(root, match): Record<string, any> | null`: depth-first search (children before siblings) of a
