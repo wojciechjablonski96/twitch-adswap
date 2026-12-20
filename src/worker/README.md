@@ -206,7 +206,8 @@ source and sets the configuration global before it runs.
   Only when GQL refuses that one too, and some session header is known, is the same token requested a third time with
   the known ones (logged as
   `backup token refused without the session headers, asking with them:`). `Authorization` goes with them only when
-  `config.sendAuthorization` is true.
+  `config.sendAuthorization` is true. A token request that throws (the request fails, or the reply is not JSON) counts
+  as a refusal: it is logged (`backup token request failed:`) and the next identity is still tried.
 - A backup master playlist is requested with the page's usher URL, its `sig` and `token` replaced. If that URL has a
   `play_session_id`, every backup request gets a new one (`randomPlaySessionId`), so a backup is never a second
   playback of the page's session; a URL without one gets none.
