@@ -846,7 +846,10 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         // them: stripping holds the player on its last live segment, with a spinner, until those ads are over.
         const swapped = master.backup ?? state.swappedPlayer;
         if (swapped) {
-            const backup = await fetchBackupPlaylist(info, swapped, wanted);
+            // Tried twice, as in `ownOrBackup`: a first failure drops the backup's variants, maybe of an expired token.
+            const backup =
+                (await fetchBackupPlaylist(info, swapped, wanted)) ??
+                (await fetchBackupPlaylist(info, swapped, wanted));
             if (backup !== null) {
                 master.backup = swapped;
                 master.backupHeight = backup.height;
