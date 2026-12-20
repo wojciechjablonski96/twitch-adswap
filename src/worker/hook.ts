@@ -329,7 +329,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         // A master with no HEVC variant (the 2-variant one of the small picture-by-picture player Twitch opens just
         // before a mid-roll) has no H.264 copy to offer: keep the one of the main player, or the HEVC guard could not
         // move it to H.264 when it gets a backup during the break.
-        state.avcMaster = buildAvcMaster(text) ?? state.avcMaster;
+        const avcMaster = buildAvcMaster(text);
+        state.avcMaster = avcMaster ?? state.avcMaster;
         channels.set(channel, state);
         const master: MasterPlaylist = {
             id: ++masterCount,
@@ -361,7 +362,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         forgetGone(channel);
         log('stream registered:', channel, info.variants.length, 'variants', `(player #${master.id})`);
         log(`player #${master.id} token:`, describeToken(url));
-        return state.useAvcMaster && state.avcMaster ? state.avcMaster : text;
+        // Only the H.264 copy of this very master: another player (the small one) keeps its own token and variants.
+        return state.useAvcMaster && avcMaster ? avcMaster : text;
     }
 
     /**

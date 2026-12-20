@@ -366,6 +366,9 @@ test('a second master without HEVC variants keeps the H.264 copy of the HEVC one
     assert.deepEqual(scope.events, ['ad-start', 'reload-player', 'ad-stripped']);
     assert.equal(scope.twitch.gqlBodies.length, 0);
     assert.ok(!(await text(scope, USHER_URL)).includes('hvc1'));
+
+    // The small player, opened again, gets its own master: not the main player's, with its token and variants.
+    assert.equal(await text(scope, PBYP_USHER_URL), PBYP_MASTER);
 });
 
 describe('after an ad break on an HEVC stream', () => {

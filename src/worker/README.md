@@ -97,7 +97,8 @@ source and sets the configuration global before it runs.
   (`adBreak`, `breakStartedAt`, `bystanderRefreshes`, `adUiReloads`, `adFreePlayer`, `probedAt`), `fetches` and
   `masters`) outlives master playlists: each new master of a channel replaces `info`, and `avcMaster` when it has HEVC variants (a master without any, such as the picture-by-picture player's, keeps the old one), but keeps
   `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
-  `avcMaster` exists, master requests are answered with `avcMaster`.
+  `avcMaster` exists, a master with HEVC variants is answered with its own H.264 copy (`buildAvcMaster`); a master
+  without any (the picture-by-picture player's) is served as is, with its own token and variants.
 - Every master fetch is a player of its own (`MasterPlaylist`: an `id` for the log, its variants, `hadAds` for its
   last media playlist, the last `adBreak` in which one of its media playlists had ads, and for the debug log
   `served`, `serving` and `sideAd`); `masterByMediaUrl` maps each variant URL to it. The variant requested is looked up in
