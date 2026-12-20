@@ -185,14 +185,15 @@ export function pickVariant(variants: readonly Variant[], wanted?: Variant): Var
 export function stripAds(text: string): string {
     const lines = text.split('\n');
     const out: string[] = [];
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i]!;
+    let i = 0;
+    while (i < lines.length) {
+        const line = lines[i++]!;
         if (line.startsWith('#EXTINF') && !line.includes(',live')) {
             if (out.at(-1)?.startsWith('#EXT-X-PROGRAM-DATE-TIME')) out.pop();
             // Also skip the segment's URL line, and any tag or blank line between it and its #EXTINF.
-            let next = i + 1;
+            let next = i;
             while (next < lines.length && !isUrlLine(lines[next]!) && !lines[next]!.startsWith('#EXTINF')) next++;
-            if (next < lines.length && isUrlLine(lines[next]!)) i = next; // else only the #EXTINF goes
+            if (next < lines.length && isUrlLine(lines[next]!)) i = next + 1; // else only the #EXTINF goes
             continue;
         }
         if (line.startsWith('#EXT-X-TWITCH-PREFETCH:')) continue;
