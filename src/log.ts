@@ -33,3 +33,13 @@ export function createLogger(prefix: string, enabled: boolean, sink: (line: stri
         sink([prefix, time, ...args.map(format)].join(' '));
     };
 }
+
+/** Runs one setup step. If it throws, logs the error and returns `fallback`, so the steps after it still run. */
+export function guarded<T>(log: Logger, what: string, run: () => T, fallback: T): T {
+    try {
+        return run();
+    } catch (error) {
+        log(`${what} setup failed:`, error);
+        return fallback;
+    }
+}

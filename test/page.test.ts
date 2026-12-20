@@ -25,6 +25,7 @@ import { PBYP_HIDDEN_CSS, pbypMirrorAction } from '../src/page/pbyp-mirror.ts';
 import { hasAds } from '../src/worker/playlist.ts';
 import { buildWorkerSource, isTwitchWorkerUrl } from '../src/page/worker-hook.ts';
 import type { GqlHeaders } from '../src/messages.ts';
+import { guarded } from '../src/log.ts';
 
 describe('isTwitchWorkerUrl', () => {
     test("recognizes blob URLs created by Twitch's pages", () => {
@@ -229,5 +230,36 @@ describe('captureFlagSet', () => {
         assert.equal(captureFlagSet(storage('1')), true);
         assert.equal(captureFlagSet(storage('0')), false);
         assert.equal(captureFlagSet(storage(null)), false);
+    });
+});
+
+describe('guarded', () => {
+    test('returns what the step returns', () => {
+        const lines: unknown[][] = [];
+        assert.equal(
+            guarded(
+                (...args) => lines.push(args),
+                'banner',
+                () => 1,
+                0,
+            ),
+            1,
+        );
+        assert.deepEqual(lines, []);
+    });
+
+    test('logs a step that throws and returns the fallback', () => {
+        const lines: unknown[][] = [];
+        const error = new Error('no body');
+        const result = guarded(
+            (...args) => lines.push(args),
+            'banner',
+            () => {
+                throw error;
+            },
+            'fallback',
+        );
+        assert.equal(result, 'fallback');
+        assert.deepEqual(lines, [['banner setup failed:', error]]);
     });
 });

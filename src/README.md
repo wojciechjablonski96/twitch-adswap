@@ -35,6 +35,8 @@ configuration, the logger, and the message protocol between page and worker.
     otherwise. The page uses the default sink; the worker's sink posts `{ __adswap: 'log', line }` to the page, which
     records it with `recordLogLine` (see [`worker/hook.ts`](./worker/hook.ts) and
     [`page/worker-hook.ts`](./page/worker-hook.ts)).
+  - `guarded(log, what, run, fallback)`: runs `run`. If it throws, logs `<what> setup failed:` with the error and
+    returns `fallback`. The page runs each UI setup step through it (see [`page/main.ts`](./page/main.ts)).
 - `messages.ts`:
   - `CONFIG_GLOBAL = '__ADSWAP_CONFIG__'`: global the worker reads its config from.
   - `GQL_HEADER_NAMES`: `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`, `Authorization`.

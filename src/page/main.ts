@@ -1,7 +1,7 @@
 // Entry point of the userscript / uBO scriptlet, running in the page.
 
 import { captureFlagSet, debugFlagSet, DEFAULT_CONFIG, prerollSwapOn } from '../config.ts';
-import { createLogger, logTime } from '../log.ts';
+import { createLogger, guarded, logTime } from '../log.ts';
 import {
     bannerText,
     createBanner,
@@ -35,19 +35,40 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     };
     const log = createLogger('[AdSwap]', config.debug);
     if (config.capture) console.info('[AdSwap]', logTime(), 'capturing playlists around ad breaks in __adswapCapture');
-    const showBanner: (text: string | null) => void = config.showBanner ? createBanner(document) : () => {};
-    const hideTwitchAdUi = createTwitchAdUiHider(document);
-    const hidePrerollUi = createTwitchAdUiHider(document, TWITCH_PREROLL_UI_CSS);
-    hideTwitchDisplayAds(document);
-    hideSeparateVideoAds(document, log);
-    const mirrorPbyp = createPbypMirror(document, log, (on) => showBanner(on ? PBYP_MIRROR_TEXT : null));
+    // Each UI step is guarded: one that fails is left out, and the Worker hook below is still installed.
+    const none = () => {};
+    const showBanner: (text: string | null) => void = config.showBanner
+        ? guarded(log, 'banner', () => createBanner(document), none)
+        : none;
+    const hideTwitchAdUi = guarded(log, 'ad UI hider', () => createTwitchAdUiHider(document), none);
+    const hidePrerollUi = guarded(
+        log,
+        'pre-roll UI hider',
+        () => createTwitchAdUiHider(document, TWITCH_PREROLL_UI_CSS),
+        none,
+    );
+    guarded(log, 'display ads', () => hideTwitchDisplayAds(document), undefined);
+    guarded(log, 'separate video ads', () => hideSeparateVideoAds(document, log), undefined);
+    const mirrorPbyp = guarded(
+        log,
+        'picture-by-picture mirror',
+        () => createPbypMirror(document, log, (on) => showBanner(on ? PBYP_MIRROR_TEXT : null)),
+        none,
+    );
 
     // Tells a pause by the user from a stuck player, which reports itself paused too.
     let lastUserInput = Number.NEGATIVE_INFINITY;
     const onUserInput = () => (lastUserInput = Date.now());
-    for (const type of ['pointerdown', 'keydown']) {
-        document.addEventListener(type, onUserInput, { capture: true, passive: true });
-    }
+    guarded(
+        log,
+        'user input listener',
+        () => {
+            for (const type of ['pointerdown', 'keydown']) {
+                document.addEventListener(type, onUserInput, { capture: true, passive: true });
+            }
+        },
+        undefined,
+    );
 
     // Ad breaks seen, so a check of Twitch's ad UI left over from one break is dropped once the next one starts.
     let adBreaks = 0;
@@ -63,7 +84,12 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     };
 
     let workerHook: WorkerHook | null = null;
-    const getHeaders = captureGqlHeaders(globalThis, (headers) => workerHook?.broadcastHeaders(headers));
+    const getHeaders = guarded(
+        log,
+        'GQL header capture',
+        () => captureGqlHeaders(globalThis, (headers) => workerHook?.broadcastHeaders(headers)),
+        () => ({}),
+    );
 
     workerHook = hookWorkerConstructor(globalThis, {
         config,
