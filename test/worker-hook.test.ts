@@ -10,6 +10,7 @@ import {
     MAX_STALL_RELOADS,
     PRE_ROLL_WINDOW_MS,
     PROBE_MS,
+    SEARCH_RETRY_MS,
     STALL_TIMEOUT_MS,
 } from '../src/worker/hook.ts';
 import { MAX_BACKUP_LAG_MS } from '../src/worker/backup.ts';
@@ -177,6 +178,27 @@ test('the backups are all requested at once, not one after the other', async () 
     assert.ok(lastToken < firstPlaylist, 'both tokens are requested before any backup playlist');
 });
 
+test('once no source was ad-free, the next refreshes look again only after SEARCH_RETRY_MS', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 0 });
+    const scope = await hooked({ backupHasAds: true });
+    const backupRequests = () => scope.twitch.requests.filter((url) => url.includes('backup.m3u8')).length;
+    await text(scope, MAIN_MEDIA_URL);
+    const searched = backupRequests();
+    assert.ok(searched > 0);
+
+    // The refreshes that follow are stripped with no new request for the backups.
+    t.mock.timers.tick(SEARCH_RETRY_MS - 1);
+    assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    assert.equal(backupRequests(), searched);
+
+    // Then a new search, that finds the backup ad-free again.
+    scope.twitch.backupHasAds = false;
+    t.mock.timers.tick(1);
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.ok(backupRequests() > searched);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-stripped', 'ad-stripped', 'ad-swapped']);
+});
+
 test('if GQL refuses backup tokens, ad segments are stripped', async () => {
     const scope = await hooked({ gqlFails: true });
     assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
@@ -228,6 +250,29 @@ test('after the break the player stays on the backup, with no reload that would 
     assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
     assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end', 'ad-start', 'ad-swapped']);
     assert.ok(!scope.events.includes('reload-player'));
+});
+
+test('a player on a backup shown an ad cut short stays on that backup when the break ends', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 0 });
+    const scope = await hooked();
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    // Every backup gets ads, its own all ads: the player is held on its last live segment, then shown the ad.
+    scope.twitch.backupHasAds = true;
+    scope.twitch.backupPlaylists = { embed: AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon') };
+    assert.ok(!hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    t.mock.timers.tick(MAX_HOLD_MS);
+    assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    assert.equal(scope.events.at(-1), 'ad-shown');
+
+    // The break ends: the page may reload the player for Twitch's ad UI, but until then it stays on the backup, not
+    // on the original stream, which it would not play in line with what it has.
+    scope.twitch.mainHasAds = false;
+    scope.twitch.backupHasAds = false;
+    scope.twitch.backupPlaylists = {};
+    const before = scope.twitch.requests.length;
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
+    assert.ok(scope.twitch.requests.slice(before).some((url) => url.includes('backup.m3u8')));
 });
 
 test('a player whose backup is lost after the break is reloaded on the original stream', async () => {
@@ -1024,7 +1069,9 @@ for (const [what, broken] of [
     ['answers with an error', async () => new Response('', { status: 503 })],
     ['cannot be reached', async () => Promise.reject(new TypeError('network error'))],
 ] as const) {
-    test(`if the backup stream ${what}, ad segments are stripped`, async () => {
+    test(`if the backup stream ${what}, ad segments are stripped`, async (t) => {
+        mock.timers.enable({ apis: ['Date'], now: 0 });
+        t.after(() => mock.timers.reset());
         const scope = fakeScope();
         const twitchFetch = scope.fetch;
         scope.fetch = (input, init) => (String(input).includes('backup.m3u8') ? broken() : twitchFetch(input, init));
@@ -1034,8 +1081,12 @@ for (const [what, broken] of [
         assert.notEqual(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
         assert.deepEqual(scope.events, ['ad-start', 'ad-stripped']);
 
-        // The broken backups are dropped from the cache, so the next refresh asks for new tokens.
+        // The broken backups are dropped from the cache, so the next search asks for new tokens: not on the very next
+        // refresh, but once SEARCH_RETRY_MS has gone by.
         const tokens = scope.twitch.gqlBodies.length;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(scope.twitch.gqlBodies.length, tokens);
+        mock.timers.tick(SEARCH_RETRY_MS);
         await text(scope, MAIN_MEDIA_URL);
         assert.equal(scope.twitch.gqlBodies.length, 2 * tokens);
     });

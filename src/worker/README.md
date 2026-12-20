@@ -18,7 +18,7 @@ source and sets the configuration global before it runs.
     worker global scope the hook uses (tests pass a fake).
   - Exported timing constants (described under Invariants): `STALL_TIMEOUT_MS` (8 s), `MAX_STALL_RELOADS` (3),
     `MAX_HOLD_MS` (10 s), `BYSTANDER_REFRESHES` (6), `HEVC_RESTORE_MS` (2 min), `PRE_ROLL_WINDOW_MS` (60 s),
-    `PROBE_MS` (10 s), `MAX_HEVC_RESTORES` (3).
+    `PROBE_MS` (10 s), `SEARCH_RETRY_MS` (3 s), `MAX_HEVC_RESTORES` (3).
   - `installWorkerHook(scope: WorkerScope, config: Config): void`: replaces `scope.fetch`, registers a `message`
     listener for page messages, and posts `WorkerEvent`s to the page.
 - `backup.ts`:
@@ -143,8 +143,14 @@ source and sets the configuration global before it runs.
 - A player is held on its last live segment (a frozen video) for at most `MAX_HOLD_MS` (10 s), counted from the first
   held refresh (`MasterPlaylist.heldSince`, cleared by any refresh served something else, `MasterPlaylist.holding`).
   After that its playlist is served unchanged ("ads left in", `adsShown` and `adCut`, one `ad-shown`): with no ad-free source, the
-  ad is better than a spinner for the whole break. Every refresh still tries the backups first (`findCleanPlaylist`,
-  then another player's ad-free playlist), so the player leaves the ad as soon as a source is ad-free.
+  ad is better than a spinner for the whole break. The refreshes still try the backups first (`findCleanPlaylist`,
+  then another player's ad-free playlist), so the player leaves the ad soon after a source is ad-free.
+- Search throttle (`searchAdFree`): once a search for an ad-free source (other backups, then another player's
+  playlist) found none, that player's refreshes search again only after `SEARCH_RETRY_MS` (3 s,
+  `MasterPlaylist.noAdFreeAt`, per player): in between they strip at once, with no backup request (the player's own
+  backup is still fetched). Otherwise every refresh, about one a second while held, asks for every backup playlist
+  again, hundreds of requests over a long break where every backup gets ads. A fresh player's first search is never
+  skipped.
 - Stall watchdog: while `inAd`, every media playlist request (except a bystander's) re-arms a `STALL_TIMEOUT_MS` (8 s) timer and resets the
   reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. If it fires once more after the last
@@ -165,7 +171,7 @@ source and sets the configuration global before it runs.
   variant is HEVC and `avcMaster` exists, ads are only stripped (`ad-stripped`), never swapped for an H.264 backup; a
   swap can only happen on a later refresh, once the reloaded player requests an H.264 variant. (b) right after `ad-end`,
   with `ifAdUi`, if the player was shown an ad cut short in the break (`adCut`, see above); a player on a backup or on the
-  H.264 variants stays there. (c) when the spliced backup is lost, and by the
+  H.264 variants stays there, and is served its backup (`ownOrBackup`) on that refresh too, not the original playlist. (c) when the spliced backup is lost, and by the
   stall watchdog (see above). (d) for a better quality, on an ad-free refresh outside a break, once
   `HEVC_RESTORE_MS * 2 ** failedRestores` (2 min, doubled per failure) have passed since `breakEndedAt` and no such
   reload was sent since then (`mayRestore`): to go back to the HEVC variants while `useAvcMaster` is set and the
