@@ -119,8 +119,10 @@ source and sets the configuration global before it runs.
   refreshes only use that backup (`fetchBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else
   another ad-free backup (`findCleanPlaylist` without that player type), which becomes the player's backup
   (`ad-swapped`; `renumber` keeps the segment numbers continuous), else the ad-free playlist of another player
-  (below), else stripped (`ad-stripped`; its ads are left in once the player has been held for `MAX_HOLD_MS`, below). If it cannot be fetched,
-  `swappedPlayer` is cleared, `reload-player` is emitted and the original playlist is stripped. The original playlist
+  (below), else stripped (`ad-stripped`; its ads are left in once the player has been held for `MAX_HOLD_MS`, below). If it cannot be fetched
+  twice in a row, and it is the player's own backup (`MasterPlaylist.backup`), `swappedPlayer` is cleared,
+  `reload-player` is emitted and the original playlist is stripped. A player that only has `swappedPlayer` (a new
+  player) goes on to the search for an ad-free backup below. The original playlist
   is never served after a backup without a `reload-player` first: a player stays on its backup after the break too,
   as long as the backup answers (`ownOrBackup`; two failures in a row clear it and emit `reload-player`), unless its
   variant is lower than the one the player asks (`MasterPlaylist.backupHeight`, see (d) below). The debug log names
