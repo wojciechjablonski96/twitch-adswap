@@ -64,8 +64,9 @@ source and sets the configuration global before it runs.
     range, and the playlist ends with at least `MIN_TRAILING_LIVE` (2) live `#EXTINF` segments. False without either
     range; an ad range with no `START-DATE` counts as later than any live one. `MIN_TRAILING_LIVE` is exported. Twitch keeps the ad segments in the
     playlist for about 30 s after that marker.
-  - `stripAds(text: string): string`: removes `#EXTINF` segments whose title lacks `,live` (with their URL line and a
-    preceding `#EXT-X-PROGRAM-DATE-TIME`), and all `#EXT-X-TWITCH-PREFETCH:` lines.
+  - `stripAds(text: string): string`: removes `#EXTINF` segments whose title lacks `,live` (with their URL line, the
+    tags between the two, and a preceding `#EXT-X-PROGRAM-DATE-TIME`), and all `#EXT-X-TWITCH-PREFETCH:` lines. An ad
+    `#EXTINF` with no URL before the next `#EXTINF` is removed alone.
   - `hasSegments(text: string): boolean`: true if the playlist has at least one `#EXTINF` segment.
   - `lastLiveSegment(text: string): string | null`: the last `,live` `#EXTINF` line with its URL line.
   - `lastProgramTime(text: string): number | null`: the time (ms since the epoch) of the last

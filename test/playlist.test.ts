@@ -140,6 +140,30 @@ describe('stripAds', () => {
     test('leaves a clean playlist untouched', () => {
         assert.equal(stripAds(CLEAN_PLAYLIST), CLEAN_PLAYLIST);
     });
+
+    test('removes the URL of an ad segment even when tags sit between it and its #EXTINF', () => {
+        const playlist = [
+            '#EXTM3U',
+            '#EXTINF:2.000,',
+            '#EXT-X-BYTERANGE:1000@0',
+            'https://ad.ts',
+            '#EXTINF:2.000,live',
+            'https://live.ts',
+        ].join('\n');
+        assert.equal(stripAds(playlist), '#EXTM3U\n#EXTINF:2.000,live\nhttps://live.ts');
+    });
+
+    test('keeps the next segment and its tags when an ad segment has no URL', () => {
+        const live = ['#EXT-X-DISCONTINUITY', '#EXT-X-PROGRAM-DATE-TIME:b', '#EXTINF:2.000,live', 'https://live.ts'];
+        assert.equal(stripAds(['#EXTM3U', '#EXTINF:2.000,', ...live].join('\n')), ['#EXTM3U', ...live].join('\n'));
+        assert.equal(stripAds('#EXTM3U\n#EXTINF:2.000,\n#EXT-X-ENDLIST\n'), '#EXTM3U\n#EXT-X-ENDLIST\n');
+    });
+
+    test('removes an ad segment of a CRLF playlist with the tags before its URL', () => {
+        const playlist =
+            '#EXTM3U\r\n#EXTINF:2.000,\r\n#EXT-X-DISCONTINUITY\r\nhttps://ad.ts\r\n#EXTINF:2.000,live\r\nhttps://live.ts\r\n';
+        assert.equal(stripAds(playlist), '#EXTM3U\r\n#EXTINF:2.000,live\r\nhttps://live.ts\r\n');
+    });
 });
 
 describe('isHevc', () => {
