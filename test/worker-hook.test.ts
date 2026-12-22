@@ -192,6 +192,20 @@ test('playlists asked for at once share the token request of each backup', async
     );
 });
 
+test('a master reloaded while the backups are asked for shares their requests', async () => {
+    const scope = await hooked({ backupHasAds: true });
+    let answered = false;
+    const first = text(scope, MAIN_MEDIA_URL).then((body) => ((answered = true), body));
+    // The player loads the master again (quality change) before the backups answered.
+    await text(scope, USHER_URL);
+    assert.equal(answered, false, 'the master is loaded again while the backups are asked for');
+    await Promise.all([first, text(scope, MAIN_MEDIA_URL)]);
+    assert.deepEqual(
+        scope.twitch.gqlBodies.map((body) => body.variables.playerType),
+        ['embed', 'popout'],
+    );
+});
+
 test('once no source was ad-free, the next refreshes look again only after SEARCH_RETRY_MS', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 0 });
     const scope = await hooked({ backupHasAds: true });

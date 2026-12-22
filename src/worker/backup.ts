@@ -190,16 +190,19 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
         }
     }
 
-    /** The variant requests in flight, by stream and player type: playlists asked for at once share them. */
-    const variantRequests = new WeakMap<StreamInfo, Map<string, Promise<Variant[] | null>>>();
+    /**
+     * The variant requests in flight, by player type, kept with the stream's backup cache: a master loaded again (a
+     * reload, a quality change) carries that cache over, so its playlists share the requests already started.
+     */
+    const variantRequests = new WeakMap<Map<string, Variant[]>, Map<string, Promise<Variant[] | null>>>();
 
     function getBackupVariants(info: StreamInfo, backup: BackupPlayer): Promise<Variant[] | null> {
         const name = backupName(backup);
         const cached = info.backupVariants.get(name);
         if (cached) return Promise.resolve(cached);
 
-        let requests = variantRequests.get(info);
-        if (!requests) variantRequests.set(info, (requests = new Map()));
+        let requests = variantRequests.get(info.backupVariants);
+        if (!requests) variantRequests.set(info.backupVariants, (requests = new Map()));
         const inFlight = requests.get(name);
         if (inFlight) return inFlight;
         const request = requestBackupVariants(info, backup).finally(() => requests.delete(name));
