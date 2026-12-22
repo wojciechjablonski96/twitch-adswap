@@ -84,6 +84,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     on `stop`, 15 s after `end`, or 10 min after `start`. After a removal it stays armed and mirrors again at the next
     check, unless the small player closed, which disarms it.
     `onMirror(true / false)` reports it shown and removed.
+    The handler and the check never throw: an error is logged as `picture-by-picture mirror failed:`, whatever was put
+    up is taken down, and the mirror disarms until the next `start`.
   - `PBYP_HIDDEN_CSS`: the small player at opacity 0, without pointer events, out of the flow (`position: absolute`,
     full width, `z-index: -1`) so the chat takes its room back. Never `display: none`, zero size or off screen: its
     video must keep playing.
@@ -143,7 +145,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - Only workers created from a Twitch `blob:` URL are patched. If the blob cannot be read or the patched source cannot
   be turned into a blob URL, a warning is logged and the original worker starts unpatched.
 - The replacement `Worker` is installed with `Object.defineProperty(win, 'Worker', { configurable: false, ... })` and
-  a no-op setter, so later code cannot restore the original constructor.
+  a no-op setter, so later code cannot restore the original constructor. If another script locked `Worker` first,
+  a plain assignment is tried. If that fails too, `Worker` is left alone, one warning is logged, and the page goes on
+  without filtering.
 - The worker `message` listener is registered in the constructor, before Twitch's listener, and stops propagation of
   any message with a string `__adswap` field, so AdSwap events never reach Twitch code. Only messages accepted by
   `isWorkerEvent` are passed to `onEvent`. A `log` message's `line` goes to `recordLogLine` (into

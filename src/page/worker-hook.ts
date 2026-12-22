@@ -136,12 +136,24 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
         }
     }
 
-    // Twitch (or other extensions) must not be able to restore the original Worker.
-    Object.defineProperty(win, 'Worker', {
-        configurable: false,
-        get: () => AdSwapWorker,
-        set: () => {},
-    });
+    // Twitch (or other extensions) must not be able to restore the original Worker. When another script locked
+    // `Worker` first, it is left alone: the page goes on, without filtering.
+    try {
+        Object.defineProperty(win, 'Worker', {
+            configurable: false,
+            get: () => AdSwapWorker,
+            set: () => {},
+        });
+    } catch (err) {
+        try {
+            win.Worker = AdSwapWorker;
+        } catch {
+            // Read-only: the check below reports it.
+        }
+        if (win.Worker !== AdSwapWorker) {
+            console.warn('[AdSwap]', logTime(), 'could not replace Worker: ads are not filtered', err);
+        }
+    }
 
     return {
         broadcastHeaders(headers) {

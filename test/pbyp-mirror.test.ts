@@ -475,4 +475,44 @@ describe('createPbypMirror', () => {
         assert.equal(page.overlay, undefined);
         assert.equal(page.small!.stopped, 2);
     });
+
+    test('a mirror that fails to start is taken down, and the error stays in the log', async () => {
+        const page = new FakePage();
+        const appendChild = page.doc.head!.appendChild;
+        (page.doc.head as { appendChild: unknown }).appendChild = () => {
+            throw new Error('no head');
+        };
+        page.onEvent(event('ad-shown'));
+        await settle();
+        assert.equal(page.overlay?.isConnected, false);
+        assert.equal(page.small!.stopped, 2);
+        assert.deepEqual(page.mirrored, []);
+        assert.ok(page.logs.some((line) => line.startsWith('picture-by-picture mirror failed:')));
+        assert.equal(page.gestureListeners, 0);
+        // Disarmed: a later break can start it again.
+        (page.doc.head as { appendChild: unknown }).appendChild = appendChild;
+        page.onEvent(event('ad-shown'));
+        await settle();
+        assert.equal(page.overlay?.isConnected, true);
+    });
+
+    test('an error in the page never comes out of the event handler or the timer', () => {
+        const broken = () => {
+            throw new Error('broken DOM');
+        };
+        const page = new FakePage();
+        (page.doc as { querySelector: unknown }).querySelector = broken;
+        assert.doesNotThrow(() => page.onEvent(event('ad-shown')));
+        assert.ok(page.logs.some((line) => line.startsWith('picture-by-picture mirror failed:')));
+
+        // The page breaks once the mirror is armed: the next check fails, logs once and disarms.
+        const later = new FakePage();
+        later.onEvent(event('ad-shown'));
+        (later.doc as { querySelector: unknown }).querySelector = broken;
+        assert.doesNotThrow(() => mock.timers.tick(1000));
+        const failures = () => later.logs.filter((line) => line.startsWith('picture-by-picture mirror failed:')).length;
+        assert.equal(failures(), 1);
+        mock.timers.tick(1000);
+        assert.equal(failures(), 1);
+    });
 });

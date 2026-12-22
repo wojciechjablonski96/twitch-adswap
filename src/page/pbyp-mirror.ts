@@ -148,50 +148,62 @@ export function createPbypMirror(
             return;
         }
         const overlay = doc.createElement('video');
-        overlay.autoplay = true;
-        overlay.playsInline = true;
-        overlay.style.cssText =
-            'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none;';
-        overlay.srcObject = stream;
-        overlay.muted = main.muted;
-        overlay.volume = main.volume;
-        main.after(overlay);
-        overlay.play().catch(() => {});
-        const style = doc.createElement('style');
-        style.textContent = PBYP_HIDDEN_CSS;
-        (doc.head ?? doc.documentElement).appendChild(style);
-        const started: Mirror = {
-            main,
-            small,
-            overlay,
-            stream,
-            style,
-            gain: null,
-            onVolume: () => {},
-            onGesture: null,
-        };
-        mirror = started;
-        if (gain) {
-            silenceThrough(started, gain);
-            log('ad playing silenced under the live of the picture-by-picture player');
-        } else {
-            // Twitch's mute button follows the main video: unmuting it during the ad unmutes the live instead, but
-            // Twitch then shows the player muted, its volume at 0. The user's first click or key press lets Web Audio
-            // start: the ad is then silenced through it, and Twitch's controls work again.
-            main.muted = true;
-            started.onVolume = () => {
-                overlay.volume = main.volume;
-                if (!main.muted) {
-                    overlay.muted = false;
-                    main.muted = true;
-                }
+        let style: HTMLStyleElement | null = null;
+        try {
+            overlay.autoplay = true;
+            overlay.playsInline = true;
+            overlay.style.cssText =
+                'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none;';
+            overlay.srcObject = stream;
+            overlay.muted = main.muted;
+            overlay.volume = main.volume;
+            main.after(overlay);
+            overlay.play().catch(() => {});
+            style = doc.createElement('style');
+            style.textContent = PBYP_HIDDEN_CSS;
+            (doc.head ?? doc.documentElement).appendChild(style);
+            const started: Mirror = {
+                main,
+                small,
+                overlay,
+                stream,
+                style,
+                gain: null,
+                onVolume: () => {},
+                onGesture: null,
             };
-            main.addEventListener('volumechange', started.onVolume);
-            started.onGesture = () => void upgrade(started);
-            for (const type of GESTURES) doc.addEventListener(type, started.onGesture, true);
-            log('ad playing muted under the live of the picture-by-picture player (no Web Audio before a click)');
+            mirror = started;
+            if (gain) {
+                silenceThrough(started, gain);
+                log('ad playing silenced under the live of the picture-by-picture player');
+            } else {
+                // Twitch's mute button follows the main video: unmuting it during the ad unmutes the live instead, but
+                // Twitch then shows the player muted, its volume at 0. The user's first click or key press lets Web Audio
+                // start: the ad is then silenced through it, and Twitch's controls work again.
+                main.muted = true;
+                started.onVolume = () => {
+                    overlay.volume = main.volume;
+                    if (!main.muted) {
+                        overlay.muted = false;
+                        main.muted = true;
+                    }
+                };
+                main.addEventListener('volumechange', started.onVolume);
+                started.onGesture = () => void upgrade(started);
+                for (const type of GESTURES) doc.addEventListener(type, started.onGesture, true);
+                log('ad playing muted under the live of the picture-by-picture player (no Web Audio before a click)');
+            }
+            onMirror(true);
+        } catch (err) {
+            // Takes down whatever was put up, then lets `tick` log the error and disarm.
+            if (mirror) unmirror();
+            else {
+                for (const track of stream.getTracks()) track.stop();
+                overlay.remove();
+                style?.remove();
+            }
+            throw err;
         }
-        onMirror(true);
     }
 
     /** Silences the ad with `gain` and leaves the volume and mute of the main video, which the live follows, to Twitch. */
@@ -248,7 +260,25 @@ export function createPbypMirror(
         unmirror();
     }
 
+    /** Logs an error of the mirror and takes it down: it must never reach Twitch's player. */
+    function fail(err: unknown): void {
+        try {
+            disarm();
+            log('picture-by-picture mirror failed:', err);
+        } catch {
+            // Nothing more can be done.
+        }
+    }
+
     function tick(): void {
+        try {
+            check();
+        } catch (err) {
+            fail(err);
+        }
+    }
+
+    function check(): void {
         // Twitch closes the small player once the ad is over, but may leave its element in place, stopped and empty.
         const found = doc.querySelector<HTMLVideoElement>(PBYP_VIDEO_SELECTOR);
         const small = found && !found.paused && found.videoWidth > 0 ? found : null;
@@ -262,11 +292,21 @@ export function createPbypMirror(
         if (Date.now() > endBy) return disarm();
         if (!mirror && !starting && clean && small && main && small.readyState >= 2) {
             starting = true;
-            void begin(main, small).finally(() => (starting = false));
+            void begin(main, small)
+                .catch(fail)
+                .finally(() => (starting = false));
         }
     }
 
     return (event) => {
+        try {
+            handle(event);
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    function handle(event: WorkerEvent): void {
         const action = pbypMirrorAction(event);
         if (event.__adswap === 'ad-start') clean = false;
         if (action === 'clean' || action === 'ads') {
@@ -287,5 +327,5 @@ export function createPbypMirror(
         endBy = Date.now() + MAX_ARMED_MS;
         timer = setInterval(tick, TICK_MS);
         tick();
-    };
+    }
 }
