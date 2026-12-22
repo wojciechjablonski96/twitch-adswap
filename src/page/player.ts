@@ -111,6 +111,7 @@ const NOT_CHANNEL_PATHS = new Set([
     'prime',
     'store',
     'jobs',
+    'team',
     'p',
 ]);
 

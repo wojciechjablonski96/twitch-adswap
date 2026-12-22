@@ -122,7 +122,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   - `namesOtherChannel(channel, href): boolean`: true if `href` names a channel other than `channel`: its `channel`
     query parameter, the second segment of a `/popout/`, `/moderator/` or `/embed/` path, or the first path segment
     of a channel page. The front page and the pages in `NOT_CHANNEL_PATHS` (`/directory`, `/following`, `/search`,
-    ...) name no channel: the front page carousel and the mini-player there can show any channel.
+    `/team`, ...) name no channel: the front page carousel, a team page's player and the mini-player there can show
+    any channel.
   - `handleReloadRequest(event, page: ReloadPage): void` carries out a `reload-player` event. `ReloadPage` gives the
     document, the logger, and getters for `location.href`, `document.hidden`, the last `pointerdown` / `keydown` time
     and the number of `ad-start` seen, plus a `setTimeout`. Without `stalledSince` it calls `reloadPlayer`, unless
