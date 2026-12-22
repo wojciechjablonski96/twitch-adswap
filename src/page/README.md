@@ -51,7 +51,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   - `createBanner(doc: Document): (text: string | null) => void`: shows, updates or removes the notice. If no player
     element exists the text is not shown; if the player removed the notice, the next event creates a new one.
   - `TWITCH_AD_UI_CSS`: hides Twitch's ad notice (`[data-a-target="video-ad-label"]`, its parent `div` and
-    `[data-a-target="video-ad-countdown"]`).
+    `[data-a-target="video-ad-countdown"]`), and the ad's "Learn more" button (the lone button of a block that follows the
+    notice's in `.video-player__overlay`: only its translated label names it).
   - `hidesTwitchAdUi(event: NoticeEvent): boolean | null`: true on `ad-swapped` (an ad-free stream plays, but Twitch
     still counts down its ad), false on `ad-start`, `ad-stripped`, `ad-shown` and `ad-end`, null on `reload-player`.
   - `createTwitchAdUiHider(doc: Document, css = TWITCH_AD_UI_CSS): (hide: boolean) => void`: adds one `<style>` with
