@@ -13,6 +13,9 @@ import {
 } from '../messages.ts';
 import { isCapturedPlaylist, recordCapture } from './capture.ts';
 
+/** How long the patched worker's blob URL stays alive: the browser has read the script long before. */
+export const WORKER_BLOB_TTL_MS = 10_000;
+
 export interface WorkerHookOptions {
     config: Config;
     /** Bundled code of src/worker/main.ts. */
@@ -20,6 +23,8 @@ export interface WorkerHookOptions {
     getHeaders: () => GqlHeaders;
     onEvent: (event: WorkerEvent) => void;
     log: Logger;
+    /** Runs `run` after `ms` milliseconds. Defaults to `setTimeout`; tests pass a fake. */
+    later?: (run: () => void, ms: number) => void;
 }
 
 export interface WorkerHook {
@@ -48,6 +53,7 @@ function readBlobSync(url: string): string {
 
 export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, options: WorkerHookOptions): WorkerHook {
     const { config, workerCode, getHeaders, onEvent, log } = options;
+    const later = options.later ?? ((run: () => void, ms: number) => void setTimeout(run, ms));
     const RealWorker = win.Worker;
     const hooked = new Set<AdSwapWorker>();
 
@@ -103,6 +109,14 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
             const headers = getHeaders();
             if (Object.keys(headers).length) this.postMessage(headersMessage(headers));
             log('player worker hooked');
+            // Freed later, not now: the browser may still be reading the script.
+            later(() => {
+                try {
+                    URL.revokeObjectURL(patched);
+                } catch (err) {
+                    log('could not free the patched worker blob:', err);
+                }
+            }, WORKER_BLOB_TTL_MS);
         }
 
         /** Whether a live patched worker still has a break in progress on this channel. */

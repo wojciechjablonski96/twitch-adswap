@@ -80,6 +80,8 @@ export interface FakeTwitch {
     gqlNeedsDevice: boolean;
     /** Whether the backup media playlist answers with an error. */
     backupFails: boolean;
+    /** How many more backup media playlist requests answer with an error, before they answer again. */
+    backupFailures: number;
     /** The height of the first variant of the backup streams. */
     backupHeight: number;
     /** The heights of the other variants of the backup streams. */
@@ -120,6 +122,10 @@ export function fakeTwitchFetch(state: FakeTwitch): typeof fetch {
         }
         if (url.includes('backup.m3u8')) {
             if (state.backupFails) return new Response('', { status: 404 });
+            if (state.backupFailures > 0) {
+                state.backupFailures--;
+                return new Response('', { status: 404 });
+            }
             const playerType = new URL(url).searchParams.get('type') ?? '';
             if (state.backupPlaylists[playerType] !== undefined) return new Response(state.backupPlaylists[playerType]);
             const ads = state.backupHasAds || state.adPlayerTypes.includes(playerType);
@@ -156,6 +162,7 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
         gqlNeedsIntegrity: false,
         gqlNeedsDevice: false,
         backupFails: false,
+        backupFailures: 0,
         backupHeight: 720,
         backupLowerHeights: [],
         requests: [],

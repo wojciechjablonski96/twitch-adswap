@@ -24,8 +24,10 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   banner to `PBYP_MIRROR_TEXT` while it shows the live and removes it when it stops. The build
   replaces `__WORKER_CODE__` with the bundled worker code.
 - `worker-hook.ts`:
-  - `interface WorkerHookOptions { config; workerCode; getHeaders; onEvent; log }`.
+  - `interface WorkerHookOptions { config; workerCode; getHeaders; onEvent; log; later? }`: `later` defaults to
+    `setTimeout`.
   - `interface WorkerHook { broadcastHeaders(headers: GqlHeaders): void }`.
+  - `WORKER_BLOB_TTL_MS = 10_000`: how long the patched worker's blob URL lives before it is revoked.
   - `isTwitchWorkerUrl(url: string): boolean`: true for `blob:` URLs whose origin host is `twitch.tv` or a subdomain.
   - `buildWorkerSource(config, workerCode, originalSource): string`: sets `globalThis.__ADSWAP_CONFIG__` to the JSON
     config, then concatenates the worker code and the original worker source.
@@ -174,7 +176,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - Capture-phase passive `pointerdown` and `keydown` listeners on `document`, to tell a pause by the user from a
   stalled player (`main.ts`).
 - Synchronous `XMLHttpRequest` `GET` of the worker's `blob:` URL, and `URL.createObjectURL` for the patched worker
-  source (`worker-hook.ts`).
+  source (`worker-hook.ts`). That blob URL is revoked `WORKER_BLOB_TTL_MS` (10 s) after the worker is created.
 - Posts `HeadersMessage` (`{ __adswap: 'headers', headers }`) to patched workers.
 - DOM: appends a styled `div` to `.video-player__container, .video-player` during ad breaks and removes it on
   `ad-end` (`banner.ts`), and when the picture-by-picture mirror stops, which a `reload-player` does too.

@@ -416,6 +416,16 @@ test('a reload for a lost backup is not asked again once the player is on a new 
     assert.equal(scope.events.filter((e) => e === 'reload-player').length, 1);
 });
 
+test('one failed fetch of the backup during a break does not reload the player', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped']);
+    scope.twitch.backupFailures = 1;
+    await text(scope, MAIN_MEDIA_URL);
+    assert.ok(!scope.events.includes('reload-player'));
+    assert.equal(scope.lastEvent?.__adswap, 'ad-swapped');
+});
+
 test('a second master without HEVC variants keeps the H.264 copy of the HEVC one', async () => {
     // Just before a mid-roll Twitch opens a small picture-by-picture player whose master has only H.264 variants.
     const PBYP_USHER_URL = USHER_URL.replace('sig=orig', 'sig=pbyp');
