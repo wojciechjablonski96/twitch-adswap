@@ -269,7 +269,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         setTimeout: (handler, timeout) => scope.setTimeout(handler, timeout),
         clearTimeout: (id) => scope.clearTimeout(id),
     };
-    const { findCleanPlaylist, fetchBackupPlaylist } = createBackupFinder({
+    const { findCleanPlaylist, keepBackupPlaylist } = createBackupFinder({
         config,
         fetch: realFetch,
         getHeaders: () => gqlHeaders,
@@ -590,8 +590,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
 
     /**
      * The playlist for a player whose own one is ad-free: its backup if it plays one (with the backup's ads stripped),
-     * else its own. A lost backup (twice in a row: the first failure drops the expired token) brings it back to the
-     * original stream with a reload.
+     * else its own. A lost backup (`keepBackupPlaylist`) brings it back to the original stream with a reload.
      */
     async function ownOrBackup(
         state: ChannelState,
@@ -609,9 +608,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         }
         const type = master.backup;
         if (!type) return text;
-        const backup =
-            (await fetchBackupPlaylist(state.info, type, wanted)) ??
-            (await fetchBackupPlaylist(state.info, type, wanted));
+        const backup = await keepBackupPlaylist(state.info, type, wanted);
         if (backup === null) {
             log('backup lost:', type);
             master.backup = null;
@@ -846,10 +843,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         // them: stripping holds the player on its last live segment, with a spinner, until those ads are over.
         const swapped = master.backup ?? state.swappedPlayer;
         if (swapped) {
-            // Tried twice, as in `ownOrBackup`: a first failure drops the backup's variants, maybe of an expired token.
-            const backup =
-                (await fetchBackupPlaylist(info, swapped, wanted)) ??
-                (await fetchBackupPlaylist(info, swapped, wanted));
+            const backup = await keepBackupPlaylist(info, swapped, wanted);
             if (backup !== null) {
                 master.backup = swapped;
                 master.backupHeight = backup.height;

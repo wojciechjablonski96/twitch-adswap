@@ -43,6 +43,13 @@ export const MAX_BACKUP_LAG_MS = 20_000;
  */
 export const BACKUP_TIMEOUT_MS = 5_000;
 
+/**
+ * How long a player waits, in all, for the backup it is on or for a search among the backups. One backup can take
+ * several requests in a row (up to three tokens, a master and a media playlist), each with its own
+ * `BACKUP_TIMEOUT_MS`: without this limit, the video could freeze for 20 s or more.
+ */
+export const BACKUP_WAIT_MS = 8_000;
+
 export interface BackupDeps extends Timers {
     config: Config;
     fetch: typeof fetch;
@@ -89,28 +96,29 @@ export function randomPlaySessionId(): string {
     return randomId('0123456789abcdef');
 }
 
-/** Timers for `BACKUP_TIMEOUT_MS`: the worker scope's. */
+/** Timers for `BACKUP_TIMEOUT_MS` and `BACKUP_WAIT_MS`: the worker scope's. */
 export interface Timers {
     setTimeout(handler: () => void, timeout: number): unknown;
     clearTimeout(id: unknown): void;
 }
 
 /**
- * Runs one request with a signal that aborts it, and rejects once it has taken `BACKUP_TIMEOUT_MS`, even if `request`
- * ignores the signal. Reading the body belongs in `request`, so a body that stops coming is cut too.
+ * Runs one request with a signal that aborts it, and rejects once it has taken `ms`, even if `request` ignores the
+ * signal. Reading the body belongs in `request`, so a body that stops coming is cut too.
  */
 export function withTimeout<T>(
     { setTimeout, clearTimeout }: Timers,
     request: (signal: AbortSignal) => Promise<T>,
+    ms = BACKUP_TIMEOUT_MS,
 ): Promise<T> {
     const controller = new AbortController();
     let timer: unknown;
     const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-            const err = new Error(`no answer in ${BACKUP_TIMEOUT_MS} ms`);
+            const err = new Error(`no answer in ${ms} ms`);
             controller.abort(err);
             reject(err);
-        }, BACKUP_TIMEOUT_MS);
+        }, ms);
     });
     return Promise.race([request(controller.signal), timeout]).finally(() => clearTimeout(timer));
 }
@@ -235,7 +243,8 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
      * Returns the first ad-free backup media playlist, in order of preference, or null if every backup has ads. The
      * backups are all requested at once: one after the other, four backups with ads took seconds (as on a pre-roll),
      * and the player waits for its playlist all that time. `except` leaves out one player type: the backup a player
-     * is on, which got ads of its own.
+     * is on, which got ads of its own. A backup with no answer after `BACKUP_WAIT_MS` counts as failed: the ones that
+     * answered are not held back by it.
      */
     async function findCleanPlaylist(
         info: StreamInfo,
@@ -250,11 +259,41 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
                 (a, b) => Number(backupName(b) === info.lastGoodPlayer) - Number(backupName(a) === info.lastGoodPlayer),
             );
         const pending = order.map((backup) => fetchBackup(info, backup, wanted));
-        for (const [i, backup] of order.entries()) {
-            const clean = accept(info, backup, await pending[i]!, liveAt);
-            if (clean) return clean;
+        let timer: unknown;
+        const waitOver = new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), BACKUP_WAIT_MS);
+        });
+        try {
+            for (const [i, backup] of order.entries()) {
+                // The backup comes first: once the wait is over, one that has answered still wins the race.
+                const clean = accept(info, backup, await Promise.race([pending[i]!, waitOver]), liveAt);
+                if (clean) return clean;
+            }
+            return null;
+        } finally {
+            clearTimeout(timer);
         }
-        return null;
+    }
+
+    /**
+     * `fetchBackupPlaylist` for the backup a player is on. Tried twice: a first failure drops the backup's variants,
+     * maybe of an expired token. Null (the backup is lost) after two failures, or after `BACKUP_WAIT_MS` in all.
+     */
+    async function keepBackupPlaylist(
+        info: StreamInfo,
+        playerType: string,
+        wanted?: Variant,
+    ): Promise<BackupPlaylist | null> {
+        const twice = async (signal: AbortSignal) => {
+            const first = await fetchBackupPlaylist(info, playerType, wanted);
+            return first ?? (signal.aborted ? null : fetchBackupPlaylist(info, playerType, wanted));
+        };
+        try {
+            return await withTimeout({ setTimeout, clearTimeout }, twice, BACKUP_WAIT_MS);
+        } catch (err) {
+            log('backup given up:', playerType, err);
+            return null;
+        }
     }
 
     /**
@@ -325,5 +364,5 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
         return { text, height: variant.height, playerType: name };
     }
 
-    return { findCleanPlaylist, fetchBackupPlaylist };
+    return { findCleanPlaylist, fetchBackupPlaylist, keepBackupPlaylist };
 }

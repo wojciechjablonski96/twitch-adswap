@@ -17,7 +17,7 @@ import {
     SEARCH_RETRY_MS,
     STALL_TIMEOUT_MS,
 } from '../src/worker/hook.ts';
-import { BACKUP_TIMEOUT_MS, MAX_BACKUP_LAG_MS } from '../src/worker/backup.ts';
+import { BACKUP_TIMEOUT_MS, BACKUP_WAIT_MS, MAX_BACKUP_LAG_MS } from '../src/worker/backup.ts';
 import {
     AD_PLAYLIST,
     ADS_OVER_PLAYLIST,
@@ -29,6 +29,7 @@ import {
     MASTER,
     text,
     USHER_URL,
+    type FakeScope,
     type FakeTwitch,
 } from './fixtures.ts';
 
@@ -1356,6 +1357,59 @@ for (const [stage, hangs] of [
         assert.equal(aborted.length, stage === 'token' ? 2 : 1);
     });
 }
+
+/** A scope whose requests matched by `hangs` never answer, until they are aborted. */
+async function hangingScope(hangs: (url: string, init?: RequestInit) => boolean) {
+    const scope = fakeScope();
+    const twitchFetch = scope.fetch;
+    scope.fetch = (input, init) =>
+        hangs(String(input), init)
+            ? new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))
+            : twitchFetch(input, init);
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    return scope;
+}
+
+/** Asks for the main playlist and moves the clock second by second, up to `ms`: the answer, if one came by then. */
+async function answerWithin(scope: FakeScope, ms: number): Promise<string | undefined> {
+    const settled = async () => {
+        for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+    };
+    let playlist: string | undefined;
+    void text(scope, MAIN_MEDIA_URL).then((answer) => (playlist = answer));
+    await settled();
+    for (let waited = 0; playlist === undefined && waited < ms; waited += 1000) {
+        scope.advance(1000);
+        await settled();
+    }
+    return playlist;
+}
+
+for (const [when, mainHasAds] of [
+    ['during a break', true],
+    ['after a break', false],
+] as const) {
+    test(`a player on a backup that stops answering ${when} waits BACKUP_WAIT_MS at most, then is reloaded`, async () => {
+        let hangs = false;
+        const scope = await hangingScope((url) => hangs && !url.includes('main'));
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(scope.lastEvent?.__adswap, 'ad-swapped');
+        scope.twitch.mainHasAds = mainHasAds;
+        await text(scope, MAIN_MEDIA_URL);
+        // The media playlist, then each new token: every request of the backup hangs.
+        hangs = true;
+        assert.notEqual(await answerWithin(scope, BACKUP_WAIT_MS), undefined, 'the player got no playlist in time');
+        assert.ok(scope.events.includes('reload-player'));
+    });
+}
+
+test('a backup slow to be given up does not hold back another one that is ad-free', async () => {
+    // Each token of the first backup hangs: it takes longer than BACKUP_WAIT_MS to give it up.
+    const scope = await hangingScope((_url, init) => String(init?.body).includes('"playerType":"embed"'));
+    assert.equal(await answerWithin(scope, BACKUP_WAIT_MS), CLEAN_PLAYLIST);
+    assert.deepEqual(scope.lastEvent, { __adswap: 'ad-swapped', channel: 'somechannel', playerType: 'popout' });
+});
 
 test("Twitch's own messages are not swallowed", async () => {
     const scope = await hooked();
