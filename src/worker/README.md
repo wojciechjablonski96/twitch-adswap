@@ -167,7 +167,8 @@ source and sets the configuration global before it runs.
   (a fresh player on an all-ads playlist, e.g. a pre-roll or a reload during a break), the playlist is served unchanged
   ("ads left in", `ad-shown` during a break): the ad plays, but the player never receives an empty playlist.
 - A player is held on its last live segment (a frozen video) for at most `MAX_HOLD_MS` (10 s), counted from the first
-  held refresh (`MasterPlaylist.heldSince`, cleared by any refresh served something else, `MasterPlaylist.holding`).
+  refresh with no live segment newer than the last one served to it. Older live segments still in the playlist do not
+  count: Twitch keeps them there for about 30 s after an ad starts (`MasterPlaylist.heldSince`, cleared by any refresh served something else, `MasterPlaylist.holding`).
   After that its playlist is served unchanged ("ads left in", `adsShown` and `adCut`, one `ad-shown`): with no ad-free source, the
   ad is better than a spinner for the whole break. The refreshes still try the backups first (`findCleanPlaylist`,
   then another player's ad-free playlist), so the player leaves the ad soon after a source is ad-free.

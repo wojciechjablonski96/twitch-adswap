@@ -74,6 +74,12 @@ describe("Twitch's ad notice", () => {
     test('the CSS hides its label and countdown', () => {
         assert.match(TWITCH_AD_UI_CSS, /video-ad-label/);
         assert.match(TWITCH_AD_UI_CSS, /video-ad-countdown/);
+        // The ad's "Learn more" button, only next to the ad notice: the player has other buttons in its overlay.
+        assert.ok(
+            TWITCH_AD_UI_CSS.includes(
+                '.video-player__overlay > :has([data-a-target="video-ad-label"]) ~ :has(> div:only-child > button:only-child)',
+            ),
+        );
     });
 
     test('is hidden with one style element, removed to show it again', () => {

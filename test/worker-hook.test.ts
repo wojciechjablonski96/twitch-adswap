@@ -863,6 +863,41 @@ test('a player is held on its last live segment again for MAX_HOLD_MS after an a
     assert.ok(!scope.events.includes('ad-shown'));
 });
 
+test('a player is held for MAX_HOLD_MS from its last new live segment, even with old ones still in the playlist', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    // Twitch's playlist holds the last 15 segments: once an ad starts, the live ones take 28 s to leave it.
+    const windowAt = (first: number) =>
+        '#EXTM3U\n' +
+        `#EXT-X-MEDIA-SEQUENCE:${first}\n` +
+        (first > 0 ? '#EXT-X-DATERANGE:CLASS="twitch-stitched-ad"\n' : '') +
+        Array.from({ length: 15 }, (_, i) => first + i)
+            .map((n) =>
+                n < 15 ? `#EXTINF:2.000,live\nhttps://live${n}.ts` : `#EXTINF:2.000,Amazon\nhttps://ad${n}.ts`,
+            )
+            .join('\n');
+    const scope = await hooked({ gqlFails: true, mainPlaylist: windowAt(0) });
+    await text(scope, MAIN_MEDIA_URL);
+    const refresh = (first: number) => {
+        t.mock.timers.tick(2000);
+        scope.twitch.mainPlaylist = windowAt(first);
+        return text(scope, MAIN_MEDIA_URL);
+    };
+    // Held from the first refresh with no new live segment.
+    for (let first = 1; first <= MAX_HOLD_MS / 2000; first++) {
+        assert.ok(!(await refresh(first)).includes('https://ad'), `ad served on refresh ${first}`);
+    }
+    const out = await refresh(MAX_HOLD_MS / 2000 + 1);
+    // The ad comes right after the live segments the player has, with the numbers that follow theirs.
+    assert.equal(out, windowAt(6));
+    assert.deepEqual(scope.events.slice(-1), ['ad-shown']);
+
+    // New live segments after the ad: the player leaves it.
+    scope.twitch.mainPlaylist = windowAt(7) + '\n#EXTINF:2.000,live\nhttps://back.ts';
+    const back = await text(scope, MAIN_MEDIA_URL);
+    assert.ok(hasSegment(back, 'https://back.ts'));
+    assert.ok(!back.includes('https://ad'));
+});
+
 test("a reloaded player whose playlist is all ads gets the ad, not the previous player's last segment", async () => {
     // The previous player's segment may be minutes old, or of another codec: Twitch's player fails on it.
     const allAds = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');

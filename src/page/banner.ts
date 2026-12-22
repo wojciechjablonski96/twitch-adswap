@@ -41,10 +41,16 @@ export function createBanner(doc: Document): (text: string | null) => void {
     };
 }
 
-/** Twitch's own ad notice on the player ("… right after this ad break") with its countdown. */
+/**
+ * Twitch's own ad notice on the player ("… right after this ad break") with its countdown, and the ad's "Learn more"
+ * button. That button has no name but its translated label: it is the lone button of a block that follows the one with
+ * the notice in the player's overlay.
+ */
 export const TWITCH_AD_UI_CSS =
     'div:has(> [data-a-target="video-ad-label"]), [data-a-target="video-ad-label"], ' +
-    '[data-a-target="video-ad-countdown"] { display: none !important; }';
+    '[data-a-target="video-ad-countdown"], ' +
+    '.video-player__overlay > :has([data-a-target="video-ad-label"]) ~ :has(> div:only-child > button:only-child) ' +
+    '{ display: none !important; }';
 
 /**
  * Twitch's ad UI left up by a pre-roll cut short with no reload (`config.prerollSwap`): its notice and the small

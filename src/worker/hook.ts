@@ -47,9 +47,9 @@ export const STALL_TIMEOUT_MS = 8000;
 /** Reloads attempted for one stall before giving up. */
 export const MAX_STALL_RELOADS = 3;
 /**
- * How long a player is held on its last live segment (every source has ads, so they are stripped) before it is
- * served the ad instead: a frozen video with a spinner is worse than the ad. Long enough for a backup to become
- * ad-free again in the meantime, as after a short ad.
+ * How long a player is held on its last live segment (every source has ads, so they are stripped, and no new live
+ * segment comes) before it is served the ad instead: a frozen video with a spinner is worse than the ad. Long enough
+ * for a backup to become ad-free again in the meantime, as after a short ad.
  */
 export const MAX_HOLD_MS = 10_000;
 /**
@@ -164,7 +164,7 @@ interface MasterPlaylist {
      * error").
      */
     lastLiveSegment: string | null;
-    /** `Date.now()` when its player was first held on `lastLiveSegment`, while it still is; else null. */
+    /** `Date.now()` when its player was first held on `lastLiveSegment` (no newer one came), while it is; else null. */
     heldSince: number | null;
     /** Whether the playlist served to its player on the current request was held or ads left in by `strip`. */
     holding: boolean;
@@ -415,15 +415,23 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
 
     /**
      * `stripAds`, but a playlist left without segments keeps the last live one, so the player does not give up. With
-     * no live segment to keep (a fresh player whose playlist is all ads, as on a pre-roll), or once the player has been
-     * held on it for `MAX_HOLD_MS`, the playlist is served as is (`ad-shown`): no source is ad-free, and the ad at least
-     * plays, where an empty playlist shows "channel offline" and a held one a frozen video. `ad-stripped` is only sent
-     * during a break: after it (a player that stays on its backup, whose own ads are stripped) no `ad-end` would follow
-     * to take the notice down.
+     * no live segment to keep (a fresh player whose playlist is all ads, as on a pre-roll), or once the player has had
+     * no new live segment for `MAX_HOLD_MS`, the playlist is served as is (`ad-shown`): no source is ad-free, and the
+     * ad at least plays, where an empty playlist shows "channel offline" and a held one a frozen video. `ad-stripped`
+     * is only sent during a break: after it (a player that stays on its backup, whose own ads are stripped) no `ad-end`
+     * would follow to take the notice down.
      */
     function strip(state: ChannelState, master: MasterPlaylist, text: string): string {
         const out = stripAds(text);
-        if (hasSegments(out)) {
+        const live = lastLiveSegment(out);
+        // The live segments left may all be ones the player already has: Twitch keeps them in the playlist for about
+        // 30 s after the ad starts. It is then held just as with none left.
+        const hasOld = live !== null && live === master.lastLiveSegment;
+        if (hasOld) {
+            master.holding = true;
+            master.heldSince ??= Date.now();
+        }
+        if (hasSegments(out) && !(hasOld && Date.now() - master.heldSince! >= MAX_HOLD_MS)) {
             if (state.info.inAd) notify({ __adswap: 'ad-stripped', channel: state.info.channel });
             master.serving += ' (ads stripped)';
             return out;
