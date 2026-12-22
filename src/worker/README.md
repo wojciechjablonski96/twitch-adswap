@@ -30,18 +30,21 @@ source and sets the configuration global before it runs.
   - `interface CleanPlaylist extends BackupPlaylist { playerType }`.
   - `MAX_BACKUP_LAG_MS` (20 s): how far an ad-free backup may be behind the stream and still be used.
   - `BACKUP_TIMEOUT_MS` (5 s): how long one backup request (token, master or media playlist, body included) may take.
+  - `BACKUP_WAIT_MS` (8 s): how long a player waits, in all, for the backup it is on or for a search among the backups.
   - `interface Timers { setTimeout; clearTimeout }`.
-  - `withTimeout(timers, request: (signal) => Promise<T>): Promise<T>`: runs `request` with a signal that aborts it,
-    and rejects with `no answer in 5000 ms` once it has taken `BACKUP_TIMEOUT_MS`, even if `request` ignores the signal.
+  - `withTimeout(timers, request: (signal) => Promise<T>, ms = BACKUP_TIMEOUT_MS): Promise<T>`: runs `request` with a
+    signal that aborts it, and rejects with `no answer in <ms> ms` once it has taken `ms`, even if `request` ignores the
+    signal.
   - `interface BackupDeps extends Timers { config; fetch; getHeaders; log }`: the timers are the worker scope's (the
     canary passes the global ones).
   - `randomDeviceId(): string`: 32 random letters and digits, the form of Twitch's own device ids.
   - `randomPlaySessionId(): string`: 32 random lowercase hex digits, the form of Twitch's own `play_session_id`.
-  - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, fetchBackupPlaylist }`:
+  - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, fetchBackupPlaylist, keepBackupPlaylist }`:
     `findCleanPlaylist(info: StreamInfo, wanted?: Variant, except?: string, liveAt?: number | null): Promise<CleanPlaylist | null>` (`liveAt`: the time of the stream the player is on, see Invariants; `except`
     leaves out one player type: the backup a player is on, which got ads of its own), and
     `fetchBackupPlaylist(info, playerType, wanted?): Promise<BackupPlaylist | null>` (`{ text, height }`: the media
     playlist, without its `twitch-maf-ad` ranges, and the height of the variant picked), of one configured backup player type whether it has ads or not (null if it cannot be fetched or the type is not configured).
+    `keepBackupPlaylist` takes and returns the same: it tries `fetchBackupPlaylist` twice, for `BACKUP_WAIT_MS` in all.
     [`../../scripts/canary.ts`](../../scripts/canary.ts) is a second user of `createBackupFinder`.
 - `capture.ts`: `createPlaylistCapture(send): CaptureRecorder`, for `config.capture`. The recorder takes every
   `CapturedPlaylist` of a player and sends on each one with ads, the last `CAPTURE_BEFORE` (3) ad-free ones before it
@@ -118,15 +121,15 @@ source and sets the configuration global before it runs.
   end the break: only `BYSTANDER_REFRESHES` (6) ad-free bystander refreshes in a row, with no ad refresh in between,
   do. Bystander refreshes do not touch `lastFetch` or the stall watchdog.
 - Once a backup is swapped in during a break (`swappedPlayer`, and `MasterPlaylist.backup` for that player), later ad
-  refreshes only use that backup (`fetchBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else
+  refreshes only use that backup (`keepBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else
   another ad-free backup (`findCleanPlaylist` without that player type), which becomes the player's backup
   (`ad-swapped`; `renumber` keeps the segment numbers continuous), else the ad-free playlist of another player
   (below), else stripped (`ad-stripped`; its ads are left in once the player has been held for `MAX_HOLD_MS`, below). If it cannot be fetched
-  twice in a row, and it is the player's own backup (`MasterPlaylist.backup`), `swappedPlayer` is cleared,
+  twice in a row or within `BACKUP_WAIT_MS`, and it is the player's own backup (`MasterPlaylist.backup`), `swappedPlayer` is cleared,
   `reload-player` is emitted and the original playlist is stripped. A player that only has `swappedPlayer` (a new
   player) goes on to the search for an ad-free backup below. The original playlist
   is never served after a backup without a `reload-player` first: a player stays on its backup after the break too,
-  as long as the backup answers (`ownOrBackup`; two failures in a row clear it and emit `reload-player`), unless its
+  as long as the backup answers (`ownOrBackup`; a backup lost in the same way is cleared and `reload-player` is emitted), unless its
   variant is lower than the one the player asks (`MasterPlaylist.backupHeight`, see (d) below). The debug log names
   the height of the backup variant actually served, not the one asked.
 - `ChannelState.masters` keeps every master whose player still fetches (`isPlaying`: a request in the last
@@ -236,6 +239,10 @@ source and sets the configuration global before it runs.
   or media playlist as a failed backup (`backup failed: <name> Error: no answer in 5000 ms`), so the next backup is used.
   Without it, one request that never answers held that backup, every playlist sharing its variant request, and the
   result of `findCleanPlaylist` (which waits for the backups in order) for good.
+- A backup can take several such requests in a row, so a player's wait has a limit of its own, `BACKUP_WAIT_MS` (8 s):
+  `keepBackupPlaylist` then gives the backup up (`backup given up: <name> Error: no answer in 8000 ms`), and
+  `findCleanPlaylist` counts the backups with no answer yet as failed and still uses one that answered. The requests in
+  flight go on up to their own limit, and only fill the variant cache.
 - A backup master playlist is requested with the page's usher URL, its `sig` and `token` replaced. If that URL has a
   `play_session_id`, every backup request gets a new one (`randomPlaySessionId`), so a backup is never a second
   playback of the page's session; a URL without one gets none.
