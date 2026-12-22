@@ -189,11 +189,12 @@ describe('handleReloadRequest', () => {
         assert.equal(reloads(calls), 1);
     });
 
-    test('reloads on pages that name no channel: the front page carousel, the mini-player of other pages', () => {
+    test('reloads on pages that name no channel: front page carousel, team page, mini-player of other pages', () => {
         for (const href of [
             'https://www.twitch.tv/',
             'https://www.twitch.tv/directory/category/just-chatting',
             'https://www.twitch.tv/following',
+            'https://www.twitch.tv/team/someteam',
             'https://www.twitch.tv/popout/SomeChannel/chat',
             'https://player.twitch.tv/?channel=SomeChannel',
         ]) {
