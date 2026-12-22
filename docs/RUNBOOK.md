@@ -1,0 +1,89 @@
+# Runbook
+
+What to do for a release, a rollback, or when Twitch changes something. How releases and the beta channel are built
+is in the [Releasing section of the README](../README.md#releasing).
+
+## Release
+
+1. Try the beta first: every push to `main` puts a build in the
+   [`beta` pre-release](https://github.com/wojciechjablonski96/twitch-adswap/releases/tag/beta).
+2. Merge the release pull request that release-please keeps open. CI tags `v<version>`, creates the GitHub release and
+   attaches four files.
+3. Check that the release has all four: `twitch-adswap.user.js`, `twitch-adswap-ublock.js`,
+   `twitch-adswap-chrome.zip` and `twitch-adswap-firefox.zip`.
+4. Update each channel:
+
+| Channel                  | How it updates                                                                                     |
+| ------------------------ | -------------------------------------------------------------------------------------------------- |
+| Userscript (GitHub)      | By itself, from the latest release                                                                 |
+| uBlock Origin            | By itself, when uBlock Origin fetches the resource again                                           |
+| Userscript (Greasy Fork) | By itself. Check the version on [its page](https://greasyfork.org/en/scripts/610217-twitch-adswap) |
+| Chrome Web Store         | By hand: upload `twitch-adswap-chrome.zip`                                                         |
+| Firefox Add-ons (AMO)    | By hand: upload `twitch-adswap-firefox.zip`, and the source archive below                          |
+
+AMO asks for the source, because the add-on is bundled. Make the archive from the tag:
+
+```sh
+git fetch origin tag v<version>
+git archive --format=zip --prefix=twitch-adswap-<version>/ -o twitch-adswap-<version>-source.zip v<version>
+```
+
+Build instructions for the reviewer: Node 24, `npm ci`, `npm run build`; the add-on is in `dist/extension-firefox/`.
+
+### A release without its files
+
+The install links point to the latest release, so they fail until the files are there. Build them from the tag and
+attach them:
+
+```sh
+git fetch origin tag v<version>
+git switch --detach v<version>
+npm ci && npm run build
+gh release upload v<version> dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js \
+  dist/twitch-adswap-chrome.zip dist/twitch-adswap-firefox.zip
+```
+
+## Rollback
+
+Installed userscripts and extensions only move to a higher version, so deleting a release does not bring users back to the old one. Roll
+forward instead:
+
+1. Revert the bad commit in a pull request titled `fix: ...`, so that release-please makes a patch release.
+2. Merge it, check the beta, then release as above, stores included.
+
+## Monitoring
+
+AdSwap has no server and no telemetry. The signals are:
+
+- the daily **Canary** workflow. GitHub emails a failed run, and the job summary lists the checks;
+- [issues](https://github.com/wojciechjablonski96/twitch-adswap/issues) with debug logs.
+
+The canary does not see the page: selectors, the player and the banner must be checked on Twitch.
+
+## When the canary fails
+
+Run it again with `npm run canary`, or on one live channel with `npm run canary <channel>`. Then:
+
+| Check that failed                                                | Where to look                                                      |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `cannot list live channels` or `no site stream could be fetched` | Twitch's GQL or usher API, or the network of the run               |
+| A player has no media playlist                                   | `src/worker/backup.ts` (token and usher requests), `backupPlayers` |
+| A site variant has no height                                     | `parseMasterPlaylist` in `src/worker/playlist.ts`                  |
+| No `#EXTINF` segment                                             | The playlist format: `src/worker/playlist.ts`                      |
+| Segments not titled `live` match no ad marker                    | `adMarkers` in `src/config.ts`                                     |
+
+A warning is not a failure. For example, one says that the site stream had no ad, so ad detection was not tested.
+
+## When users see a problem
+
+Ask for the debug log, as the bug report form describes. The two `Worker` messages show in the console even without
+debug logs, and are not in the copied log.
+
+| Symptom                                                      | Look for                                                                         |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `could not replace Worker`                                   | Another script locked `Worker` first: only one Twitch ad blocker may be on       |
+| `could not read the player worker`                           | Twitch changed how it starts its worker: `src/page/worker-hook.ts`               |
+| Ads play, log says `ads left in`                             | Every backup had ads too: `backup <name> has ads`                                |
+| Ads play, log shows no ad break                              | A new kind of ad: `unknown DATERANGE class`. Ask for a capture (`adswapCapture`) |
+| `reload: React root not found` or `reload: player not found` | Twitch changed its React player: `src/page/player.ts`                            |
+| Twitch's ad notice stays on the player                       | Changed selectors: `src/page/banner.ts`                                          |

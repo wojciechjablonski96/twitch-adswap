@@ -30,7 +30,8 @@ another Twitch player, so the stream keeps playing instead of the ad.
    last ad, followed by two live segments): Twitch keeps the ads in the playlist for about 30 s more.
 4. When it finds an ad, it asks GQL for a new `PlaybackAccessToken` with a different
    `playerType` (`site`, `embed`, `popout`, `autoplay`, ...), as a signed-out viewer. That stream is often ad-free, and the
-   player gets its playlist instead of the original one.
+   player gets its playlist instead of the original one. A search waits 8 seconds at most: a backup
+   stream that has not answered by then counts as failed.
 5. If every backup stream has ads too, AdSwap strips the ad segments. The ad isn't shown, but
    the video may pause while it waits for a backup stream to become ad-free again. **If no stream
    without ads is found within 10 seconds, AdSwap lets the ad play**: an ad is better than a
@@ -222,6 +223,8 @@ npm run check         # format check + typecheck + tests
 npm run canary        # live check of Twitch's APIs and playlists (needs network)
 ```
 
+`npm run dev` uses the port in the `PORT` environment variable, if it is set.
+
 CI runs `format:check`, `typecheck`, `test:coverage` and `build`, then the SonarQube analysis.
 
 ```sh
@@ -301,6 +304,9 @@ from [Conventional Commits](https://www.conventionalcommits.org/):
   automatically: upload them from the release by hand. The Firefox add-on id
   (`twitch-adswap@wojciechjablonski96`) must never change once the add-on is published.
 
+What to do after a release, how to roll one back, and what to do when the canary fails is in the
+[runbook](docs/RUNBOOK.md).
+
 Don't change the version in `package.json` by hand: release-please tracks it in
 [`.release-please-manifest.json`](.release-please-manifest.json).
 
@@ -363,8 +369,8 @@ an ad cut short, to recover a stalled player, or to leave a lower-quality backup
   again with a made-up `X-Device-Id`, then with the session headers), `https://usher.ttvnw.net` (backup master
   playlists), the selected backup media playlist URL, and the media playlists of the channel's other players.
 - DOM banner on the video player and console logging. While an ad-free stream plays in place of an ad, a `<style>`
-  element hides Twitch's own ad notice and countdown. Another `<style>`, always on, hides Twitch's display ads on the
-  player, such as the Turbo upsell band under the video. Separate ad `<video>` elements are hidden (inline
+  element hides Twitch's own ad notice, its countdown and the ad's "Learn more" button. Another `<style>`, always on,
+  hides Twitch's display ads on the player, such as the Turbo upsell band under the video. Separate ad `<video>` elements are hidden (inline
   `display: none`), muted and paused, and marked with `data-adswap-ad-video`. After a pre-roll cut short, a second
   `<style>` (`TWITCH_PREROLL_UI_CSS`) hides Twitch's pre-roll UI until the next break. During a pre-roll left in with a
   picture-by-picture player, an overlay `<video>` mirrors the small player, a `<style>` hides it, and the main video is

@@ -14,4 +14,4 @@ Closes #
 
 - [ ] `npm run check && npm run build` passes.
 - [ ] `README.md` and the `README.md` of the changed directories describe the new behavior.
-- [ ] Tested in the browser (say how: userscript or uBlock Origin, browser).
+- [ ] Tested in the browser (say how: userscript, uBlock Origin or extension, and the browser).
