@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, test } from 'node:test';
+import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 import { DEFAULT_CONFIG } from '../src/config.ts';
 import { captureGqlHeaders } from '../src/page/gql-headers.ts';
 import { hookWorkerConstructor, type WorkerHookOptions } from '../src/page/worker-hook.ts';
@@ -246,6 +246,27 @@ describe('hookWorkerConstructor', () => {
         // Both channels still get their ad-end, the second after the first has thrown.
         const failed = logs.filter(([line]) => line === 'could not handle a worker event:').map(([, type]) => type);
         assert.deepEqual(failed, ['ad-start', 'ad-start', 'ad-end', 'ad-end']);
+    });
+
+    test('a Worker that cannot be replaced is left alone, without breaking the page', () => {
+        const win = {} as { Worker: typeof Worker };
+        Object.defineProperty(win, 'Worker', { value: FakeWorker, configurable: false, writable: false });
+        const warn = mock.method(console, 'warn', () => {});
+        try {
+            assert.doesNotThrow(() =>
+                hookWorkerConstructor(win, {
+                    config: DEFAULT_CONFIG,
+                    workerCode: '/* adswap */',
+                    getHeaders: () => ({}),
+                    onEvent: () => {},
+                    log: () => {},
+                }),
+            );
+            assert.equal(win.Worker, FakeWorker);
+            assert.equal(warn.mock.callCount(), 1);
+        } finally {
+            warn.mock.restore();
+        }
     });
 
     test('cannot be undone by reassigning Worker', () => {
