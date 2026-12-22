@@ -6,8 +6,8 @@ security issues in a [private report](SECURITY.md).
 ## Reporting a bug
 
 Use the bug report form. The most useful part is the debug log of the moment the problem happens: the form says how
-to get it without tokens or URLs. Say how you use AdSwap (userscript or uBlock Origin) and in which browser: Twitch
-does not behave the same everywhere.
+to get it without tokens or URLs. Say how you use AdSwap (userscript, uBlock Origin or browser extension)
+and in which browser: Twitch does not behave the same everywhere.
 
 ## Changing the code
 

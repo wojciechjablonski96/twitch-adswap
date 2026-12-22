@@ -1,0 +1,61 @@
+<!-- Generated: 2026-12-22 | Files scanned: 34 | Token estimate: ~660 -->
+
+# Page (`src/page/`)
+
+## Startup (`main.ts`)
+
+Runs once, on `twitch.tv` only. Each UI step runs in `guarded`, so one that fails does not stop the `Worker` hook.
+
+```
+config = DEFAULT_CONFIG + localStorage flags
+createBanner, createTwitchAdUiHider (x2), hideTwitchDisplayAds, hideSeparateVideoAds, createPbypMirror
+captureGqlHeaders -> on change: broadcastHeaders to the workers
+hookWorkerConstructor -> onEvent
+```
+
+## Worker Replacement (`worker-hook.ts`)
+
+```
+new Worker(blob: URL of twitch.tv) -> readBlobSync -> buildWorkerSource (config + our code + Twitch's code)
+  -> new blob URL (revoked after 10 s) -> message listener added before Twitch's -> headers sent
+terminate() mid-break -> ad-end, unless another live worker still has that break
+```
+
+## Event -> Effect
+
+| Event            | Banner       | Twitch's ad notice | Pre-roll UI          | Mirror          |
+| ---------------- | ------------ | ------------------ | -------------------- | --------------- |
+| `ad-start`       | looking      | shown              | shown                | stop            |
+| `ad-swapped`     | blocked      | hidden             | hidden, if `preroll` | stop            |
+| `ad-stripped`    | may pause    | shown              | -                    | stop            |
+| `ad-shown`       | the ad plays | shown              | -                    | start           |
+| `ad-end`         | removed      | shown              | -                    | ends 15 s later |
+| `ad-free-player` | -            | -                  | -                    | mirror on / off |
+| `reload-player`  | -            | -                  | -                    | stop            |
+
+## Player Reload (`player.ts`)
+
+```
+handleReloadRequest
+  page names another channel -> ignored
+  stalledSince -> shouldRecoverStall -> reloadPlayer(force)
+  ifAdUi       -> after 5 s, reloadIfAdUiUp
+  else         -> reloadPlayer: #root -> React fiber -> setSrc({ refreshAccessToken }) + play()
+```
+
+A paused player is not reloaded, unless forced.
+
+## Timers
+
+- `video-ads.ts`: every 500 ms, for the life of the page
+- `pbyp-mirror.ts`: every 250 ms, once started by `ad-shown`
+
+## Key Files
+
+- `pbyp-mirror.ts` (331 lines): small player's video over the main one, sound through Web Audio
+- `player.ts` (191): React lookup, reload rules
+- `worker-hook.ts` (169): `Worker` subclass
+- `banner.ts` (119): banner, CSS that hides Twitch's ad UI
+- `main.ts` (119), `video-ads.ts` (104), `gql-headers.ts` (45), `capture.ts` (29)
+
+Twitch selectors to check when its page changes: `banner.ts`, `pbyp-mirror.ts`, `player.ts`.

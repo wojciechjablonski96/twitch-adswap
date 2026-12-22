@@ -42,7 +42,7 @@ configuration, the logger, and the message protocol between page and worker.
   - `GQL_HEADER_NAMES`: `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`, `Authorization`.
   - `type GqlHeaderName`, `type GqlHeaders = Partial<Record<GqlHeaderName, string>>`.
   - `interface HeadersMessage { __adswap: 'headers'; headers: GqlHeaders }` (page to worker).
-  - `type WorkerEvent`: `ad-start`, `ad-swapped` (with `playerType`, and `preroll: true` when a pre-roll shown whole is cut short by `prerollSwap`), `ad-stripped`, `ad-shown` (its ads are left in: no source is ad-free), `ad-end`, `ad-free-player` (with `available`: during a break, whether another player of the channel plays an ad-free playlist), `reload-player` (with an optional `stalledSince`), each
+  - `type WorkerEvent`: `ad-start`, `ad-swapped` (with `playerType`, and `preroll: true` when a pre-roll shown whole is cut short by `prerollSwap`), `ad-stripped`, `ad-shown` (its ads are left in: no source is ad-free), `ad-end`, `ad-free-player` (with `available`: during a break, whether another player of the channel plays an ad-free playlist), `reload-player` (with an optional `stalledSince`, or `ifAdUi: true` to reload only if Twitch's ad UI is still up a few seconds later), each
     with `channel` (worker to page). `reload-player` asks the page to reload Twitch's player: codec change (HEVC to H.264
     and back), Twitch's ad UI left up after an ad left in is cut, a stalled player (`stalledSince`), or leaving a
     lower-quality backup after the break.
