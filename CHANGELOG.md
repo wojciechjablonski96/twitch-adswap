@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.9.2](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.1...v1.9.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* keep page errors of the mirror and the Worker hook away from Twitch ([#134](https://github.com/wojciechjablonski96/twitch-adswap/issues/134)) ([2b53800](https://github.com/wojciechjablonski96/twitch-adswap/commit/2b538000595fac714c41d95bc8d858cdf7adf477))
+* limit how long a player waits for a backup that does not answer ([#139](https://github.com/wojciechjablonski96/twitch-adswap/issues/139)) ([997cd8d](https://github.com/wojciechjablonski96/twitch-adswap/commit/997cd8d5ffc40dfdf8c9eff5a4ede88febb6ce84))
+* reload the player of a team page when the worker asks ([#137](https://github.com/wojciechjablonski96/twitch-adswap/issues/137)) ([b2c54e6](https://github.com/wojciechjablonski96/twitch-adswap/commit/b2c54e66e6a094d1087f018f96e0f71b49b3bb84))
+* share the backup requests in flight when the player loads its master again ([#136](https://github.com/wojciechjablonski96/twitch-adswap/issues/136)) ([94f790a](https://github.com/wojciechjablonski96/twitch-adswap/commit/94f790abb76fdecc8d015ee8530af662e8222d7b))
+* shorten the freeze when no source is ad-free, and hide the ad's Learn more button ([#140](https://github.com/wojciechjablonski96/twitch-adswap/issues/140)) ([ef97314](https://github.com/wojciechjablonski96/twitch-adswap/commit/ef9731476f8703c2a605c457da129dbcaaccaaa1))
+
 ## [1.9.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.0...v1.9.1) (2026-12-20)
 
 
