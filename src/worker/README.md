@@ -17,8 +17,9 @@ source and sets the configuration global before it runs.
   - `interface WorkerScope { fetch; postMessage(message); addEventListener('message', listener); setTimeout; clearTimeout }`: the subset of the
     worker global scope the hook uses (tests pass a fake).
   - Exported timing constants (described under Invariants): `STALL_TIMEOUT_MS` (8 s), `MAX_STALL_RELOADS` (3),
-    `MAX_HOLD_MS` (10 s), `BYSTANDER_REFRESHES` (6), `HEVC_RESTORE_MS` (2 min), `PRE_ROLL_WINDOW_MS` (60 s),
-    `PROBE_MS` (10 s), `SEARCH_RETRY_MS` (3 s), `MAX_HEVC_RESTORES` (3), `GONE_MS` (30 min).
+    `MAX_HOLD_MS` (10 s), `BYSTANDER_REFRESHES` (6), `MAX_MASTERS` (4), `GONE_MS` (30 min), `HEVC_RESTORE_MS`
+    (2 min), `PRE_ROLL_WINDOW_MS` (60 s), `PROBE_MS` (10 s), `SEARCH_RETRY_MS` (3 s), `MAX_HEVC_RESTORES` (3),
+    `RELOAD_RETRY_MS` (10 s), `MAX_RELOAD_ASKS` (3).
   - `installWorkerHook(scope: WorkerScope, config: Config): void`: replaces `scope.fetch`, registers a `message`
     listener for page messages, and posts `WorkerEvent`s to the page.
 - `backup.ts`:
@@ -266,7 +267,8 @@ source and sets the configuration global before it runs.
 - With `config.capture` on, posts `CaptureMessage`s (`{ __adswap: 'capture', playlist }`) to the page: the players'
   media playlists around each break, as Twitch served them, before any change (`capture.ts`).
 - In-memory state only (`channels`, `masterByMediaUrl`, `gqlHeaders`, `StreamInfo` caches); no storage.
-  `masterByMediaUrl` is never pruned: it grows with each master playlist loaded by the same worker and is freed when the worker ends.
+  Players gone for `GONE_MS` leave `masterByMediaUrl`, and a channel left with no player leaves `channels`
+  (`forgetGone`, run on each new master playlist). The rest is freed when the worker ends.
 
 ## Verification
 
