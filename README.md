@@ -116,8 +116,9 @@ extension, because they replace `Worker` too.
   and unzip it. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and
   pick the unzipped folder. It does not update itself: repeat with each release.
 
-- **Firefox:** use the userscript or uBlock Origin for now. Firefox only keeps add-ons signed by
-  Mozilla installed.
+- **Firefox** (140 or later): install
+  [Twitch AdSwap from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/twitch-adswap/).
+  It updates itself. A new version can get there later than the GitHub release.
 
 ### Beta channel
 
