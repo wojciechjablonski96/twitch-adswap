@@ -327,14 +327,16 @@ export function renumber(text: string, track: SequenceTrack): string {
 function dropFirstSegments(lines: string[], count: number): string[] {
     const out: string[] = [];
     let left = count;
-    for (let i = 0; i < lines.length; i++) {
-        const url = left > 0 && lines[i]!.startsWith('#EXTINF') ? segmentUrlIndex(lines, i) : -1;
+    let next = 0;
+    for (const [i, line] of lines.entries()) {
+        if (i < next) continue; // in a segment left out
+        const url = left > 0 && line.startsWith('#EXTINF') ? segmentUrlIndex(lines, i) : -1;
         if (url === -1) {
-            out.push(lines[i]!);
+            out.push(line);
             continue;
         }
         if (out.at(-1)?.startsWith('#EXT-X-PROGRAM-DATE-TIME')) out.pop();
-        i = url;
+        next = url + 1;
         left--;
     }
     return out;

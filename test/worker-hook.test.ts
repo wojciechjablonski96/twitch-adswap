@@ -1104,7 +1104,7 @@ describe('when every kept backup session has ads', () => {
             if (session !== undefined)
                 return new Response(sessions.ads(Number(session)) ? ALL_ADS_PLAYLIST : CLEAN_PLAYLIST);
             const res = await twitchFetch(input, init);
-            if (!url.includes('usher.ttvnw.net') || !url.includes('sig=s')) return res;
+            if (new URL(url).hostname !== 'usher.ttvnw.net' || !url.includes('sig=s')) return res;
             const n = ++sessions.opened;
             return new Response((await res.text()).replaceAll(/type=\w+/g, (type) => `${type}&session=${n}`));
         };
