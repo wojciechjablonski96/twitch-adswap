@@ -18,8 +18,8 @@ source and sets the configuration global before it runs.
     worker global scope the hook uses (tests pass a fake).
   - Exported timing constants (described under Invariants): `STALL_TIMEOUT_MS` (8 s), `MAX_STALL_RELOADS` (3),
     `MAX_HOLD_MS` (10 s), `BYSTANDER_REFRESHES` (6), `MAX_MASTERS` (4), `GONE_MS` (30 min), `HEVC_RESTORE_MS`
-    (2 min), `PRE_ROLL_WINDOW_MS` (60 s), `PROBE_MS` (10 s), `SEARCH_RETRY_MS` (3 s), `MAX_HEVC_RESTORES` (3),
-    `RELOAD_RETRY_MS` (10 s), `MAX_RELOAD_ASKS` (3).
+    (2 min), `PRE_ROLL_WINDOW_MS` (60 s), `PROBE_MS` (10 s), `SEARCH_RETRY_MS` (3 s), `NEW_SESSIONS_MS` (60 s),
+    `MAX_HEVC_RESTORES` (3), `RELOAD_RETRY_MS` (10 s), `MAX_RELOAD_ASKS` (3).
   - `installWorkerHook(scope: WorkerScope, config: Config): void`: replaces `scope.fetch`, registers a `message`
     listener for page messages, and posts `WorkerEvent`s to the page.
 - `backup.ts`:
@@ -39,12 +39,14 @@ source and sets the configuration global before it runs.
     canary passes the global ones).
   - `randomDeviceId(): string`: 32 random letters and digits, the form of Twitch's own device ids.
   - `randomPlaySessionId(): string`: 32 random lowercase hex digits, the form of Twitch's own `play_session_id`.
-  - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, fetchBackupPlaylist, keepBackupPlaylist }`:
-    `findCleanPlaylist(info: StreamInfo, wanted?: Variant, except?: string, liveAt?: number | null): Promise<CleanPlaylist | null>` (`liveAt`: the time of the stream the player is on, see Invariants; `except`
+  - `createBackupFinder(deps: BackupDeps)`: returns `{ findCleanPlaylist, findNewSession, fetchBackupPlaylist, keepBackupPlaylist }`:
+    `findCleanPlaylist(info: StreamInfo, wanted?: Variant, except?: string, liveAt?: number | null, waitMs = BACKUP_WAIT_MS): Promise<CleanPlaylist | null>` (`liveAt`: the time of the stream the player is on, see Invariants; `except`
     leaves out one player type: the backup a player is on, which got ads of its own), and
     `fetchBackupPlaylist(info, playerType, wanted?): Promise<BackupPlaylist | null>` (`{ text, height }`: the media
     playlist, without its `twitch-maf-ad` ranges, and the height of the variant picked), of one configured backup player type whether it has ads or not (null if it cannot be fetched or the type is not configured).
-    `keepBackupPlaylist` takes and returns the same: it tries `fetchBackupPlaylist` twice, for `BACKUP_WAIT_MS` in all.
+    `findNewSession(info, wanted?, liveAt?, waitMs?)` is `findCleanPlaylist` with a new session (token and master) for every
+    backup: an ad-free one replaces the session kept in `backupVariants` for its type, the others are dropped.
+    `keepBackupPlaylist` takes and returns the same as `fetchBackupPlaylist`: it tries `fetchBackupPlaylist` twice, for `BACKUP_WAIT_MS` in all.
     [`../../scripts/canary.ts`](../../scripts/canary.ts) is a second user of `createBackupFinder`.
 - `capture.ts`: `createPlaylistCapture(send): CaptureRecorder`, for `config.capture`. The recorder takes every
   `CapturedPlaylist` of a player and sends on each one with ads, the last `CAPTURE_BEFORE` (3) ad-free ones before it
@@ -59,6 +61,8 @@ source and sets the configuration global before it runs.
     area (ties go to the earlier one), and its URL line becomes that variant's URL followed by `index + 1` spaces, so
     every URL line stays unique.
   - `hasAds(text: string, markers: readonly string[]): boolean`.
+  - `adRollType(text: string): string | null`: the `X-TV-TWITCH-AD-ROLL-TYPE` (`PREROLL`, `MIDROLL`) of the last
+    `twitch-stitched-ad` range, for the debug log.
   - `KNOWN_DATERANGE_CLASSES`: the `#EXT-X-DATERANGE` classes Twitch is known to use (`twitch-stitched-ad`,
     `twitch-session`, `twitch-stream-source`, `twitch-ad-quartile`, `twitch-assignment`, `twitch-maf-ad`,
     `twitch-trigger`, `timestamp`), and `unknownDateRangeClasses(text: string): string[]`: the other `CLASS` values of the
@@ -175,6 +179,12 @@ source and sets the configuration global before it runs.
   After that its playlist is served unchanged ("ads left in", `adsShown` and `adCut`, one `ad-shown`): with no ad-free source, the
   ad is better than a spinner for the whole break. The refreshes still try the backups first (`findCleanPlaylist`,
   then another player's ad-free playlist), so the player leaves the ad soon after a source is ad-free.
+- New sessions (`tryNewSessions`): when every kept backup has ads and no other player is ad-free, new sessions are asked
+  for (`findNewSession`): a mid-roll can reach every kept session, while a new one may have no ads, as after a reload of
+  the page. The player is moved to an ad-free one like to any backup, with no reload. Not within `NEW_SESSIONS_MS` (60 s)
+  of the last search that opened sessions on the channel: a new session often gets a pre-roll of its own, and opening
+  many seemed to make that more likely. Also done by the checks of a pre-roll shown whole (`checkDuringPreroll` with
+  `prerollSwap`).
 - Search throttle (`searchAdFree`): once a search for an ad-free source (other backups, then another player's
   playlist) found none, that player's refreshes search again only after `SEARCH_RETRY_MS` (3 s,
   `MasterPlaylist.noAdFreeAt`, per player): in between they strip at once, with no backup request (the player's own
@@ -247,7 +257,11 @@ source and sets the configuration global before it runs.
 - A backup can take several such requests in a row, so a player's wait has a limit of its own, `BACKUP_WAIT_MS` (8 s):
   `keepBackupPlaylist` then gives the backup up (`backup given up: <name> Error: no answer in 8000 ms`), and
   `findCleanPlaylist` counts the backups with no answer yet as failed and still uses one that answered. The requests in
-  flight go on up to their own limit, and only fill the variant cache.
+  flight go on up to their own limit, and only fill the variant cache. During a break it is one limit for the whole
+  playlist request (`deadline` in `processMediaPlaylist`): the player's backup, then the others, then another player's
+  playlist, then new sessions. A step is not started once it is past, and new sessions only with `MIN_NEW_SESSIONS_WAIT_MS` (2 s) left. A player not yet on
+  the break's backup waits for it half of that limit at most, so that the others can still be searched. When the break's backup (`swappedPlayer`) is lost for a player
+  that is not on it, `swappedPlayer` is cleared, so the next refresh searches at once instead of waiting for it again.
 - A backup master playlist is requested with the page's usher URL, its `sig` and `token` replaced. If that URL has a
   `play_session_id`, every backup request gets a new one (`randomPlaySessionId`), so a backup is never a second
   playback of the page's session; a URL without one gets none.

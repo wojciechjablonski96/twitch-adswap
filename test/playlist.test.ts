@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
+    adRollType,
     adsOver,
     buildAvcMaster,
     createSequenceTrack,
@@ -234,6 +235,15 @@ describe('lastLiveSegment', () => {
     test('skips a live #EXTINF line with no URL after it', () => {
         const playlist = '#EXTM3U\n#EXTINF:2.000,live\nhttps://a.ts\n#EXTINF:2.000,live\n#EXT-X-BITRATE:1\n';
         assert.equal(lastLiveSegment(playlist), '#EXTINF:2.000,live\nhttps://a.ts');
+    });
+});
+
+describe('adRollType', () => {
+    test('is the roll type of the last stitched ad, or null', () => {
+        const ad = (type: string) => `#EXT-X-DATERANGE:CLASS="twitch-stitched-ad",X-TV-TWITCH-AD-ROLL-TYPE="${type}"`;
+        assert.equal(adRollType(['#EXTM3U', ad('PREROLL'), ad('MIDROLL')].join('\n')), 'MIDROLL');
+        assert.equal(adRollType(AD_PLAYLIST), null);
+        assert.equal(adRollType(CLEAN_PLAYLIST), null);
     });
 });
 

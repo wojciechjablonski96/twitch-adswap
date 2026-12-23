@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, mock, test } from 'node:test';
+import { describe, mock, test, type TestContext } from 'node:test';
 import { DEFAULT_CONFIG, type Config } from '../src/config.ts';
 import {
     BYSTANDER_REFRESHES,
@@ -11,6 +11,7 @@ import {
     MAX_MASTERS,
     MAX_RELOAD_ASKS,
     MAX_STALL_RELOADS,
+    NEW_SESSIONS_MS,
     PRE_ROLL_WINDOW_MS,
     PROBE_MS,
     RELOAD_RETRY_MS,
@@ -758,17 +759,19 @@ describe('a pre-roll on a fresh HEVC player', () => {
     });
 });
 
-test('once a backup is spliced in, with every backup on ads its ads are stripped, not the original stream', async () => {
+test('once a backup is spliced in, with every backup on ads its ads are stripped, not the original stream', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
     const scope = await hooked();
     await text(scope, MAIN_MEDIA_URL);
+    t.mock.timers.tick(NEW_SESSIONS_MS);
     scope.twitch.backupHasAds = true;
     const before = scope.twitch.requests.length;
     const tokens = scope.twitch.gqlBodies.length;
     const out = await text(scope, MAIN_MEDIA_URL);
     assert.ok(!hasSegment(out, 'https://ad.ts') && hasSegment(out, 'https://live.ts'));
-    // The backup playlist was used, with no new token: the other player types were tried on the tokens they have.
+    // The backup playlist was used; the only new tokens are those of the new sessions, one per backup.
     assert.ok(scope.twitch.requests.slice(before).some((url) => url.endsWith('type=embed')));
-    assert.equal(scope.twitch.gqlBodies.length, tokens);
+    assert.equal(scope.twitch.gqlBodies.length, tokens + config.backupPlayers.length);
     scope.twitch.backupHasAds = false;
     assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
     assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-stripped', 'ad-swapped']);
@@ -957,6 +960,170 @@ test('a fresh player whose playlist is all ads gets the ad, not an empty playlis
     const out = await text(scope, MAIN_MEDIA_URL);
     assert.equal(out, allAds);
     assert.deepEqual(scope.events, ['ad-start', 'ad-shown']);
+});
+
+describe('with requests that hang', () => {
+    /** The playlist the player gets, and how long it waited for it, on one clock for the dates and the timers. */
+    async function timedText(t: TestContext, scope: FakeScope, limit: number) {
+        let out: string | undefined;
+        void text(scope, MAIN_MEDIA_URL).then((playlist) => (out = playlist));
+        let waited = 0;
+        for (; waited <= limit; waited += 500) {
+            for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+            if (out !== undefined) break;
+            t.mock.timers.tick(500);
+            scope.advance(500);
+        }
+        return { out, waited };
+    }
+
+    /** A scope whose requests hang, until aborted, while `hangs` says so. */
+    async function hanging(hookConfig: Config = config, overrides: Partial<FakeTwitch> = {}) {
+        const scope = fakeScope(overrides);
+        const twitchFetch = scope.fetch;
+        const control = { hangs: (_url: string): boolean => false, delays: (_url: string): number => 0 };
+        scope.fetch = async (input, init) => {
+            const delay = control.delays(String(input));
+            if (delay > 0) await new Promise<void>((resolve) => void scope.setTimeout(resolve, delay));
+            return control.hangs(String(input))
+                ? new Promise((_, reject) =>
+                      init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+                  )
+                : twitchFetch(input, init);
+        };
+        installWorkerHook(scope, hookConfig);
+        await text(scope, USHER_URL);
+        return Object.assign(scope, { control });
+    }
+
+    test('a player waits BACKUP_WAIT_MS at most for its backup, the others and new sessions in all', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = await hanging();
+        await text(scope, MAIN_MEDIA_URL);
+        t.mock.timers.tick(NEW_SESSIONS_MS);
+        scope.twitch.backupHasAds = true;
+        scope.control.hangs = (url) => url.includes('gql.twitch.tv') || url.includes('type=popout');
+        const { out, waited } = await timedText(t, scope, 4 * BACKUP_WAIT_MS);
+        assert.ok(out !== undefined && !hasSegment(out, 'https://ad.ts'));
+        assert.ok(waited <= BACKUP_WAIT_MS, `waited ${waited} ms`);
+    });
+
+    test('so does a player shown a pre-roll whole', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = await hanging(
+            { ...config, prerollSwap: true },
+            { mainPlaylist: ALL_ADS_PLAYLIST, backupHasAds: true },
+        );
+        await text(scope, MAIN_MEDIA_URL);
+        t.mock.timers.tick(NEW_SESSIONS_MS);
+        scope.control.hangs = (url) => url.includes('gql.twitch.tv') || url.includes('type=popout');
+        const { out, waited } = await timedText(t, scope, 4 * BACKUP_WAIT_MS);
+        assert.equal(out, ALL_ADS_PLAYLIST);
+        assert.ok(waited <= BACKUP_WAIT_MS, `waited ${waited} ms`);
+    });
+
+    test("a new player on a pre-roll gets another backup at once when its channel's backup hangs", async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = await hanging();
+        await text(scope, MAIN_MEDIA_URL);
+        await text(scope, USHER_URL);
+        scope.twitch.mainPlaylist = ALL_ADS_PLAYLIST;
+        scope.control.hangs = (url) => url.includes('type=embed');
+        const { out, waited } = await timedText(t, scope, 4 * BACKUP_WAIT_MS);
+        assert.equal(out, CLEAN_PLAYLIST);
+        assert.ok(waited <= BACKUP_WAIT_MS, `waited ${waited} ms`);
+        assert.ok(!scope.events.includes('ad-shown'));
+    });
+
+    test('new sessions are left for the next search when too little time is left for them', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = await hanging();
+        await text(scope, MAIN_MEDIA_URL);
+        t.mock.timers.tick(NEW_SESSIONS_MS);
+        scope.twitch.backupHasAds = true;
+        const tokens = scope.twitch.gqlBodies.length;
+        // Both kept backups answer late, one after the other: 1 s is left for new sessions.
+        scope.control.delays = (url) => (url.includes('type=embed') ? 4000 : url.includes('type=popout') ? 3000 : 0);
+        await timedText(t, scope, 4 * BACKUP_WAIT_MS);
+        assert.equal(scope.twitch.gqlBodies.length, tokens);
+        scope.control.delays = () => 0;
+        t.mock.timers.tick(SEARCH_RETRY_MS);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.ok(scope.twitch.gqlBodies.length >= tokens + config.backupPlayers.length);
+    });
+
+    test("a new player whose channel's backup hangs waits once, then gets another backup", async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = await hanging();
+        await text(scope, MAIN_MEDIA_URL);
+        await text(scope, USHER_URL); // a new player of the channel, whose break is on the embed backup
+        scope.control.hangs = (url) => url.includes('type=embed');
+        const first = await timedText(t, scope, 4 * BACKUP_WAIT_MS);
+        assert.ok(first.out !== undefined && first.waited <= BACKUP_WAIT_MS, `waited ${first.waited} ms`);
+        const second = await timedText(t, scope, 4 * BACKUP_WAIT_MS);
+        assert.equal(second.out, CLEAN_PLAYLIST);
+        assert.ok(second.waited <= BACKUP_WAIT_MS, `waited ${second.waited} ms`);
+    });
+});
+
+describe('when every kept backup session has ads', () => {
+    /** Twitch with ads per session: `ads(n)` tells whether the `n`th session opened (from 1) has only ads. */
+    async function withSessions(hookConfig: Config = config, mainPlaylist = AD_PLAYLIST) {
+        const scope = fakeScope({ mainPlaylist });
+        const sessions = { opened: 0, ads: (_n: number): boolean => false };
+        const twitchFetch = scope.fetch;
+        scope.fetch = async (input, init) => {
+            const url = String(input);
+            const session = /&session=(\d+)/.exec(url)?.[1];
+            if (session !== undefined)
+                return new Response(sessions.ads(Number(session)) ? ALL_ADS_PLAYLIST : CLEAN_PLAYLIST);
+            const res = await twitchFetch(input, init);
+            if (!url.includes('usher.ttvnw.net') || !url.includes('sig=s')) return res;
+            const n = ++sessions.opened;
+            return new Response((await res.text()).replaceAll(/type=\w+/g, (type) => `${type}&session=${n}`));
+        };
+        installWorkerHook(scope, hookConfig);
+        await text(scope, USHER_URL);
+        return Object.assign(scope, { sessions });
+    }
+    const perSearch = config.backupPlayers.length;
+
+    test('the player is moved to a new one that is ad-free, and stays on it', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = await withSessions();
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(scope.sessions.opened, perSearch);
+        t.mock.timers.tick(NEW_SESSIONS_MS);
+        scope.sessions.ads = (n) => n <= perSearch;
+        for (let i = 0; i < 3; i++) assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.equal(scope.sessions.opened, 2 * perSearch);
+        assert.ok(!scope.events.includes('ad-stripped') && !scope.events.includes('reload-player'));
+    });
+
+    test('new ones are asked for only NEW_SESSIONS_MS after the last ones were opened', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = await withSessions();
+        scope.sessions.ads = () => true;
+        await text(scope, MAIN_MEDIA_URL);
+        for (const times of [1, 2, 3]) {
+            assert.equal(scope.sessions.opened, times * perSearch);
+            t.mock.timers.tick(NEW_SESSIONS_MS - 1);
+            await text(scope, MAIN_MEDIA_URL);
+            assert.equal(scope.sessions.opened, times * perSearch);
+            t.mock.timers.tick(SEARCH_RETRY_MS);
+            await text(scope, MAIN_MEDIA_URL);
+        }
+    });
+
+    test('a pre-roll shown whole is left for a new one that is ad-free', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = await withSessions({ ...config, prerollSwap: true }, ALL_ADS_PLAYLIST);
+        scope.sessions.ads = (n) => n <= perSearch;
+        assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+        t.mock.timers.tick(NEW_SESSIONS_MS);
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.equal(scope.lastEvent?.__adswap, 'ad-swapped');
+    });
 });
 
 describe('picture-by-picture player during an ad break', () => {

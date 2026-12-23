@@ -94,6 +94,17 @@ export function hasAds(text: string, markers: readonly string[]): boolean {
     return markers.some((marker) => text.includes(marker));
 }
 
+/** The `ROLL-TYPE` of the last stitched ad of a playlist (`PREROLL`, `MIDROLL`), for the debug log, or null if unknown. */
+export function adRollType(text: string): string | null {
+    let type: string | null = null;
+    for (const line of text.split('\n')) {
+        if (!line.startsWith('#EXT-X-DATERANGE:')) continue;
+        const attributes = parseAttributes(line);
+        if (attributes.CLASS === 'twitch-stitched-ad') type = attributes['X-TV-TWITCH-AD-ROLL-TYPE'] ?? type;
+    }
+    return type;
+}
+
 /**
  * `#EXT-X-DATERANGE` classes Twitch is known to use: its stitched ads, and ranges that are not ads (session, stream
  * source, ad quartiles, the plain `timestamp` ranges and so on).
