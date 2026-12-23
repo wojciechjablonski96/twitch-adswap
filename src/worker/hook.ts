@@ -96,10 +96,25 @@ export const RELOAD_RETRY_MS = 10_000;
 /** Reloads asked for one player (one master playlist) before it is left as it is. */
 export const MAX_RELOAD_ASKS = 3;
 
+/** The access token in a master playlist URL. Throws if it is not JSON. */
+function readToken(url: string): Record<string, unknown> {
+    return JSON.parse(new URL(url).searchParams.get('token') ?? '{}') as Record<string, unknown>;
+}
+
+/** The player type a master playlist was asked for, or null if its token does not tell. */
+function tokenPlayerType(url: string): string | null {
+    try {
+        const type = readToken(url).player_type;
+        return typeof type === 'string' ? type : null;
+    } catch {
+        return null;
+    }
+}
+
 /** The token fields of a master playlist URL that tell the player type and the ads, for the debug log. */
 function describeToken(url: string): string {
     try {
-        const token = JSON.parse(new URL(url).searchParams.get('token') ?? '{}') as Record<string, unknown>;
+        const token = readToken(url);
         const keys = Object.keys(token).filter((k) => /player|platform|ad|turbo|sub|partner/i.test(k));
         return JSON.stringify(Object.fromEntries(keys.map((k) => [k, token[k]])));
     } catch {
@@ -130,6 +145,8 @@ type ReloadReason = 'hevc' | 'backup-lost' | 'restore-hevc' | 'leave-backup';
 interface MasterPlaylist {
     /** Numbers the masters, for the debug log. */
     id: number;
+    /** The player type in its token (`picture-by-picture` for the small player), or null if unknown. */
+    playerType: string | null;
     variants: Variant[];
     /** Whether its last media playlist had ads (null before the first one). */
     hadAds: boolean | null;
@@ -377,6 +394,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         channels.set(channel, state);
         const master: MasterPlaylist = {
             id: ++masterCount,
+            playerType: tokenPlayerType(url),
             variants: info.variants,
             hadAds: null,
             lastFetch: state.fetches,
@@ -493,15 +511,21 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     }
 
     /**
-     * During a break, tells the page when a player of the channel starts or stops playing an ad-free playlist: the
-     * small picture-by-picture player, which can get an ad of its own while the main player plays one.
+     * During a break, tells the page when the small picture-by-picture player starts or stops playing an ad-free
+     * playlist: it can get an ad of its own while the main player plays one. A main player just reloaded, which still
+     * counts as playing for a few fetches, must not pass for it: the page would show the small player's ad.
      */
     function reportAdFreePlayer(state: ChannelState): void {
         if (!state.info.inAd) return;
-        const available = state.masters.some((m) => m.hadAds === false && isPlaying(state, m));
+        const available = state.masters.some(
+            (m) =>
+                m.hadAds === false &&
+                (m.playerType === null || m.playerType === 'picture-by-picture') &&
+                isPlaying(state, m),
+        );
         if (available === state.adFreePlayer) return;
         state.adFreePlayer = available;
-        log(available ? 'a player of the channel is ad-free' : 'no player of the channel is ad-free');
+        log(available ? 'the small player is ad-free' : 'the small player is not ad-free');
         notify({ __adswap: 'ad-free-player', channel: state.info.channel, available });
     }
 

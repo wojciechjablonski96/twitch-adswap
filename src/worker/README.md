@@ -193,7 +193,8 @@ source and sets the configuration global before it runs.
   refresh (or `ad-shown` once, when its ads are left in), then `ad-end` once the playlist of a player that had ads in the break has no ad markers or `adsOver` says its ads
   are over, or after `BYSTANDER_REFRESHES` (see above). When `adsOver` ends the break, the playlist is still served as
   is: `renumber` numbers its old ad segments before the ones the player already has. During a break, after each media playlist request, `ad-free-player` is sent when
-  whether some playing master (`hadAds` false, `isPlaying`) is ad-free changes (`ChannelState.adFreePlayer`, false at
+  whether the small player (a playing master, `isPlaying`, with `hadAds` false and the token's player type
+  `picture-by-picture` or unknown: not a main player just reloaded) is ad-free changes (`ChannelState.adFreePlayer`, false at
   the start of each break): the page shows the small picture-by-picture player only while it has no ad. No `ad-stripped` is emitted outside a break: the ads of a backup that a player
   stays on after the break are stripped silently, since no `ad-end` would follow. A master playlist of another channel also ends every
   break in progress on the other channels (the player moved away, so their playlists are no longer fetched): `ad-end`

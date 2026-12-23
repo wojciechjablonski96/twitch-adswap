@@ -1539,6 +1539,52 @@ for (const [what, broken] of [
     });
 }
 
+describe('a player reloaded after an ad, met by a pre-roll with no ad-free source', () => {
+    const OLD_MEDIA_URL = 'https://weaver/old1080.m3u8';
+    const PBYP_MEDIA_URL = 'https://weaver/pbyp360.m3u8';
+    const usher = (id: string, playerType: string) =>
+        USHER_URL.replace(
+            'sig=orig&token=orig',
+            `sig=${id}&token=${encodeURIComponent(JSON.stringify({ player_type: playerType }))}`,
+        );
+
+    /** The old player's ads are over, but still in its playlist; a new one has loaded and gets only ads. */
+    async function reloaded() {
+        const scope = fakeScope({ backupHasAds: true, mainPlaylist: ALL_ADS_PLAYLIST });
+        const twitchFetch = scope.fetch;
+        scope.fetch = (input, init) => {
+            const url = String(input);
+            const own = (mediaUrl: string) =>
+                Promise.resolve(new Response(MASTER.replaceAll('https://weaver/main1080.m3u8', mediaUrl)));
+            if (url.includes('sig=old')) return own(OLD_MEDIA_URL);
+            if (url.includes('sig=pbyp')) return own(PBYP_MEDIA_URL);
+            if (url === OLD_MEDIA_URL) return Promise.resolve(new Response(ADS_OVER_PLAYLIST));
+            if (url === PBYP_MEDIA_URL) return Promise.resolve(new Response(ALL_ADS_PLAYLIST));
+            return twitchFetch(input, init);
+        };
+        installWorkerHook(scope, config);
+        await text(scope, usher('old', 'site'));
+        await text(scope, OLD_MEDIA_URL);
+        await text(scope, usher('new', 'site'));
+        return scope;
+    }
+
+    test("gets the old player's playlist, live again, instead of the pre-roll", async () => {
+        const scope = await reloaded();
+        const out = await text(scope, MAIN_MEDIA_URL);
+        assert.ok(hasSegment(out, 'https://live2.ts') && !hasSegment(out, 'https://ad.ts'));
+        assert.ok(scope.events.includes('ad-swapped') && !scope.events.includes('ad-shown'));
+    });
+
+    test('does not have the old player pass for an ad-free small player, which gets ads too', async () => {
+        const scope = await reloaded();
+        await text(scope, MAIN_MEDIA_URL);
+        await text(scope, usher('pbyp', 'picture-by-picture'));
+        await text(scope, PBYP_MEDIA_URL);
+        assert.deepEqual(scope.adFreeReports, []);
+    });
+});
+
 describe('a player shown a pre-roll with no ad-free source', () => {
     // Its playlist is all ads from the start: the ad is left in whole, as with no blocker, and Twitch's ad UI closes by
     // itself once it is over. Cutting it short leaves that UI up, and the reload that clears it brings a new pre-roll.
