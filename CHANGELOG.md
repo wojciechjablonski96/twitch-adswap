@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.4](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.3...v1.9.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* ask for new backup sessions when every kept one has ads, and fix four playback bugs ([#148](https://github.com/wojciechjablonski96/twitch-adswap/issues/148)) ([0dc02f8](https://github.com/wojciechjablonski96/twitch-adswap/commit/0dc02f8de50032cc358e55309a04b3b77b1b3e1f))
+
 ## [1.9.3](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.2...v1.9.3) (2026-12-23)
 
 
