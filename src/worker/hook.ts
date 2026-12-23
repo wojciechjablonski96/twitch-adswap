@@ -598,7 +598,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
 
     /**
      * The playlist for a player whose own one is ad-free: its backup if it plays one (with the backup's ads stripped),
-     * else its own. A lost backup (`keepBackupPlaylist`) brings it back to the original stream with a reload.
+     * else its own. A backup in an ad, with no new live segment left once stripped, is left for the player's own
+     * playlist, with no reload (`renumber` keeps the numbers continuous): holding the player, then showing it the
+     * backup's ad, would be worse. A lost backup (`keepBackupPlaylist`) brings it back with a reload.
      */
     async function ownOrBackup(
         state: ChannelState,
@@ -623,6 +625,14 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             reload(state, master, 'backup-lost');
             return text;
         }
+        if (hasAds(backup.text, config.adMarkers)) {
+            const live = lastLiveSegment(stripAds(backup.text));
+            if (!adsOver(backup.text) && (live === null || live === master.lastLiveSegment)) {
+                log(`player #${master.id}: backup ${type} has ads, back on its own playlist`);
+                master.backup = null;
+                return text;
+            }
+        }
         master.backupHeight = backup.height;
         master.serving = `${describe(type, backup.height)} (own playlist ad-free)`;
         return hasAds(backup.text, config.adMarkers) ? strip(state, master, backup.text) : backup.text;
@@ -632,7 +642,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
      * The ad-free playlist of another player of the channel, or null. While the main player gets an ad, Twitch can
      * play the channel in a small picture-by-picture player whose playlist it keeps ad-free, even when every backup
      * player type gets ads (as on the pre-roll of a fresh player). The playlist of a player that is gone (the one
-     * before a reload) is ad-free too, as long as it lives. The one already borrowed comes first, to stay on it.
+     * before a reload) is ad-free too, as long as it lives. One whose ads are over (`adsOver`) is used without the ad
+     * segments Twitch still keeps in it. The one already borrowed comes first, to stay on it.
      */
     async function fromAdFreePlayer(
         state: ChannelState,
@@ -662,7 +673,10 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 state.masters = state.masters.filter((m) => m !== other);
                 continue;
             }
-            if (hasAds(text, config.adMarkers)) continue;
+            if (hasAds(text, config.adMarkers)) {
+                if (!adsOver(text)) continue;
+                text = stripAds(text);
+            }
             master.borrowed = other;
             master.serving = `playlist of player #${other.id} ${variant.height}p`;
             notify({ __adswap: 'ad-swapped', channel: state.info.channel, playerType: 'another player' });

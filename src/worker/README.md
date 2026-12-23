@@ -128,7 +128,9 @@ source and sets the configuration global before it runs.
   twice in a row or within `BACKUP_WAIT_MS`, and it is the player's own backup (`MasterPlaylist.backup`), `swappedPlayer` is cleared,
   `reload-player` is emitted and the original playlist is stripped. A player that only has `swappedPlayer` (a new
   player) goes on to the search for an ad-free backup below. The original playlist
-  is never served after a backup without a `reload-player` first: a player stays on its backup after the break too,
+  is never served after a backup without a `reload-player` first, except once it is ad-free (or its ads are over) while the
+  backup is in an ad with no new live segment: the player then goes back to it with no reload, on the numbers of
+  `renumber`, rather than being held and then shown the backup's ad (`ownOrBackup`). Else a player stays on its backup after the break too,
   as long as the backup answers (`ownOrBackup`; a backup lost in the same way is cleared and `reload-player` is emitted), unless its
   variant is lower than the one the player asks (`MasterPlaylist.backupHeight`, see (d) below). The debug log names
   the height of the backup variant actually served, not the one asked.
@@ -140,7 +142,8 @@ source and sets the configuration global before it runs.
   master as gone. A playlist that does not come in time, or a network error, is logged
   (`playlist of player #<id> not fetched:`) and the master is dropped, marked `unanswered`. It is put back in `masters`
   when its own player fetches a media playlist again, unless a reload was asked for it (`reloadAsked`). Either way the
-  next source is tried. Once the break is over, a borrowing player goes back to its own playlist, with no reload. A
+  next source is tried. A playlist whose ads are over (`adsOver`) counts as ad-free: it is served without the ad segments
+  Twitch still keeps in it. Once the break is over, a borrowing player goes back to its own playlist, with no reload. A
   break does not end while another playing master had ads in it (`otherPlayerHasAds`).
 - Every media playlist served goes through `renumber` (`MasterPlaylist.sequence`): sources have their own
   `#EXT-X-MEDIA-SEQUENCE`, and a player served a lower number than before stalls for good. A segment URL already

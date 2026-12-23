@@ -48,6 +48,9 @@ function hasSegment(playlist: string, url: string): boolean {
     return playlist.split('\n').some((line) => line === url);
 }
 
+/** A playlist with no live segment left, as a while into an ad. */
+const ALL_ADS_PLAYLIST = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
+
 async function hooked(overrides: Partial<FakeTwitch> = {}) {
     const scope = fakeScope(overrides);
     installWorkerHook(scope, config);
@@ -317,6 +320,31 @@ test('a player on a backup shown an ad cut short stays on that backup when the b
     assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
     assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
     assert.ok(scope.twitch.requests.slice(before).some((url) => url.includes('backup.m3u8')));
+});
+
+test('a player shown the ad of its backup gets its own playlist once the break is over', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL); // moved to a backup
+    scope.twitch.backupPlaylists = { embed: ALL_ADS_PLAYLIST, popout: ALL_ADS_PLAYLIST };
+    await text(scope, MAIN_MEDIA_URL);
+    t.mock.timers.tick(MAX_HOLD_MS);
+    assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts'));
+    scope.twitch.mainPlaylist = ADS_OVER_PLAYLIST;
+    assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://live2.ts'));
+    assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
+    assert.deepEqual(scope.lastEvent, { __adswap: 'reload-player', channel: 'somechannel', ifAdUi: true });
+});
+
+test('a player stays on a backup whose ads leave new live segments, or are over', async () => {
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL); // moved to a backup
+    scope.twitch.mainHasAds = false;
+    for (const playlist of [AD_PLAYLIST, ADS_OVER_PLAYLIST, ADS_OVER_PLAYLIST]) {
+        scope.twitch.backupPlaylists = { embed: playlist };
+        const out = await text(scope, MAIN_MEDIA_URL);
+        assert.ok(hasSegment(out, 'https://live.ts') && !hasSegment(out, 'https://ad.ts'));
+    }
 });
 
 test('a player whose backup is lost after the break is reloaded on the original stream', async () => {
@@ -944,7 +972,7 @@ describe('picture-by-picture player during an ad break', () => {
 
     async function withPbyp(hookConfig = config) {
         const scope = fakeScope();
-        const pbyp = { hasAds: false, hangs: false };
+        const pbyp = { hasAds: false, hangs: false, playlist: null as string | null };
         const twitchFetch = scope.fetch;
         scope.fetch = (input, init) => {
             const url = String(input);
@@ -960,7 +988,7 @@ describe('picture-by-picture player during an ad break', () => {
                     init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)),
                 );
             if (url === PBYP_MEDIA_URL)
-                return Promise.resolve(new Response(pbyp.hasAds ? AD_PLAYLIST : CLEAN_PLAYLIST));
+                return Promise.resolve(new Response(pbyp.playlist ?? (pbyp.hasAds ? AD_PLAYLIST : CLEAN_PLAYLIST)));
             return twitchFetch(input, init);
         };
         installWorkerHook(scope, hookConfig);
@@ -1088,6 +1116,32 @@ describe('picture-by-picture player during an ad break', () => {
         await text(scope, PBYP_MEDIA_URL);
         await text(scope, MAIN_MEDIA_URL);
         assert.deepEqual(scope.adFreeReports, [true, false, true]);
+    });
+
+    test('when its ads are over, the main player gets its playlist without the old ads', async () => {
+        const scope = await withPbyp();
+        scope.pbyp.playlist = ADS_OVER_PLAYLIST;
+        await text(scope, PBYP_MEDIA_URL);
+        scope.twitch.backupHasAds = true;
+        const out = await text(scope, MAIN_MEDIA_URL);
+        assert.ok(hasSegment(out, 'https://live2.ts') && !hasSegment(out, 'https://ad.ts'));
+        assert.equal(scope.lastEvent?.__adswap, 'ad-swapped');
+    });
+
+    test('on a backup in an ad, it gets its own playlist once that is ad-free, so it is ad-free as reported', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = await withPbyp();
+        scope.pbyp.hasAds = true;
+        assert.equal(await text(scope, PBYP_MEDIA_URL), CLEAN_PLAYLIST); // moved to a backup
+        scope.twitch.backupPlaylists = { embed: ALL_ADS_PLAYLIST, popout: ALL_ADS_PLAYLIST };
+        await text(scope, PBYP_MEDIA_URL);
+        scope.pbyp.playlist = ADS_OVER_PLAYLIST;
+        for (let i = 0; i < 2; i++) {
+            assert.ok(hasSegment(await text(scope, PBYP_MEDIA_URL), 'https://live2.ts'));
+            t.mock.timers.tick(MAX_HOLD_MS);
+        }
+        assert.deepEqual(scope.adFreeReports, [true]);
+        assert.ok(!scope.events.includes('ad-shown') && !scope.events.includes('reload-player'));
     });
 
     test('they do not keep a stalled main player from being reloaded', async () => {
