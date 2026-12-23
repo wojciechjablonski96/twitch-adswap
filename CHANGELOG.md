@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.3](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.2...v1.9.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* give a player the live as soon as its own or another player's ads are over ([#146](https://github.com/wojciechjablonski96/twitch-adswap/issues/146)) ([eae9275](https://github.com/wojciechjablonski96/twitch-adswap/commit/eae9275de98a068100ce41cdc19a6f4fd2aee7ea))
+
 ## [1.9.2](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.1...v1.9.2) (2026-12-22)
 
 
