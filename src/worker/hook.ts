@@ -96,10 +96,25 @@ export const RELOAD_RETRY_MS = 10_000;
 /** Reloads asked for one player (one master playlist) before it is left as it is. */
 export const MAX_RELOAD_ASKS = 3;
 
+/** The access token in a master playlist URL. Throws if it is not JSON. */
+function readToken(url: string): Record<string, unknown> {
+    return JSON.parse(new URL(url).searchParams.get('token') ?? '{}') as Record<string, unknown>;
+}
+
+/** The player type a master playlist was asked for, or null if its token does not tell. */
+function tokenPlayerType(url: string): string | null {
+    try {
+        const type = readToken(url).player_type;
+        return typeof type === 'string' ? type : null;
+    } catch {
+        return null;
+    }
+}
+
 /** The token fields of a master playlist URL that tell the player type and the ads, for the debug log. */
 function describeToken(url: string): string {
     try {
-        const token = JSON.parse(new URL(url).searchParams.get('token') ?? '{}') as Record<string, unknown>;
+        const token = readToken(url);
         const keys = Object.keys(token).filter((k) => /player|platform|ad|turbo|sub|partner/i.test(k));
         return JSON.stringify(Object.fromEntries(keys.map((k) => [k, token[k]])));
     } catch {
@@ -130,6 +145,8 @@ type ReloadReason = 'hevc' | 'backup-lost' | 'restore-hevc' | 'leave-backup';
 interface MasterPlaylist {
     /** Numbers the masters, for the debug log. */
     id: number;
+    /** The player type in its token (`picture-by-picture` for the small player), or null if unknown. */
+    playerType: string | null;
     variants: Variant[];
     /** Whether its last media playlist had ads (null before the first one). */
     hadAds: boolean | null;
@@ -377,6 +394,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         channels.set(channel, state);
         const master: MasterPlaylist = {
             id: ++masterCount,
+            playerType: tokenPlayerType(url),
             variants: info.variants,
             hadAds: null,
             lastFetch: state.fetches,
@@ -493,15 +511,21 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
     }
 
     /**
-     * During a break, tells the page when a player of the channel starts or stops playing an ad-free playlist: the
-     * small picture-by-picture player, which can get an ad of its own while the main player plays one.
+     * During a break, tells the page when the small picture-by-picture player starts or stops playing an ad-free
+     * playlist: it can get an ad of its own while the main player plays one. A main player just reloaded, which still
+     * counts as playing for a few fetches, must not pass for it: the page would show the small player's ad.
      */
     function reportAdFreePlayer(state: ChannelState): void {
         if (!state.info.inAd) return;
-        const available = state.masters.some((m) => m.hadAds === false && isPlaying(state, m));
+        const available = state.masters.some(
+            (m) =>
+                m.hadAds === false &&
+                (m.playerType === null || m.playerType === 'picture-by-picture') &&
+                isPlaying(state, m),
+        );
         if (available === state.adFreePlayer) return;
         state.adFreePlayer = available;
-        log(available ? 'a player of the channel is ad-free' : 'no player of the channel is ad-free');
+        log(available ? 'the small player is ad-free' : 'the small player is not ad-free');
         notify({ __adswap: 'ad-free-player', channel: state.info.channel, available });
     }
 
@@ -598,7 +622,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
 
     /**
      * The playlist for a player whose own one is ad-free: its backup if it plays one (with the backup's ads stripped),
-     * else its own. A lost backup (`keepBackupPlaylist`) brings it back to the original stream with a reload.
+     * else its own. A backup in an ad, with no new live segment left once stripped, is left for the player's own
+     * playlist, with no reload (`renumber` keeps the numbers continuous): holding the player, then showing it the
+     * backup's ad, would be worse. A lost backup (`keepBackupPlaylist`) brings it back with a reload.
      */
     async function ownOrBackup(
         state: ChannelState,
@@ -623,6 +649,14 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             reload(state, master, 'backup-lost');
             return text;
         }
+        if (hasAds(backup.text, config.adMarkers)) {
+            const live = lastLiveSegment(stripAds(backup.text));
+            if (!adsOver(backup.text) && (live === null || live === master.lastLiveSegment)) {
+                log(`player #${master.id}: backup ${type} has ads, back on its own playlist`);
+                master.backup = null;
+                return text;
+            }
+        }
         master.backupHeight = backup.height;
         master.serving = `${describe(type, backup.height)} (own playlist ad-free)`;
         return hasAds(backup.text, config.adMarkers) ? strip(state, master, backup.text) : backup.text;
@@ -632,7 +666,8 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
      * The ad-free playlist of another player of the channel, or null. While the main player gets an ad, Twitch can
      * play the channel in a small picture-by-picture player whose playlist it keeps ad-free, even when every backup
      * player type gets ads (as on the pre-roll of a fresh player). The playlist of a player that is gone (the one
-     * before a reload) is ad-free too, as long as it lives. The one already borrowed comes first, to stay on it.
+     * before a reload) is ad-free too, as long as it lives. One whose ads are over (`adsOver`) is used without the ad
+     * segments Twitch still keeps in it. The one already borrowed comes first, to stay on it.
      */
     async function fromAdFreePlayer(
         state: ChannelState,
@@ -662,7 +697,10 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 state.masters = state.masters.filter((m) => m !== other);
                 continue;
             }
-            if (hasAds(text, config.adMarkers)) continue;
+            if (hasAds(text, config.adMarkers)) {
+                if (!adsOver(text)) continue;
+                text = stripAds(text);
+            }
             master.borrowed = other;
             master.serving = `playlist of player #${other.id} ${variant.height}p`;
             notify({ __adswap: 'ad-swapped', channel: state.info.channel, playerType: 'another player' });
