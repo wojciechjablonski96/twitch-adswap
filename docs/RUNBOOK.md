@@ -13,13 +13,13 @@ is in the [Releasing section of the README](../README.md#releasing).
    `twitch-adswap-chrome.zip` and `twitch-adswap-firefox.zip`.
 4. Update each channel:
 
-| Channel                  | How it updates                                                                                     |
-| ------------------------ | -------------------------------------------------------------------------------------------------- |
-| Userscript (GitHub)      | By itself, from the latest release                                                                 |
-| uBlock Origin            | By itself, when uBlock Origin fetches the resource again                                           |
-| Userscript (Greasy Fork) | By itself. Check the version on [its page](https://greasyfork.org/en/scripts/610217-twitch-adswap) |
-| Chrome Web Store         | By hand: upload `twitch-adswap-chrome.zip`                                                         |
-| Firefox Add-ons (AMO)    | By hand: upload `twitch-adswap-firefox.zip`, and the source archive below                          |
+| Channel                                                                          | How it updates                                                                                     |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Userscript (GitHub)                                                              | By itself, from the latest release                                                                 |
+| uBlock Origin                                                                    | By itself, when uBlock Origin fetches the resource again                                           |
+| Userscript (Greasy Fork)                                                         | By itself. Check the version on [its page](https://greasyfork.org/en/scripts/610217-twitch-adswap) |
+| Chrome Web Store                                                                 | By hand: upload `twitch-adswap-chrome.zip`                                                         |
+| [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/twitch-adswap/) (AMO) | By hand: upload `twitch-adswap-firefox.zip`, and the source archive below                          |
 
 AMO asks for the source, because the add-on is bundled. Make the archive from the tag:
 
