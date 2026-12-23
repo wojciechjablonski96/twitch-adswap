@@ -132,25 +132,62 @@ export function namesOtherChannel(channel: string, href: string): boolean {
     return named !== undefined && named !== ch;
 }
 
+/** How long `createInputLog` keeps an input: longer than all the reloads the worker asks for one stall. */
+export const USER_INPUT_KEPT_MS = 60_000;
+
+/** The inputs that may have paused the player. */
+export interface InputLog {
+    record: (event: Event) => void;
+    /** `Date.now()` times of the last inputs, oldest first. */
+    times: () => readonly number[];
+}
+
+/** `<input>` types that take no text: their keys can be the player's (its volume slider). */
+const NOT_TEXT_INPUTS = new Set(['range', 'checkbox', 'radio', 'button']);
+
+function isTextField(target: EventTarget | null): boolean {
+    const el = target as Partial<HTMLInputElement> | null;
+    if (el?.isContentEditable || el?.tagName === 'TEXTAREA') return true;
+    return el?.tagName === 'INPUT' && !NOT_TEXT_INPUTS.has(el.type ?? '');
+}
+
+/**
+ * Keeps the user's inputs of the last `USER_INPUT_KEPT_MS`: the one that paused the player may be followed by others
+ * before the worker finds the player silent. Keys typed in a text field (the chat) are left out: they pause nothing.
+ */
+export function createInputLog(now: () => number = Date.now): InputLog {
+    const times: number[] = [];
+    return {
+        record(event) {
+            if (event.type === 'keydown' && isTextField(event.target)) return;
+            const at = now();
+            times.push(at);
+            while (at - times[0]! > USER_INPUT_KEPT_MS) times.shift();
+        },
+        times: () => times,
+    };
+}
+
 /** A user input this close to the player's last playlist fetch means the user paused it: no recovery reload. */
 const USER_PAUSE_WINDOW = { before: 1000, after: 3000 };
 
 /**
  * Whether a player that stopped fetching playlists at `stalledSince` should be reloaded: only if the page still
  * plays `channel`, is not hidden (`pageHidden`: in a background tab the player stops by itself, and a fresh one
- * stops again after one playlist), and if the user did not act (`lastUserInput`, a `Date.now()` time) just when it
- * stopped.
+ * stops again after one playlist), and if the user did not act (`userInputs`, `Date.now()` times) just when it
+ * stopped, whatever they did later.
  */
 export function shouldRecoverStall(
     channel: string,
     stalledSince: number,
     href: string,
-    lastUserInput: number,
+    userInputs: readonly number[],
     pageHidden: boolean,
 ): boolean {
     if (pageHidden || !playsChannel(channel, href)) return false;
-    const delta = lastUserInput - stalledSince;
-    return delta < -USER_PAUSE_WINDOW.before || delta > USER_PAUSE_WINDOW.after;
+    return !userInputs.some(
+        (at) => at >= stalledSince - USER_PAUSE_WINDOW.before && at <= stalledSince + USER_PAUSE_WINDOW.after,
+    );
 }
 
 /** What `handleReloadRequest` needs from the page, read at the time it is used. */
@@ -159,8 +196,8 @@ export interface ReloadPage {
     log: Logger;
     href: () => string;
     hidden: () => boolean;
-    /** `Date.now()` time of the last pointer or key input. */
-    lastUserInput: () => number;
+    /** `Date.now()` times of the last pointer and key inputs (`createInputLog`). */
+    userInputs: () => readonly number[];
     /** Number of ad breaks seen so far. */
     adBreaks: () => number;
     later: (run: () => void, ms: number) => void;
@@ -183,9 +220,7 @@ export function handleReloadRequest(
     } else if (event.stalledSince === undefined) {
         if (shown()) reloadPlayer(doc, log);
         else log('reload for another channel left alone:', event.channel);
-    } else if (
-        shouldRecoverStall(event.channel, event.stalledSince, page.href(), page.lastUserInput(), page.hidden())
-    ) {
+    } else if (shouldRecoverStall(event.channel, event.stalledSince, page.href(), page.userInputs(), page.hidden())) {
         reloadPlayer(doc, log, { force: true });
     } else log('stalled player left alone (paused by the user, background tab, or another channel)');
 }

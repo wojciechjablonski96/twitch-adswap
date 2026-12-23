@@ -290,4 +290,34 @@ describe('renumber', () => {
         // l3 follows l2 once the ads between them are gone.
         assert.equal(sequenceOf(renumber(playlist(13, ['l2', 'l3']), track)), 11);
     });
+
+    test('never numbers below 0: the oldest segments of a longer new source are left out', () => {
+        const track = createSequenceTrack();
+        // A pre-roll starts at 0 with a few segments; a backup has more of them.
+        renumber(playlist(0, ['ad1', 'ad2']), track);
+        assert.equal(
+            renumber(playlist(5000, ['b1', 'b2', 'b3', 'b4', 'b5']), track),
+            playlist(0, ['b3', 'b4', 'b5']), // b5 is 2, right after ad2
+        );
+        assert.equal(
+            renumber(playlist(5001, ['b2', 'b3', 'b4', 'b5', 'b6']), track),
+            playlist(0, ['b3', 'b4', 'b5', 'b6']),
+        );
+        assert.equal(renumber(playlist(5003, ['b4', 'b5', 'b6', 'b7']), track), playlist(1, ['b4', 'b5', 'b6', 'b7']));
+    });
+
+    test('leaves out the date of a segment with it, and keeps the other tags', () => {
+        const track = createSequenceTrack();
+        renumber(playlist(0, ['ad1']), track);
+        const dated = (names: string[]) =>
+            names.flatMap((name) => [
+                `#EXT-X-PROGRAM-DATE-TIME:${name}`,
+                '#EXTINF:2.000,live',
+                '#EXT-X-BITRATE:1',
+                `https://video.test/${name}.ts`,
+            ]);
+        const source = (sequence: number, names: string[]) =>
+            ['#EXTM3U', `#EXT-X-MEDIA-SEQUENCE:${sequence}`, '#EXT-X-DATERANGE:ID="s"', ...dated(names)].join('\n');
+        assert.equal(renumber(source(50, ['b1', 'b2', 'b3']), track), source(0, ['b2', 'b3']));
+    });
 });

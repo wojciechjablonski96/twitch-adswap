@@ -208,6 +208,8 @@ interface MasterPlaylist {
      * gets it whole, unchanged until the break ends, as with no blocker: Twitch's ad UI then closes by itself.
      */
     adsShown: boolean;
+    /** Whether ads were left in the playlist served to its player on the current request (`now`) and the one before. */
+    adsLeftIn: { now: boolean; before: boolean };
     /**
      * Whether those ad segments came after live ones (the ad was left in after `MAX_HOLD_MS`): the player joined the
      * ad late and it is cut short again as soon as a source is ad-free, so Twitch's ad UI stays up until a reload.
@@ -429,6 +431,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             heldSince: null,
             holding: false,
             adsShown: false,
+            adsLeftIn: { now: false, before: false },
             adCut: false,
             sideAd: false,
             adBreak: -1,
@@ -477,8 +480,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         master.holding = true;
         master.heldSince ??= Date.now();
         if (!master.lastLiveSegment || Date.now() - master.heldSince >= MAX_HOLD_MS) {
-            if (!master.adsShown) {
-                master.adCut = master.lastLiveSegment !== null;
+            // Told to the page each time the ad starts to be left in: the player may have been on a backup in between.
+            if (!master.adsShown) master.adCut = master.lastLiveSegment !== null;
+            if (!master.adsShown || !master.adsLeftIn.before) {
                 log(
                     master.lastLiveSegment
                         ? `player #${master.id}: no ad-free source for ${MAX_HOLD_MS / 1000} s: ad left in`
@@ -488,6 +492,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             }
             master.serving = 'ads left in';
             master.adsShown = true;
+            master.adsLeftIn.now = true;
             return text;
         }
         if (state.info.inAd) notify({ __adswap: 'ad-stripped', channel: state.info.channel });
@@ -776,6 +781,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         const { info } = state;
         master.serving = 'original';
         master.holding = false;
+        master.adsLeftIn = { now: false, before: master.adsLeftIn.now };
         // The player waits for this playlist: one limit for all the requests it may take.
         const deadline = Date.now() + BACKUP_WAIT_MS;
         // Where the stream is now: a backup further behind than `MAX_BACKUP_LAG_MS` is not used.
@@ -895,6 +901,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 void checkDuringPreroll(state, wanted, liveAt, false, deadline);
             }
             master.serving = 'ads left in';
+            master.adsLeftIn.now = true;
             return text;
         }
 

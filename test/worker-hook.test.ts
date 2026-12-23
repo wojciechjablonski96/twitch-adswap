@@ -962,6 +962,32 @@ test('a fresh player whose playlist is all ads gets the ad, not an empty playlis
     assert.deepEqual(scope.events, ['ad-start', 'ad-shown']);
 });
 
+test('an ad left in again after a backup, in the same break, is told to the page again', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const scope = await hooked({ mainHasAds: false });
+    await text(scope, MAIN_MEDIA_URL);
+    Object.assign(scope.twitch, { mainHasAds: true, backupHasAds: true });
+    const untilLeftIn = async () => {
+        for (let held = 0; held <= MAX_HOLD_MS + 4000; held += 2000) {
+            if (hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://ad.ts')) return;
+            t.mock.timers.tick(2000);
+        }
+        assert.fail('the ad was never left in');
+    };
+    await untilLeftIn();
+    assert.equal(scope.events.at(-1), 'ad-shown');
+    scope.twitch.backupHasAds = false;
+    t.mock.timers.tick(SEARCH_RETRY_MS);
+    await text(scope, MAIN_MEDIA_URL);
+    assert.equal(scope.events.at(-1), 'ad-swapped');
+    scope.twitch.backupHasAds = true;
+    await untilLeftIn();
+    assert.equal(scope.events.at(-1), 'ad-shown');
+    // Once each time, not on every refresh.
+    await text(scope, MAIN_MEDIA_URL);
+    assert.equal(scope.events.filter((event) => event === 'ad-shown').length, 2);
+});
+
 describe('with requests that hang', () => {
     /** The playlist the player gets, and how long it waited for it, on one clock for the dates and the timers. */
     async function timedText(t: TestContext, scope: FakeScope, limit: number) {

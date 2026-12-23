@@ -151,7 +151,8 @@ source and sets the configuration global before it runs.
   break does not end while another playing master had ads in it (`otherPlayerHasAds`).
 - Every media playlist served goes through `renumber` (`MasterPlaylist.sequence`): sources have their own
   `#EXT-X-MEDIA-SEQUENCE`, and a player served a lower number than before stalls for good. A segment URL already
-  served keeps its number; a new source continues after the last number served.
+  served keeps its number; a new source continues after the last number served. A pre-roll starts at 0 with a few
+  segments: when a longer source follows it, its oldest segments are left out rather than numbered below 0.
 - A player shown the ad from its start (an all-ads playlist with no live segment served to it yet, e.g. a pre-roll,
   `MasterPlaylist.adsShown` without `adCut`) gets every later media playlist of that break unchanged, live segments
   after the ad included, and no `reload-player` at its end: the ad plays whole, as with no blocker, and Twitch's ad UI
@@ -176,7 +177,7 @@ source and sets the configuration global before it runs.
 - A player is held on its last live segment (a frozen video) for at most `MAX_HOLD_MS` (10 s), counted from the first
   refresh with no live segment newer than the last one served to it. Older live segments still in the playlist do not
   count: Twitch keeps them there for about 30 s after an ad starts (`MasterPlaylist.heldSince`, cleared by any refresh served something else, `MasterPlaylist.holding`).
-  After that its playlist is served unchanged ("ads left in", `adsShown` and `adCut`, one `ad-shown`): with no ad-free source, the
+  After that its playlist is served unchanged ("ads left in", `adsShown` and `adCut`, one `ad-shown` each time it starts: `adsLeftIn`): with no ad-free source, the
   ad is better than a spinner for the whole break. The refreshes still try the backups first (`findCleanPlaylist`,
   then another player's ad-free playlist), so the player leaves the ad soon after a source is ad-free.
 - New sessions (`tryNewSessions`): when every kept backup has ads and no other player is ad-free, new sessions are asked
@@ -200,7 +201,7 @@ source and sets the configuration global before it runs.
   of the channel is still being answered (`pending`, as during a slow search for an ad-free source), it does nothing
   and is re-armed: the player waits on the hook, it is not stalled.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
-  refresh (or `ad-shown` once, when its ads are left in), then `ad-end` once the playlist of a player that had ads in the break has no ad markers or `adsOver` says its ads
+  refresh (or `ad-shown`, once each time its ads start to be left in), then `ad-end` once the playlist of a player that had ads in the break has no ad markers or `adsOver` says its ads
   are over, or after `BYSTANDER_REFRESHES` (see above). When `adsOver` ends the break, the playlist is still served as
   is: `renumber` numbers its old ad segments before the ones the player already has. During a break, after each media playlist request, `ad-free-player` is sent when
   whether the small player (a playing master, `isPlaying`, with `hadAds` false and the token's player type

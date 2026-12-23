@@ -6,6 +6,8 @@ import {
     reloadIfAdUiUp,
     reloadPlayer,
     shouldRecoverStall,
+    createInputLog,
+    USER_INPUT_KEPT_MS,
     type ReloadPage,
 } from '../src/page/player.ts';
 
@@ -109,24 +111,57 @@ describe('shouldRecoverStall', () => {
     const page = 'https://www.twitch.tv/SomeChannel';
 
     test('recovers the channel the page plays when the user did nothing', () => {
-        assert.equal(shouldRecoverStall('somechannel', stalled, page, Number.NEGATIVE_INFINITY, false), true);
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, [], false), true);
         assert.equal(
-            shouldRecoverStall('somechannel', stalled, 'https://player.twitch.tv/?channel=somechannel', 0, false),
+            shouldRecoverStall('somechannel', stalled, 'https://player.twitch.tv/?channel=somechannel', [0], false),
             true,
         );
         // The user clicking around later, on the stuck player, does not count as a pause.
-        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled + 10_000, false), true);
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, [stalled + 10_000], false), true);
     });
 
     test('leaves alone a player the user paused, or another channel', () => {
-        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled + 1500, false), false);
-        assert.equal(shouldRecoverStall('somechannel', stalled, page, stalled - 500, false), false);
-        assert.equal(shouldRecoverStall('somechannel', stalled, 'https://www.twitch.tv/other', 0, false), false);
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, [stalled + 1500], false), false);
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, [stalled - 500], false), false);
+        assert.equal(shouldRecoverStall('somechannel', stalled, 'https://www.twitch.tv/other', [0], false), false);
+    });
+
+    test('leaves alone a player the user paused before other inputs', () => {
+        const inputs = [stalled - 20_000, stalled + 500, stalled + 5000, stalled + 7000];
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, inputs, false), false);
     });
 
     test('leaves alone a player in a background tab', () => {
         // Hidden, the player stops by itself: a fresh one would stop again after one playlist, in a loop.
-        assert.equal(shouldRecoverStall('somechannel', stalled, page, Number.NEGATIVE_INFINITY, true), false);
+        assert.equal(shouldRecoverStall('somechannel', stalled, page, [], true), false);
+    });
+});
+
+describe('createInputLog', () => {
+    const typed = (target: unknown) => ({ type: 'keydown', target }) as unknown as Event;
+
+    test('keeps the inputs of the last USER_INPUT_KEPT_MS', () => {
+        let now = 1000;
+        const inputs = createInputLog(() => now);
+        inputs.record({ type: 'pointerdown', target: null } as unknown as Event);
+        now += USER_INPUT_KEPT_MS;
+        inputs.record(typed(null));
+        assert.deepEqual(inputs.times(), [1000, now]);
+        now += 1;
+        inputs.record(typed({ tagName: 'DIV' }));
+        assert.deepEqual(inputs.times(), [now - 1, now]);
+    });
+
+    test('leaves out the keys typed in a text field: they do not pause the player', () => {
+        const inputs = createInputLog(() => 1000);
+        inputs.record(typed({ tagName: 'TEXTAREA' }));
+        inputs.record(typed({ tagName: 'INPUT', type: 'text' }));
+        inputs.record(typed({ tagName: 'DIV', isContentEditable: true }));
+        assert.deepEqual(inputs.times(), []);
+        // The volume slider of the player is no text field, nor is a click on one a key.
+        inputs.record(typed({ tagName: 'INPUT', type: 'range' }));
+        inputs.record({ type: 'pointerdown', target: { tagName: 'TEXTAREA' } } as unknown as Event);
+        assert.deepEqual(inputs.times(), [1000, 1000]);
     });
 });
 
@@ -140,7 +175,7 @@ describe('handleReloadRequest', () => {
             log: noLog,
             href: () => href,
             hidden: () => false,
-            lastUserInput: () => Number.NEGATIVE_INFINITY,
+            userInputs: () => [],
             adBreaks: () => breaks,
             later: (run, ms) => timers.push({ run, ms }),
         };
