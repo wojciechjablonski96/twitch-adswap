@@ -128,17 +128,19 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     `/team`, ...) name no channel: the front page carousel, a team page's player and the mini-player there can show
     any channel.
   - `handleReloadRequest(event, page: ReloadPage): void` carries out a `reload-player` event. `ReloadPage` gives the
-    document, the logger, and getters for `location.href`, `document.hidden`, the last `pointerdown` / `keydown` time
+    document, the logger, and getters for `location.href`, `document.hidden`, the times of the last `pointerdown` / `keydown` inputs
     and the number of `ad-start` seen, plus a `setTimeout`. Without `stalledSince` it calls `reloadPlayer`, unless
     the page names another channel (`namesOtherChannel`, logged as `reload for another channel left alone:`); with
     `ifAdUi` it calls `reloadIfAdUiUp` after `AD_UI_CHECK_MS`, unless an `ad-start` came in between or the page now
     names another channel; with `stalledSince` it calls `reloadPlayer(doc, log, { force: true })` only if
     `shouldRecoverStall` accepts it.
-  - `shouldRecoverStall(channel, stalledSince, href, lastUserInput, pageHidden): boolean`: true if `href` plays
+  - `shouldRecoverStall(channel, stalledSince, href, userInputs, pageHidden): boolean`: true if `href` plays
     `channel` (`playsChannel`), `pageHidden` is false (in a background
     tab the player stops by itself, and a fresh one stops again after one playlist: reloading it would loop) and
-    `lastUserInput` is not between 1 s before and 3 s after `stalledSince` (a user input then means the user paused
-    the player).
+    none of `userInputs` is between 1 s before and 3 s after `stalledSince` (a user input then means the user paused
+    the player, whatever they did later).
+  - `createInputLog(now?): InputLog`: `record(event)` keeps the time of an input for `USER_INPUT_KEPT_MS` (60 s), and
+    `times()` gives them. Keys typed in a text field (the chat) are left out: they do not pause the player.
 
 ## Invariants
 

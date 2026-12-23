@@ -94,6 +94,17 @@ export function hasAds(text: string, markers: readonly string[]): boolean {
     return markers.some((marker) => text.includes(marker));
 }
 
+/** The `ROLL-TYPE` of the last stitched ad of a playlist (`PREROLL`, `MIDROLL`), for the debug log, or null if unknown. */
+export function adRollType(text: string): string | null {
+    let type: string | null = null;
+    for (const line of text.split('\n')) {
+        if (!line.startsWith('#EXT-X-DATERANGE:')) continue;
+        const attributes = parseAttributes(line);
+        if (attributes.CLASS === 'twitch-stitched-ad') type = attributes['X-TV-TWITCH-AD-ROLL-TYPE'] ?? type;
+    }
+    return type;
+}
+
 /**
  * `#EXT-X-DATERANGE` classes Twitch is known to use: its stitched ads, and ranges that are not ads (session, stream
  * source, ad quartiles, the plain `timestamp` ranges and so on).
@@ -273,7 +284,8 @@ export function createSequenceTrack(): SequenceTrack {
  * takes a segment with a lower number than one it already has for an old one: served a playlist numbered lower than
  * the previous one, it waits, stalled, for numbers it will never get. A segment served before keeps its number; in a
  * playlist with none of them (a new source), the last segment comes right after the last one served, and the older
- * ones of the new source are left behind it.
+ * ones of the new source are left behind it. Numbers cannot be negative: after a playlist that started at 0 (a
+ * pre-roll does, with a few segments), the oldest segments of a longer new source are left out.
  */
 export function renumber(text: string, track: SequenceTrack): string {
     const lines = text.split('\n');
@@ -295,9 +307,10 @@ export function renumber(text: string, track: SequenceTrack): string {
     else if (track.end === null) start = first;
     else start = track.end + 1 - (segments.length - 1);
 
-    segments.forEach((url, i) => {
+    const dropped = Math.max(0, -start);
+    segments.slice(dropped).forEach((url, i) => {
         track.seen.delete(url);
-        track.seen.set(url, start + i);
+        track.seen.set(url, start + dropped + i);
     });
     for (const url of track.seen.keys()) {
         if (track.seen.size <= TRACKED_SEGMENTS) break;
@@ -306,6 +319,25 @@ export function renumber(text: string, track: SequenceTrack): string {
     track.end = Math.max(track.end ?? -Infinity, start + segments.length - 1);
 
     if (start === first) return text;
-    lines[header] = `#EXT-X-MEDIA-SEQUENCE:${start}`;
-    return lines.join('\n');
+    lines[header] = `#EXT-X-MEDIA-SEQUENCE:${start + dropped}`;
+    return dropFirstSegments(lines, dropped).join('\n');
+}
+
+/** `lines` without the first `count` segments: their `#EXTINF` to URL lines, and the date right before them. */
+function dropFirstSegments(lines: string[], count: number): string[] {
+    const out: string[] = [];
+    let left = count;
+    let next = 0;
+    for (const [i, line] of lines.entries()) {
+        if (i < next) continue; // in a segment left out
+        const url = left > 0 && line.startsWith('#EXTINF') ? segmentUrlIndex(lines, i) : -1;
+        if (url === -1) {
+            out.push(line);
+            continue;
+        }
+        if (out.at(-1)?.startsWith('#EXT-X-PROGRAM-DATE-TIME')) out.pop();
+        next = url + 1;
+        left--;
+    }
+    return out;
 }

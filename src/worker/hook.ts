@@ -9,9 +9,18 @@ import {
     type HeadersMessage,
     type WorkerEvent,
 } from '../messages.ts';
-import { createBackupFinder, withTimeout, type CleanPlaylist, type StreamInfo, type Timers } from './backup.ts';
+import {
+    BACKUP_TIMEOUT_MS,
+    BACKUP_WAIT_MS,
+    createBackupFinder,
+    withTimeout,
+    type CleanPlaylist,
+    type StreamInfo,
+    type Timers,
+} from './backup.ts';
 import { createPlaylistCapture, type CaptureRecorder } from './capture.ts';
 import {
+    adRollType,
     adsOver,
     buildAvcMaster,
     createSequenceTrack,
@@ -86,6 +95,14 @@ export const PROBE_MS = 10_000;
  * for each backup playlist again, hundreds of requests over a long break that every backup gets ads in.
  */
 export const SEARCH_RETRY_MS = 3000;
+/**
+ * How long after backup sessions were opened on a channel new ones may be asked for, when every kept one has ads
+ * (`tryNewSessions`). Not sooner: a new session often gets a pre-roll of its own, and opening many of them seemed to
+ * make that more likely.
+ */
+export const NEW_SESSIONS_MS = 60_000;
+/** New sessions are only asked for with this much of the player's wait left: each takes several requests in a row. */
+export const MIN_NEW_SESSIONS_WAIT_MS = 2000;
 /** Pre-rolls after such reloads before a channel stays where the break left it until the page is reloaded. */
 export const MAX_HEVC_RESTORES = 3;
 /**
@@ -191,6 +208,8 @@ interface MasterPlaylist {
      * gets it whole, unchanged until the break ends, as with no blocker: Twitch's ad UI then closes by itself.
      */
     adsShown: boolean;
+    /** Whether ads were left in the playlist served to its player on the current request (`now`) and the one before. */
+    adsLeftIn: { now: boolean; before: boolean };
     /**
      * Whether those ad segments came after live ones (the ad was left in after `MAX_HOLD_MS`): the player joined the
      * ad late and it is cut short again as soon as a source is ad-free, so Twitch's ad UI stays up until a reload.
@@ -250,6 +269,8 @@ interface ChannelState {
     adFreePlayer: boolean;
     /** `Date.now()` of the last backup check while a pre-roll is shown whole (`checkDuringPreroll`). */
     probedAt: number;
+    /** `Date.now()` when a search last opened backup sessions (`tryNewSessions`). */
+    newSessionsAt: number;
     /** `Date.now()` when the current ad break started. */
     breakStartedAt: number;
     /** Media playlist requests of the channel, from all its players: a clock that only runs while they play. */
@@ -286,7 +307,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         setTimeout: (handler, timeout) => scope.setTimeout(handler, timeout),
         clearTimeout: (id) => scope.clearTimeout(id),
     };
-    const { findCleanPlaylist, keepBackupPlaylist } = createBackupFinder({
+    const { findCleanPlaylist, findNewSession, keepBackupPlaylist } = createBackupFinder({
         config,
         fetch: realFetch,
         getHeaders: () => gqlHeaders,
@@ -381,6 +402,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             adUiReloads: 0,
             adFreePlayer: false,
             probedAt: 0,
+            newSessionsAt: -Infinity,
             breakStartedAt: 0,
             fetches: 0,
             masters: [],
@@ -409,6 +431,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             heldSince: null,
             holding: false,
             adsShown: false,
+            adsLeftIn: { now: false, before: false },
             adCut: false,
             sideAd: false,
             adBreak: -1,
@@ -457,8 +480,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         master.holding = true;
         master.heldSince ??= Date.now();
         if (!master.lastLiveSegment || Date.now() - master.heldSince >= MAX_HOLD_MS) {
-            if (!master.adsShown) {
-                master.adCut = master.lastLiveSegment !== null;
+            // Told to the page each time the ad starts to be left in: the player may have been on a backup in between.
+            if (!master.adsShown) master.adCut = master.lastLiveSegment !== null;
+            if (!master.adsShown || !master.adsLeftIn.before) {
                 log(
                     master.lastLiveSegment
                         ? `player #${master.id}: no ad-free source for ${MAX_HOLD_MS / 1000} s: ad left in`
@@ -468,6 +492,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             }
             master.serving = 'ads left in';
             master.adsShown = true;
+            master.adsLeftIn.now = true;
             return text;
         }
         if (state.info.inAd) notify({ __adswap: 'ad-stripped', channel: state.info.channel });
@@ -667,24 +692,34 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
      * play the channel in a small picture-by-picture player whose playlist it keeps ad-free, even when every backup
      * player type gets ads (as on the pre-roll of a fresh player). The playlist of a player that is gone (the one
      * before a reload) is ad-free too, as long as it lives. One whose ads are over (`adsOver`) is used without the ad
-     * segments Twitch still keeps in it. The one already borrowed comes first, to stay on it.
+     * segments Twitch still keeps in it. The one already borrowed comes first, to stay on it. None is asked for once
+     * `deadline` (a `Date.now()` time) is past.
      */
     async function fromAdFreePlayer(
         state: ChannelState,
         master: MasterPlaylist,
         wanted: Variant | undefined,
+        deadline = Date.now() + BACKUP_WAIT_MS,
     ): Promise<string | null> {
         const others = state.masters.filter((m) => m !== master && m !== master.borrowed && m.hadAds === false);
         for (const other of master.borrowed ? [master.borrowed, ...others] : others) {
             const variant = pickVariant(other.variants, wanted);
             if (!variant) continue;
+            const left = deadline - Date.now();
+            if (left <= 0) break;
             let text: string | null;
             try {
-                text = await withTimeout(timers, async (signal) => {
-                    const res = await realFetch(variant.url, { signal });
-                    return res.ok ? await res.text() : null;
-                });
+                text = await withTimeout(
+                    timers,
+                    async (signal) => {
+                        const res = await realFetch(variant.url, { signal });
+                        return res.ok ? await res.text() : null;
+                    },
+                    Math.min(left, BACKUP_TIMEOUT_MS),
+                );
             } catch (err) {
+                // Cut short by the deadline, not by its own limit: it may still be there.
+                if (left < BACKUP_TIMEOUT_MS && Date.now() >= deadline) break;
                 // No answer in time, or a network error: given up until its own player fetches a playlist again.
                 log(`playlist of player #${other.id} not fetched:`, err);
                 // Not one asked to reload meanwhile: its ads must not hold the break again.
@@ -746,6 +781,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         const { info } = state;
         master.serving = 'original';
         master.holding = false;
+        master.adsLeftIn = { now: false, before: master.adsLeftIn.now };
+        // The player waits for this playlist: one limit for all the requests it may take.
+        const deadline = Date.now() + BACKUP_WAIT_MS;
         // Where the stream is now: a backup further behind than `MAX_BACKUP_LAG_MS` is not used.
         const liveAt = lastProgramTime(text);
         // Twitch keeps the ads in the playlist for about 30 s after the live is back: its live marker ends them sooner.
@@ -757,7 +795,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
             log(
                 `player #${master.id}:`,
                 ads
-                    ? 'playlist with ads'
+                    ? `playlist with ads (${adRollType(text) ?? 'unknown'})`
                     : marked
                       ? 'ads over (live marker), still in the playlist'
                       : 'ad-free playlist',
@@ -857,12 +895,13 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         const prerollSwap = config.prerollSwap && !(wanted && isHevc(wanted.codecs));
         if (master.adsShown && !master.adCut && !(prerollSwap && (master.backup ?? state.swappedPlayer))) {
             if (prerollSwap) {
-                const clean = await checkDuringPreroll(state, wanted, liveAt, true);
+                const clean = await checkDuringPreroll(state, wanted, liveAt, true, deadline);
                 if (clean) return swapTo(state, master, clean, true);
             } else if (config.debug) {
-                void checkDuringPreroll(state, wanted, liveAt, false);
+                void checkDuringPreroll(state, wanted, liveAt, false, deadline);
             }
             master.serving = 'ads left in';
+            master.adsLeftIn.now = true;
             return text;
         }
 
@@ -879,7 +918,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
 
         // A player on another player's ad-free playlist stays on it.
         if (master.borrowed) {
-            const borrowed = await fromAdFreePlayer(state, master, wanted);
+            const borrowed = await fromAdFreePlayer(state, master, wanted, deadline);
             if (borrowed !== null) return borrowed;
         }
 
@@ -889,7 +928,9 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         // them: stripping holds the player on its last live segment, with a spinner, until those ads are over.
         const swapped = master.backup ?? state.swappedPlayer;
         if (swapped) {
-            const backup = await keepBackupPlaylist(info, swapped, wanted);
+            // The break's backup is not yet this player's: half the wait at most, to leave time to search the others.
+            const wait = master.backup ? BACKUP_WAIT_MS : BACKUP_WAIT_MS / 2;
+            const backup = await keepBackupPlaylist(info, swapped, wanted, wait);
             if (backup !== null) {
                 master.backup = swapped;
                 master.backupHeight = backup.height;
@@ -897,7 +938,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 state.swappedPlayer ??= swapped;
                 if (hasAds(backup.text, config.adMarkers)) {
                     return (
-                        (await searchAdFree(state, master, wanted, swapped, liveAt)) ??
+                        (await searchAdFree(state, master, wanted, swapped, liveAt, deadline)) ??
                         strip(state, master, backup.text)
                     );
                 }
@@ -913,14 +954,17 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
                 master.serving = 'original';
                 return strip(state, master, text);
             }
+            // Not this player's backup: the next refresh goes straight to the search, or it would wait here each time.
+            if (state.swappedPlayer === swapped) state.swappedPlayer = null;
         }
 
-        return (await searchAdFree(state, master, wanted, undefined, liveAt)) ?? strip(state, master, text);
+        return (await searchAdFree(state, master, wanted, undefined, liveAt, deadline)) ?? strip(state, master, text);
     }
 
     /**
      * An ad-free backup other than `except` (the player is moved to it), else another player's ad-free playlist, else
-     * null. Not searched again within `SEARCH_RETRY_MS` of a search that found none, for that player: null at once.
+     * a new session of a backup, else null. Not searched again within `SEARCH_RETRY_MS` of a search that found none, for
+     * that player: null at once. The whole search ends at `deadline` (a `Date.now()` time).
      */
     async function searchAdFree(
         state: ChannelState,
@@ -928,13 +972,40 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         wanted: Variant | undefined,
         except: string | undefined,
         liveAt: number | null,
+        deadline: number,
     ): Promise<string | null> {
-        if (Date.now() - master.noAdFreeAt < SEARCH_RETRY_MS) return null;
-        const clean = await findCleanPlaylist(state.info, wanted, except, liveAt);
+        const left = deadline - Date.now();
+        if (left <= 0 || Date.now() - master.noAdFreeAt < SEARCH_RETRY_MS) return null;
+        // Sessions this very search opens are new already.
+        if (state.info.backupVariants.size === 0) state.newSessionsAt = Date.now();
+        const clean = await findCleanPlaylist(state.info, wanted, except, liveAt, left);
         if (clean) return swapTo(state, master, clean);
-        const borrowed = await fromAdFreePlayer(state, master, wanted);
-        if (borrowed === null) master.noAdFreeAt = Date.now();
-        return borrowed;
+        const borrowed = await fromAdFreePlayer(state, master, wanted, deadline);
+        if (borrowed !== null) return borrowed;
+        const fresh = await tryNewSessions(state, wanted, liveAt, deadline);
+        if (fresh) return swapTo(state, master, fresh);
+        master.noAdFreeAt = Date.now();
+        return null;
+    }
+
+    /**
+     * An ad-free backup on a new playback session, once every kept one has ads: a mid-roll can reach them all, while a
+     * new session may have none (as after a reload of the page). Null at once within `NEW_SESSIONS_MS` of the last time,
+     * or with less than `MIN_NEW_SESSIONS_WAIT_MS` left before `deadline`: a later search then asks for them.
+     */
+    async function tryNewSessions(
+        state: ChannelState,
+        wanted: Variant | undefined,
+        liveAt: number | null,
+        deadline: number,
+    ): Promise<CleanPlaylist | null> {
+        const now = Date.now();
+        if (deadline - now < MIN_NEW_SESSIONS_WAIT_MS || now - state.newSessionsAt < NEW_SESSIONS_MS) return null;
+        state.newSessionsAt = now;
+        log('every backup has ads: asking for new sessions');
+        const clean = await findNewSession(state.info, wanted, liveAt, deadline - now);
+        log(clean ? `new session of backup ${clean.playerType} is ad-free` : 'the new sessions have ads too');
+        return clean;
     }
 
     /**
@@ -947,12 +1018,15 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         wanted: Variant | undefined,
         liveAt: number | null,
         swap: boolean,
+        deadline: number,
     ): Promise<CleanPlaylist | null> {
         const now = Date.now();
         if (now - state.probedAt < PROBE_MS) return null;
         state.probedAt = now;
         const since = `${Math.round((now - state.breakStartedAt) / 1000)} s into the break`;
-        const clean = await findCleanPlaylist(state.info, wanted, undefined, liveAt);
+        const clean =
+            (await findCleanPlaylist(state.info, wanted, undefined, liveAt, deadline - now)) ??
+            (swap ? await tryNewSessions(state, wanted, liveAt, deadline) : null);
         if (!clean) log(`${swap ? 'pre-roll' : 'probe'}, ${since}: every backup still has ads`);
         else if (swap) log(`pre-roll, ${since}: backup ${clean.playerType} ${clean.height}p is ad-free, moving to it`);
         else

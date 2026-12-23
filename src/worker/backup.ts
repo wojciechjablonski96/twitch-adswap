@@ -3,7 +3,15 @@
 import { type BackupPlayer, type Config, backupName } from '../config.ts';
 import type { Logger } from '../log.ts';
 import type { GqlHeaders } from '../messages.ts';
-import { hasAds, lastProgramTime, parseMasterPlaylist, pickVariant, removeSideAds, type Variant } from './playlist.ts';
+import {
+    adRollType,
+    hasAds,
+    lastProgramTime,
+    parseMasterPlaylist,
+    pickVariant,
+    removeSideAds,
+    type Variant,
+} from './playlist.ts';
 
 export interface StreamInfo {
     channel: string;
@@ -46,7 +54,8 @@ export const BACKUP_TIMEOUT_MS = 5_000;
 /**
  * How long a player waits, in all, for the backup it is on or for a search among the backups. One backup can take
  * several requests in a row (up to three tokens, a master and a media playlist), each with its own
- * `BACKUP_TIMEOUT_MS`: without this limit, the video could freeze for 20 s or more.
+ * `BACKUP_TIMEOUT_MS`: without this limit, the video could freeze for 20 s or more. When a playlist request needs both
+ * (its backup has ads, so the others are searched, then new sessions), the limit is for all of it.
  */
 export const BACKUP_WAIT_MS = 8_000;
 
@@ -243,14 +252,15 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
      * Returns the first ad-free backup media playlist, in order of preference, or null if every backup has ads. The
      * backups are all requested at once: one after the other, four backups with ads took seconds (as on a pre-roll),
      * and the player waits for its playlist all that time. `except` leaves out one player type: the backup a player
-     * is on, which got ads of its own. A backup with no answer after `BACKUP_WAIT_MS` counts as failed: the ones that
-     * answered are not held back by it.
+     * is on, which got ads of its own. A backup with no answer after `waitMs` counts as failed: the ones that answered
+     * are not held back by it.
      */
     async function findCleanPlaylist(
         info: StreamInfo,
         wanted?: Variant,
         except?: string,
         liveAt: number | null = null,
+        waitMs = BACKUP_WAIT_MS,
     ): Promise<CleanPlaylist | null> {
         // Prefer the player type that worked last time.
         const order = config.backupPlayers
@@ -261,7 +271,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
         const pending = order.map((backup) => fetchBackup(info, backup, wanted));
         let timer: unknown;
         const waitOver = new Promise<null>((resolve) => {
-            timer = setTimeout(() => resolve(null), BACKUP_WAIT_MS);
+            timer = setTimeout(() => resolve(null), waitMs);
         });
         try {
             for (const [i, backup] of order.entries()) {
@@ -276,20 +286,40 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
     }
 
     /**
+     * `findCleanPlaylist` with a new playback session for every backup, for when the ones kept all have ads. An ad-free
+     * new session takes the place of the one kept for its player type; the others are dropped.
+     */
+    async function findNewSession(
+        info: StreamInfo,
+        wanted?: Variant,
+        liveAt: number | null = null,
+        waitMs = BACKUP_WAIT_MS,
+    ): Promise<CleanPlaylist | null> {
+        const fresh: StreamInfo = { ...info, backupVariants: new Map() };
+        const clean = await findCleanPlaylist(fresh, wanted, undefined, liveAt, waitMs);
+        const variants = clean && fresh.backupVariants.get(clean.playerType);
+        if (!variants) return null;
+        info.backupVariants.set(clean.playerType, variants);
+        info.lastGoodPlayer = clean.playerType;
+        return clean;
+    }
+
+    /**
      * `fetchBackupPlaylist` for the backup a player is on. Tried twice: a first failure drops the backup's variants,
-     * maybe of an expired token. Null (the backup is lost) after two failures, or after `BACKUP_WAIT_MS` in all.
+     * maybe of an expired token. Null (the backup is lost) after two failures, or after `waitMs` in all.
      */
     async function keepBackupPlaylist(
         info: StreamInfo,
         playerType: string,
         wanted?: Variant,
+        waitMs = BACKUP_WAIT_MS,
     ): Promise<BackupPlaylist | null> {
         const twice = async (signal: AbortSignal) => {
             const first = await fetchBackupPlaylist(info, playerType, wanted);
             return first ?? (signal.aborted ? null : fetchBackupPlaylist(info, playerType, wanted));
         };
         try {
-            return await withTimeout({ setTimeout, clearTimeout }, twice, BACKUP_WAIT_MS);
+            return await withTimeout({ setTimeout, clearTimeout }, twice, waitMs);
         } catch (err) {
             log('backup given up:', playerType, err);
             return null;
@@ -348,7 +378,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
     ): CleanPlaylist | null {
         const name = backupName(backup);
         if (!fetched || hasAds(fetched.text, config.adMarkers)) {
-            log('backup', name, fetched ? 'has ads' : 'failed');
+            log('backup', name, fetched ? `has ads (${adRollType(fetched.text) ?? 'unknown'})` : 'failed');
             return null;
         }
         const { text, variant } = fetched;
@@ -364,5 +394,5 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
         return { text, height: variant.height, playerType: name };
     }
 
-    return { findCleanPlaylist, fetchBackupPlaylist, keepBackupPlaylist };
+    return { findCleanPlaylist, findNewSession, fetchBackupPlaylist, keepBackupPlaylist };
 }

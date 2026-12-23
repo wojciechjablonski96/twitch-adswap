@@ -13,7 +13,7 @@ import {
 } from './banner.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
 import { createPbypMirror, PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
-import { handleReloadRequest, type ReloadPage } from './player.ts';
+import { createInputLog, handleReloadRequest, type ReloadPage } from './player.ts';
 import { hideSeparateVideoAds } from './video-ads.ts';
 import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
 
@@ -57,14 +57,13 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     );
 
     // Tells a pause by the user from a stuck player, which reports itself paused too.
-    let lastUserInput = Number.NEGATIVE_INFINITY;
-    const onUserInput = () => (lastUserInput = Date.now());
+    const inputs = createInputLog();
     guarded(
         log,
         'user input listener',
         () => {
             for (const type of ['pointerdown', 'keydown']) {
-                document.addEventListener(type, onUserInput, { capture: true, passive: true });
+                document.addEventListener(type, inputs.record, { capture: true, passive: true });
             }
         },
         undefined,
@@ -78,7 +77,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         log,
         href: () => location.href,
         hidden: () => document.hidden,
-        lastUserInput: () => lastUserInput,
+        userInputs: inputs.times,
         adBreaks: () => adBreaks,
         later: (run, ms) => setTimeout(run, ms),
     };
