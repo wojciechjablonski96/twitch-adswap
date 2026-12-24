@@ -149,6 +149,10 @@ source and sets the configuration global before it runs.
   next source is tried. A playlist whose ads are over (`adsOver`) counts as ad-free: it is served without the ad segments
   Twitch still keeps in it. Once the break is over, a borrowing player goes back to its own playlist, with no reload. A
   break does not end while another playing master had ads in it (`otherPlayerHasAds`).
+- A new source, and another quality of the same one (each has addresses of its own), is lined up by the date of its live
+  segments (`#EXT-X-PROGRAM-DATE-TIME`): with "Auto" quality this happens with no ad at all, and numbering its last segment
+  after the last one served played the same 2 to 4 s twice. The old rule is kept when no date matches, or when the new
+  source ends more than 1 segment before or 4 after the last one served.
 - Every media playlist served goes through `renumber` (`MasterPlaylist.sequence`): sources have their own
   `#EXT-X-MEDIA-SEQUENCE`, and a player served a lower number than before stalls for good. A segment URL already
   served keeps its number; a new source continues after the last number served. A pre-roll starts at 0 with a few

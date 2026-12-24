@@ -274,6 +274,66 @@ describe('renumber', () => {
         assert.equal(sequenceOf(renumber(playlist(22, ['o2', 'o3', 'o4']), track)), 7377);
     });
 
+    describe('lines a new source up by the date of its segments', () => {
+        /** Segments of 2 s from second `from` to second `to`, with addresses of their own (`name`). */
+        const dated = (name: string, sequence: number, from: number, to: number, title = 'live') => {
+            const lines = ['#EXTM3U', `#EXT-X-MEDIA-SEQUENCE:${sequence}`];
+            for (let s = from; s <= to; s += 2) {
+                lines.push(`#EXT-X-PROGRAM-DATE-TIME:2026-12-24T10:00:${String(s).padStart(2, '0')}.000Z`);
+                lines.push(`#EXTINF:2.000,${title}`, `https://video.test/${name}${s}.ts`);
+            }
+            return lines.join('\n');
+        };
+
+        test('another quality of the stream keeps its numbers: nothing repeated or skipped', () => {
+            for (const to of [18, 20, 22, 24]) {
+                const track = createSequenceTrack();
+                renumber(dated('high', 100, 10, 20), track); // 20 s is 105
+                const low = dated('low', 100, 10, to);
+                assert.equal(renumber(low, track), low, `up to ${to} s`);
+            }
+        });
+
+        test('a backup numbered on its own too', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track);
+            assert.equal(sequenceOf(renumber(dated('backup', 7, 10, 20), track)), 100); // 20 s is 105 again
+        });
+
+        test('not when the player would wait too long, or miss the live, for it', () => {
+            for (const [from, to] of [
+                [4, 16], // 2 segments before the last one served
+                [20, 30], // 5 after it
+            ] as const) {
+                const track = createSequenceTrack();
+                renumber(dated('own', 100, 10, 20), track);
+                const backup = dated('backup', 7, from, to);
+                renumber(backup, track);
+                assert.equal(track.end, 106, `${from} to ${to} s`);
+            }
+        });
+
+        test('up to 4 segments after the last one served', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track);
+            renumber(dated('backup', 7, 18, 28), track);
+            assert.equal(track.end, 109);
+        });
+
+        test('never below 0', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 0, 18, 20), track); // 20 s is 1
+            assert.equal(renumber(dated('backup', 50, 10, 22), track), dated('backup', 0, 18, 22));
+        });
+
+        test('never on an ad: it has the date of the live it covers', () => {
+            const track = createSequenceTrack();
+            renumber(dated('ad', 100, 10, 20, 'Amazon'), track);
+            renumber(dated('backup', 7, 10, 20), track);
+            assert.equal(track.end, 106);
+        });
+    });
+
     test('numbers segments by their URL line when tags precede it', () => {
         const track = createSequenceTrack();
         const tagged = (sequence: number, segments: string[]) =>
