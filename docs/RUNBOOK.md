@@ -64,13 +64,14 @@ The canary does not see the page: selectors, the player and the banner must be c
 
 Run it again with `npm run canary`, or on one live channel with `npm run canary <channel>`. Then:
 
-| Check that failed                                                | Where to look                                                      |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `cannot list live channels` or `no site stream could be fetched` | Twitch's GQL or usher API, or the network of the run               |
-| A player has no media playlist                                   | `src/worker/backup.ts` (token and usher requests), `backupPlayers` |
-| A site variant has no height                                     | `parseMasterPlaylist` in `src/worker/playlist.ts`                  |
-| No `#EXTINF` segment                                             | The playlist format: `src/worker/playlist.ts`                      |
-| Segments not titled `live` match no ad marker                    | `adMarkers` in `src/config.ts`                                     |
+| Check that failed                                                | Where to look                                                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `cannot list live channels` or `no site stream could be fetched` | Twitch's GQL or usher API, or the network of the run                                  |
+| `new playback route: on for ...`                                 | `MASTER_PLAYLIST_RE` in `src/worker/hook.ts`: add the address of its master playlists |
+| A player has no media playlist                                   | `src/worker/backup.ts` (token and usher requests), `backupPlayers`                    |
+| A site variant has no height                                     | `parseMasterPlaylist` in `src/worker/playlist.ts`                                     |
+| No `#EXTINF` segment                                             | The playlist format: `src/worker/playlist.ts`                                         |
+| Segments not titled `live` match no ad marker                    | `adMarkers` in `src/config.ts`                                                        |
 
 A warning is not a failure. For example, one says that the site stream had no ad, so ad detection was not tested.
 

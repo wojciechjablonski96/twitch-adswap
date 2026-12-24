@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { checkChannel, masterUrl, report, runCanary, segments, type Check } from '../scripts/canary.ts';
+import { checkChannel, checkIvsRoute, masterUrl, report, runCanary, segments, type Check } from '../scripts/canary.ts';
 import { DEFAULT_CONFIG } from '../src/config.ts';
 import { AD_PLAYLIST, CLEAN_PLAYLIST } from './fixtures.ts';
 
@@ -47,6 +47,59 @@ function fakeFetch(options: FakeOptions = {}): typeof fetch {
 }
 
 const levels = (checks: readonly Check[]) => checks.map((c) => c.level);
+
+describe('checkIvsRoute', () => {
+    const answer =
+        (body: unknown, status = 200): typeof fetch =>
+        async () =>
+            Response.json(body, { status });
+    const check = (fetch: typeof globalThis.fetch) => checkIvsRoute(fetch, DEFAULT_CONFIG.clientId, ['a', 'b']);
+
+    test('is ok while no channel has an IVS playlist', async () => {
+        let query = '';
+        const checks = await check(async (_input, init) => {
+            query = (JSON.parse(String(init?.body)) as { query: string }).query;
+            return Response.json({ data: { c0: { ivsPlayback: null }, c1: null } });
+        });
+        assert.deepEqual(levels(checks), ['ok']);
+        assert.match(query, /c0: streamPlaybackAccessToken\(channelName: "a"/);
+        assert.match(query, /c1: streamPlaybackAccessToken\(channelName: "b"/);
+    });
+
+    test('fails when a channel has one, and names its host but not its token', async () => {
+        const playbackURL = 'https://x.playback.live-video.net/api/video/v1/b.m3u8?token=secret';
+        const checks = await check(
+            answer({ data: { c0: { ivsPlayback: null }, c1: { ivsPlayback: { playbackURL } } } }),
+        );
+        assert.deepEqual(levels(checks), ['fail']);
+        assert.match(checks[0]!.message, /b \(x\.playback\.live-video\.net\)/);
+        assert.doesNotMatch(checks[0]!.message, /secret/);
+    });
+
+    test('asks for no more channels than Twitch takes in one query', async () => {
+        let query = '';
+        const logins = Array.from({ length: 30 }, (_, i) => `chan${i}`);
+        await checkIvsRoute(
+            async (_input, init) => {
+                query = String(init?.body);
+                return Response.json({});
+            },
+            DEFAULT_CONFIG.clientId,
+            logins,
+        );
+        assert.equal(query.split('streamPlaybackAccessToken').length - 1, 15);
+    });
+
+    test('only warns when it cannot tell', async () => {
+        const down: typeof fetch = async () => {
+            throw new Error('network down');
+        };
+        const refused = answer({ errors: [{ message: 'Cannot query field "ivsPlayback"' }] });
+        for (const fetch of [answer({}, 503), refused, answer({ data: { c0: null, c1: null } }), down]) {
+            assert.deepEqual(levels(await check(fetch)), ['warn']);
+        }
+    });
+});
 
 describe('canary', () => {
     test('masterUrl points to usher, which the worker recognises', () => {
