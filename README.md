@@ -236,7 +236,7 @@ npm run check && npm run build
 The **Canary** workflow (`.github/workflows/canary.yml`) runs `scripts/canary.ts` every day, and on demand from
 the Actions tab. With no browser, it asks Twitch for the site's stream and for each backup player type of a top live
 channel, the same way the worker does, and checks the access tokens, the playlists, the `live` segment titles and the
-ad markers. A failed run means Twitch changed something the worker relies on; the job summary lists the checks. It
+ad markers. It also fails when Twitch turns on a new playback route that AdSwap does not filter yet. A failed run means Twitch changed something the worker relies on; the job summary lists the checks. It
 cannot see the page (selectors, the player, the banner): check those on Twitch with `localStorage.adswapDebug = '1'`.
 
 ### Layout

@@ -14,7 +14,10 @@ export const SITE_PLAYER = { playerType: 'site', platform: 'web' } as const;
 /** How many of the top live channels are tried before giving up. */
 export const MAX_CHANNELS = 3;
 
-const TOP_STREAMS_QUERY = 'query { streams(first: 5) { edges { node { broadcaster { login } } } } }';
+/** How many channels `checkIvsRoute` asks for: Twitch refuses a query with more aliases. */
+export const MAX_IVS_CHANNELS = 15;
+
+const TOP_STREAMS_QUERY = 'query { streams(first: 15) { edges { node { broadcaster { login } } } } }';
 
 export type Level = 'ok' | 'warn' | 'fail';
 
@@ -155,6 +158,53 @@ export async function runCanary({ fetch, config = DEFAULT_CONFIG, channels }: Ca
     ];
 }
 
+/**
+ * Whether Twitch gives any of `channels` a playlist on its new playback route (its flag `web-ivs-playback`). The server
+ * chooses the address of that playlist, and the worker only knows usher's: AdSwap would most likely not see it. A failure,
+ * and not a warning, because only a failed run sends an email.
+ */
+export async function checkIvsRoute(
+    fetch: typeof globalThis.fetch,
+    clientId: string,
+    logins: readonly string[],
+): Promise<Check[]> {
+    const channels = logins.slice(0, MAX_IVS_CHANNELS);
+    const fields = channels.map(
+        (login, i) =>
+            `c${i}: streamPlaybackAccessToken(channelName: ${JSON.stringify(login)}, params: ` +
+            '{ platform: "web", playerBackend: "mediaplayer", playerType: "site" }) { ivsPlayback { playbackURL } }',
+    );
+    try {
+        const res = await fetch('https://gql.twitch.tv/gql', {
+            method: 'POST',
+            headers: { 'Client-ID': clientId, 'Content-Type': 'text/plain;charset=UTF-8' },
+            body: JSON.stringify({ query: `query { ${fields.join(' ')} }` }),
+        });
+        if (!res.ok) throw new Error(`the query answered ${res.status}`);
+        const json = (await res.json()) as {
+            data?: Record<string, { ivsPlayback?: { playbackURL?: string } | null } | null> | null;
+            errors?: { message?: string }[];
+        };
+        const tokens = channels.map((_, i) => json.data?.[`c${i}`]);
+        const answered = tokens.filter((token) => token?.ivsPlayback !== undefined).length;
+        if (answered === 0) throw new Error(json.errors?.[0]?.message ?? 'no channel answered');
+        // The address carries a token: only its host is shown.
+        const on = tokens.flatMap((token, i) => {
+            const address = token?.ivsPlayback?.playbackURL;
+            return address ? `${channels[i]} (${new URL(address).hostname})` : [];
+        });
+        if (on.length === 0) return [{ level: 'ok', message: `new playback route: off on ${answered} channels` }];
+        return [
+            {
+                level: 'fail',
+                message: `new playback route: on for ${on.join(', ')}. AdSwap does not filter its playlists`,
+            },
+        ];
+    } catch (err) {
+        return [{ level: 'warn', message: `new playback route: could not be checked: ${String(err)}` }];
+    }
+}
+
 /** The checks as a Markdown list, for the job summary. */
 export function report(checks: readonly Check[]): string {
     const icon: Record<Level, string> = { ok: '✅', warn: '⚠️', fail: '❌' };
@@ -162,8 +212,11 @@ export function report(checks: readonly Check[]): string {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-    const channels = process.argv.slice(2);
-    const checks = await runCanary({ fetch, channels: channels.length ? channels : undefined });
+    const args = process.argv.slice(2);
+    // If the live channels cannot be listed, runCanary reports it.
+    const channels = args.length ? args : await topChannels(fetch, DEFAULT_CONFIG.clientId).catch(() => undefined);
+    const checks = await runCanary({ fetch, channels });
+    if (channels?.length) checks.push(...(await checkIvsRoute(fetch, DEFAULT_CONFIG.clientId, channels)));
     const text = report(checks);
     console.log(text);
     if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text);

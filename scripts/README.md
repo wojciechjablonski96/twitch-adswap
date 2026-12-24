@@ -54,6 +54,9 @@ that Twitch still answers the worker's requests as expected.
     and no backup is ad-free, and for each line the finder logged; `ok` otherwise.
   - `runCanary(deps): Promise<Check[]>`: `checkChannel` on `channels` (default `topChannels`) until one is playable,
     at most `MAX_CHANNELS`.
+  - `checkIvsRoute(fetch, clientId, channels): Promise<Check[]>`: fails if Twitch gives any of the channels a playlist on
+    its new playback route (its flag `web-ivs-playback`), whose address the worker does not know; warns if it cannot tell.
+    The CLI runs it on the top 15 live channels, or on the first `MAX_IVS_CHANNELS` (15, Twitch's limit) it is given.
   - `report(checks): string`: the checks as a Markdown list.
   - CLI: `node scripts/canary.ts [channel...]` (`npm run canary`) prints the report, appends it to
     `$GITHUB_STEP_SUMMARY` if set, and exits 1 if a check failed.
