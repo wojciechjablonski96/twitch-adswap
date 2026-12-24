@@ -179,6 +179,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `captureGqlHeaders`, or the made-up device of a backup token would be taken for the viewer's. A `Response` the hook
   made gets the URL it was asked for: hls.js reads it. A request aborted meanwhile is rejected. An error thrown by
   `onEvent` is logged.
+- Once a media playlist is loaded on the page, the main player is the hls.js one and the workers only have the small
+  picture-by-picture player: their events are left out (`workerEvents`), or its stall would reload the main player.
+  The small player's own playlists are still filtered, but the mirror does not run.
 - On the page every hls.js player shares one hook, so a master playlist of another channel ends the break in progress only
   if the page can be showing that channel (`showsChannel`): a preview does not. There is no `terminate()` to end a break
   whose player is gone: the hook's stall watchdog does it, after about 32 s.

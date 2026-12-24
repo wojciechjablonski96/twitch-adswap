@@ -28,6 +28,12 @@ export interface PagePlaylistsOptions {
 export interface PagePlaylists {
     /** Gives the hook the page's GQL headers, once it is installed. */
     sendHeaders(headers: GqlHeaders): void;
+    /**
+     * `onEvent` for the events of the workers. They are left out once the main player loads its media playlists on the
+     * page: the workers then only have the small picture-by-picture player, and the page would take its stall for the
+     * main player's and reload that one.
+     */
+    workerEvents(onEvent: (event: WorkerEvent) => void): (event: WorkerEvent) => void;
 }
 
 const PLAYLIST_RE = /\.m3u8(?:[?#]|\s*$)/;
@@ -60,6 +66,7 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
     const listeners: ((event: MessageEvent) => void)[] = [];
     let tried = false;
     let scope: WorkerScope | null = null;
+    let playsOnPage = false;
 
     function sendHeaders(headers: GqlHeaders): void {
         const data: HeadersMessage = { __adswap: 'headers', headers };
@@ -100,6 +107,8 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
             // never break the site
         }
         if (!scope || !PLAYLIST_RE.test(url)) return pageFetch.call(this, input, init);
+        // A master alone can be a prefetch for the player of a worker.
+        if (!LIVE_MASTER_RE.test(url)) playsOnPage = true;
         return scope.fetch(input, init).then((res) => {
             // The hook can answer long after hls.js gave up: reject then, as the browser's fetch does.
             init?.signal?.throwIfAborted();
@@ -107,5 +116,10 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
         });
     } as typeof fetch;
 
-    return { sendHeaders };
+    const workerEvents = (pass: (event: WorkerEvent) => void) => (event: WorkerEvent) => {
+        if (playsOnPage) log('event of the small player left out:', event.__adswap);
+        else pass(event);
+    };
+
+    return { sendHeaders, workerEvents };
 }

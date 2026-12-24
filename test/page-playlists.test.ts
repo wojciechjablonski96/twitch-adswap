@@ -42,7 +42,7 @@ describe('hookPagePlaylists', () => {
             ...options,
         });
         const text = async (url: string) => (await win.fetch(url)).text();
-        return { win, twitch, events, logs, calls, text, getHeaders, installs: () => installs };
+        return { hook, win, twitch, events, logs, calls, text, getHeaders, installs: () => installs };
     }
 
     test('swaps the ads of a player that loads its playlists on the page', async () => {
@@ -159,6 +159,21 @@ describe('hookPagePlaylists', () => {
         await text(MAIN_MEDIA_URL);
         await text(USHER_URL.replace('somechannel', 'next'));
         assert.deepEqual(events.at(-1), { __adswap: 'ad-end', channel: 'somechannel' });
+    });
+
+    test("a worker's events are left out once the main player loads its playlists on the page", async () => {
+        const { hook, text } = setup();
+        const passed: WorkerEvent[] = [];
+        const fromWorker = hook.workerEvents((event) => passed.push(event));
+        const stall: WorkerEvent = { __adswap: 'reload-player', channel: 'somechannel', stalledSince: 1 };
+        fromWorker(stall);
+        // A master alone can be a prefetch for the player of a worker.
+        await text(USHER_URL);
+        fromWorker(stall);
+        assert.equal(passed.length, 2);
+        await text(MAIN_MEDIA_URL);
+        fromWorker(stall);
+        assert.equal(passed.length, 2);
     });
 
     test('a playlist request the player gave up on is rejected, as by fetch', async () => {
