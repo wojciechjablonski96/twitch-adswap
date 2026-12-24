@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import { DEFAULT_CONFIG } from '../src/config.ts';
 import type { WorkerEvent } from '../src/messages.ts';
 import { captureGqlHeaders } from '../src/page/gql-headers.ts';
-import { hookPagePlaylists, type PagePlaylistsOptions } from '../src/page/page-playlists.ts';
+import { hookPagePlaylists, PAGE_PLAYER_MS, type PagePlaylistsOptions } from '../src/page/page-playlists.ts';
 import { installWorkerHook } from '../src/worker/hook.ts';
 import { AD_PLAYLIST, CLEAN_PLAYLIST, fakeScope, MAIN_MEDIA_URL, USHER_URL, type FakeTwitch } from './fixtures.ts';
 
@@ -42,7 +42,7 @@ describe('hookPagePlaylists', () => {
             ...options,
         });
         const text = async (url: string) => (await win.fetch(url)).text();
-        return { win, twitch, events, logs, calls, text, getHeaders, installs: () => installs };
+        return { hook, win, twitch, events, logs, calls, text, getHeaders, installs: () => installs };
     }
 
     test('swaps the ads of a player that loads its playlists on the page', async () => {
@@ -159,6 +159,59 @@ describe('hookPagePlaylists', () => {
         await text(MAIN_MEDIA_URL);
         await text(USHER_URL.replace('somechannel', 'next'));
         assert.deepEqual(events.at(-1), { __adswap: 'ad-end', channel: 'somechannel' });
+    });
+
+    test("a worker's events are left out once the main player loads its playlists on the page", async () => {
+        const { hook, text } = setup();
+        const passed: WorkerEvent[] = [];
+        const fromWorker = hook.workerEvents((event) => passed.push(event));
+        const stall: WorkerEvent = { __adswap: 'reload-player', channel: 'somechannel', stalledSince: 1 };
+        fromWorker(stall);
+        // A master alone can be a prefetch for the player of a worker.
+        await text(USHER_URL);
+        fromWorker(stall);
+        assert.equal(passed.length, 2);
+        await text(MAIN_MEDIA_URL);
+        fromWorker(stall);
+        assert.equal(passed.length, 2);
+    });
+
+    test('a playlist that is not of a live on the page leaves the events of the workers alone', async () => {
+        const { hook, text } = setup();
+        const passed: WorkerEvent[] = [];
+        await text(USHER_URL);
+        await text('https://usher.ttvnw.net/vod/123.m3u8');
+        await text('https://weaver/other.m3u8');
+        hook.workerEvents((event) => passed.push(event))({ __adswap: 'ad-start', channel: 'somechannel' });
+        assert.equal(passed.length, 1);
+    });
+
+    test('the events of the workers are back when the page stops loading the live', async () => {
+        let now = 0;
+        const { hook, text } = setup({}, installWorkerHook, { now: () => now });
+        const passed: WorkerEvent[] = [];
+        const fromWorker = hook.workerEvents((event) => passed.push(event));
+        await text(USHER_URL);
+        await text(MAIN_MEDIA_URL);
+        now = PAGE_PLAYER_MS;
+        fromWorker({ __adswap: 'ad-start', channel: 'somechannel' });
+        assert.equal(passed.length, 0);
+        now++;
+        fromWorker({ __adswap: 'ad-start', channel: 'somechannel' });
+        assert.equal(passed.length, 1);
+    });
+
+    test("the end of a worker's break is passed on if its start was, and only then", async () => {
+        const { hook, text } = setup();
+        const passed: WorkerEvent[] = [];
+        const fromWorker = hook.workerEvents((event) => passed.push(event));
+        fromWorker({ __adswap: 'ad-start', channel: 'somechannel' });
+        await text(USHER_URL);
+        await text(MAIN_MEDIA_URL);
+        fromWorker({ __adswap: 'ad-end', channel: 'other' });
+        fromWorker({ __adswap: 'ad-end', channel: 'somechannel' });
+        fromWorker({ __adswap: 'ad-end', channel: 'somechannel' });
+        assert.deepEqual(passed.slice(1), [{ __adswap: 'ad-end', channel: 'somechannel' }]);
     });
 
     test('a playlist request the player gave up on is rejected, as by fetch', async () => {

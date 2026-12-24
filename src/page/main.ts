@@ -119,13 +119,6 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         if (hidePreroll !== null) hidePrerollUi(hidePreroll);
     };
 
-    workerHook = hookWorkerConstructor(globalThis, {
-        config,
-        workerCode: __WORKER_CODE__,
-        getHeaders,
-        log,
-        onEvent,
-    });
     pagePlaylists = guarded(
         log,
         'page playlists',
@@ -141,4 +134,11 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
             }),
         null,
     );
+    workerHook = hookWorkerConstructor(globalThis, {
+        config,
+        workerCode: __WORKER_CODE__,
+        getHeaders,
+        log,
+        onEvent: pagePlaylists?.workerEvents(onEvent) ?? onEvent,
+    });
 }
