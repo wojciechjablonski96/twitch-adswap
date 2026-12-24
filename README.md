@@ -370,7 +370,7 @@ an ad cut short, to recover a stalled player, or to leave a lower-quality backup
   again with a made-up `X-Device-Id`, then with the session headers), `https://usher.ttvnw.net` (backup master
   playlists), the selected backup media playlist URL, and the media playlists of the channel's other players.
 - DOM banner on the video player and console logging. While an ad-free stream plays in place of an ad, a `<style>`
-  element hides Twitch's own ad notice, its countdown and the ad's "Learn more" button. Another `<style>`, always on,
+  element hides Twitch's own ad notice, its countdown, the ad's "Learn more" button and the "Ad ⓘ" one. Another `<style>`, always on,
   hides Twitch's display ads on the player, such as the Turbo upsell band under the video. Separate ad `<video>` elements are hidden (inline
   `display: none`), muted and paused, and marked with `data-adswap-ad-video`. After a pre-roll cut short, a second
   `<style>` (`TWITCH_PREROLL_UI_CSS`) hides Twitch's pre-roll UI until the next break. During a pre-roll left in with a
