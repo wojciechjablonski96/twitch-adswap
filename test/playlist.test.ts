@@ -297,13 +297,13 @@ describe('renumber', () => {
         test('a backup numbered on its own too', () => {
             const track = createSequenceTrack();
             renumber(dated('own', 100, 10, 20), track);
-            assert.equal(sequenceOf(renumber(dated('backup', 7, 12, 22), track)), 101); // 22 s is 106
+            assert.equal(sequenceOf(renumber(dated('backup', 7, 10, 20), track)), 100); // 20 s is 105 again
         });
 
         test('not when the player would wait too long, or miss the live, for it', () => {
             for (const [from, to] of [
-                [4, 14],
-                [20, 34],
+                [4, 16], // 2 segments before the last one served
+                [20, 30], // 5 after it
             ] as const) {
                 const track = createSequenceTrack();
                 renumber(dated('own', 100, 10, 20), track);
@@ -311,6 +311,19 @@ describe('renumber', () => {
                 renumber(backup, track);
                 assert.equal(track.end, 106, `${from} to ${to} s`);
             }
+        });
+
+        test('up to 4 segments after the last one served', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track);
+            renumber(dated('backup', 7, 18, 28), track);
+            assert.equal(track.end, 109);
+        });
+
+        test('never below 0', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 0, 18, 20), track); // 20 s is 1
+            assert.equal(renumber(dated('backup', 50, 10, 22), track), dated('backup', 0, 18, 22));
         });
 
         test('never on an ad: it has the date of the live it covers', () => {
