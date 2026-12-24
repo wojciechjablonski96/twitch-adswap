@@ -264,18 +264,29 @@ export function lastProgramTime(text: string): number | null {
     return null;
 }
 
+const DATE_TAG = '#EXT-X-PROGRAM-DATE-TIME:';
+
 /** The numbering of the segments one player was served, kept by `renumber`. */
 export interface SequenceTrack {
     /** The number served for each segment URL (the latest ones only). */
     seen: Map<string, number>;
+    /** The number served for each live segment, by its `#EXT-X-PROGRAM-DATE-TIME` (the latest ones only). */
+    dates: Map<number, number>;
     /** The highest number served, or null before the first playlist. */
     end: number | null;
 }
 
 const TRACKED_SEGMENTS = 200;
 
+/**
+ * How many segments a new source lined up by date may end before the last one served (the player waits for the next),
+ * or after it (the player gets those it missed). Past that, its last segment comes right after the last one served.
+ */
+const MAX_SEGMENTS_BEHIND = 1;
+const MAX_SEGMENTS_AHEAD = 4;
+
 export function createSequenceTrack(): SequenceTrack {
-    return { seen: new Map(), end: null };
+    return { seen: new Map(), dates: new Map(), end: null };
 }
 
 /**
@@ -283,8 +294,10 @@ export function createSequenceTrack(): SequenceTrack {
  * whichever playlist it comes from: its own, a backup's or another player's, each numbered on its own. A player
  * takes a segment with a lower number than one it already has for an old one: served a playlist numbered lower than
  * the previous one, it waits, stalled, for numbers it will never get. A segment served before keeps its number; in a
- * playlist with none of them (a new source), the last segment comes right after the last one served, and the older
- * ones of the new source are left behind it. Numbers cannot be negative: after a playlist that started at 0 (a
+ * playlist with none of them (a new source, or another quality of the same one), a live segment of a date served before
+ * gets the number that date had, so nothing is played twice or skipped. If no date matches, or the player would wait too
+ * long or fall behind the live, the last segment comes right after the last one served, and the older ones of the new
+ * source are left behind it. Numbers cannot be negative: after a playlist that started at 0 (a
  * pre-roll does, with a few segments), the oldest segments of a longer new source are left out.
  */
 export function renumber(text: string, track: SequenceTrack): string {
@@ -294,10 +307,18 @@ export function renumber(text: string, track: SequenceTrack): string {
     const first = Number.parseInt(lines[header]!.slice('#EXT-X-MEDIA-SEQUENCE:'.length), 10);
     if (!Number.isFinite(first)) return text;
     const segments: string[] = [];
+    /** The date of each live segment. An ad has the date of the live it covers: null. */
+    const dates: (number | null)[] = [];
+    let date: number | null = null;
     for (let i = 0; i < lines.length - 1; i++) {
-        if (!lines[i]!.startsWith('#EXTINF')) continue;
+        const line = lines[i]!;
+        if (line.startsWith(DATE_TAG)) date = Date.parse(line.slice(DATE_TAG.length).trim()) || null;
+        if (!line.startsWith('#EXTINF')) continue;
         const url = segmentUrlIndex(lines, i);
-        if (url !== -1) segments.push(lines[url]!.trim());
+        if (url === -1) continue;
+        segments.push(lines[url]!.trim());
+        dates.push(line.includes(',live') ? date : null);
+        date = null;
     }
     if (segments.length === 0) return text;
 
@@ -305,22 +326,43 @@ export function renumber(text: string, track: SequenceTrack): string {
     let start: number;
     if (known !== -1) start = track.seen.get(segments[known]!)! - known;
     else if (track.end === null) start = first;
-    else start = track.end + 1 - (segments.length - 1);
+    else start = startByDate(dates, track, track.end) ?? track.end + 1 - (segments.length - 1);
 
     const dropped = Math.max(0, -start);
     segments.slice(dropped).forEach((url, i) => {
         track.seen.delete(url);
         track.seen.set(url, start + dropped + i);
+        const at = dates[dropped + i];
+        if (at == null) return;
+        track.dates.delete(at);
+        track.dates.set(at, start + dropped + i);
     });
-    for (const url of track.seen.keys()) {
-        if (track.seen.size <= TRACKED_SEGMENTS) break;
-        track.seen.delete(url);
-    }
+    keepNewest(track.seen);
+    keepNewest(track.dates);
     track.end = Math.max(track.end ?? -Infinity, start + segments.length - 1);
 
     if (start === first) return text;
     lines[header] = `#EXT-X-MEDIA-SEQUENCE:${start + dropped}`;
     return dropFirstSegments(lines, dropped).join('\n');
+}
+
+/** The number of the first segment of a new source, from the last date it shares with the segments served, or null. */
+function startByDate(dates: readonly (number | null)[], track: SequenceTrack, end: number): number | null {
+    for (let i = dates.length - 1; i >= 0; i--) {
+        const served = dates[i] == null ? undefined : track.dates.get(dates[i]!);
+        if (served === undefined) continue;
+        const start = served - i;
+        const ahead = start + dates.length - 1 - end;
+        return ahead >= -MAX_SEGMENTS_BEHIND && ahead <= MAX_SEGMENTS_AHEAD ? start : null;
+    }
+    return null;
+}
+
+function keepNewest(numbers: Map<unknown, number>): void {
+    for (const key of numbers.keys()) {
+        if (numbers.size <= TRACKED_SEGMENTS) break;
+        numbers.delete(key);
+    }
 }
 
 /** `lines` without the first `count` segments: their `#EXTINF` to URL lines, and the date right before them. */
