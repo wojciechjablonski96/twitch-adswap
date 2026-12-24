@@ -23,18 +23,22 @@ export interface PagePlaylistsOptions {
     log: Logger;
     /** Defaults to the page's; tests pass fakes. */
     timers?: Pick<WorkerScope, 'setTimeout' | 'clearTimeout'>;
+    now?: () => number;
 }
 
 export interface PagePlaylists {
     /** Gives the hook the page's GQL headers, once it is installed. */
     sendHeaders(headers: GqlHeaders): void;
     /**
-     * `onEvent` for the events of the workers. They are left out once the main player loads its media playlists on the
+     * `onEvent` for the events of the workers. They are left out while the main player loads its media playlists on the
      * page: the workers then only have the small picture-by-picture player, and the page would take its stall for the
-     * main player's and reload that one.
+     * main player's and reload that one. The end of a break whose start was passed on is never left out.
      */
     workerEvents(onEvent: (event: WorkerEvent) => void): (event: WorkerEvent) => void;
 }
+
+/** The main player is the page's as long as the page loaded a live's media playlist this recently: every 2 s or so. */
+export const PAGE_PLAYER_MS = 30_000;
 
 const PLAYLIST_RE = /\.m3u8(?:[?#]|\s*$)/;
 const LIVE_MASTER_RE = /^https:\/\/usher\.ttvnw\.net\/api\/(?:v2\/)?channel\/hls\//;
@@ -66,11 +70,24 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
     const listeners: ((event: MessageEvent) => void)[] = [];
     let tried = false;
     let scope: WorkerScope | null = null;
-    let playsOnPage = false;
+    const now = options.now ?? Date.now;
+    /** The media playlists of the lives whose master the page loaded. */
+    const liveMedia = new Set<string>();
+    let lastLiveMedia = -Infinity;
 
     function sendHeaders(headers: GqlHeaders): void {
         const data: HeadersMessage = { __adswap: 'headers', headers };
         for (const listener of listeners) listener({ data, stopImmediatePropagation: () => {} } as MessageEvent);
+    }
+
+    async function rememberLive(master: Response): Promise<void> {
+        try {
+            for (const line of (await master.text()).split('\n')) {
+                if (line.trim() && !line.startsWith('#')) liveMedia.add(line.trim());
+            }
+        } catch {
+            // The player reads the same answer, and reports it.
+        }
     }
 
     function start(): void {
@@ -108,18 +125,29 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
         }
         if (!scope || !PLAYLIST_RE.test(url)) return pageFetch.call(this, input, init);
         // A master alone can be a prefetch for the player of a worker.
-        if (!LIVE_MASTER_RE.test(url)) playsOnPage = true;
-        return scope.fetch(input, init).then((res) => {
+        if (liveMedia.has(url.trim())) lastLiveMedia = now();
+        const isMaster = LIVE_MASTER_RE.test(url);
+        return scope.fetch(input, init).then(async (res) => {
             // The hook can answer long after hls.js gave up: reject then, as the browser's fetch does.
             init?.signal?.throwIfAborted();
+            if (isMaster && res.ok) await rememberLive(res.clone());
             return withUrl(res, url.trim());
         });
     } as typeof fetch;
 
-    const workerEvents = (pass: (event: WorkerEvent) => void) => (event: WorkerEvent) => {
-        if (playsOnPage) log('event of the small player left out:', event.__adswap);
-        else pass(event);
-    };
+    function workerEvents(pass: (event: WorkerEvent) => void): (event: WorkerEvent) => void {
+        const breaks = new Set<string>();
+        return (event) => {
+            const { __adswap: type, channel } = event;
+            const endsShownBreak = type === 'ad-end' && breaks.delete(channel);
+            if (!endsShownBreak && now() - lastLiveMedia <= PAGE_PLAYER_MS) {
+                log('event of the small player left out:', type);
+                return;
+            }
+            if (type !== 'ad-end' && type !== 'reload-player' && type !== 'ad-free-player') breaks.add(channel);
+            pass(event);
+        };
+    }
 
     return { sendHeaders, workerEvents };
 }
