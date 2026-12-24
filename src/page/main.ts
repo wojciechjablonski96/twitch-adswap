@@ -2,6 +2,8 @@
 
 import { captureFlagSet, debugFlagSet, DEFAULT_CONFIG, prerollSwapOn } from '../config.ts';
 import { createLogger, guarded, logTime } from '../log.ts';
+import type { WorkerEvent } from '../messages.ts';
+import { installWorkerHook } from '../worker/hook.ts';
 import {
     bannerText,
     createBanner,
@@ -12,6 +14,7 @@ import {
     TWITCH_PREROLL_UI_CSS,
 } from './banner.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
+import { hookPagePlaylists, type PagePlaylists } from './page-playlists.ts';
 import { createPbypMirror, PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
 import { createInputLog, handleReloadRequest, type ReloadPage } from './player.ts';
 import { hideSeparateVideoAds } from './video-ads.ts';
@@ -83,36 +86,58 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     };
 
     let workerHook: WorkerHook | null = null;
+    let pagePlaylists: PagePlaylists | null = null;
+    const twitchFetch = globalThis.fetch.bind(globalThis);
     const getHeaders = guarded(
         log,
         'GQL header capture',
-        () => captureGqlHeaders(globalThis, (headers) => workerHook?.broadcastHeaders(headers)),
+        () =>
+            captureGqlHeaders(globalThis, (headers) => {
+                workerHook?.broadcastHeaders(headers);
+                pagePlaylists?.sendHeaders(headers);
+            }),
         () => ({}),
     );
+
+    const onEvent = (event: WorkerEvent): void => {
+        mirrorPbyp(event);
+        if (event.__adswap === 'ad-free-player') return;
+        if (event.__adswap === 'reload-player') {
+            handleReloadRequest(event, reloadPage);
+            return;
+        }
+        if (event.__adswap === 'ad-start') {
+            adBreaks++;
+            console.info(`[AdSwap v${__VERSION__}]`, logTime(), 'ad detected on', event.channel);
+        }
+        if (event.__adswap === 'ad-end') console.info('[AdSwap]', logTime(), 'ad break over on', event.channel);
+        showBanner(bannerText(event));
+        const hide = hidesTwitchAdUi(event);
+        if (hide !== null) hideTwitchAdUi(hide);
+        const hidePreroll = hidesPrerollUi(event);
+        if (hidePreroll) log("pre-roll cut short: Twitch's ad UI hidden until the next break");
+        if (hidePreroll !== null) hidePrerollUi(hidePreroll);
+    };
 
     workerHook = hookWorkerConstructor(globalThis, {
         config,
         workerCode: __WORKER_CODE__,
         getHeaders,
         log,
-        onEvent(event) {
-            mirrorPbyp(event);
-            if (event.__adswap === 'ad-free-player') return;
-            if (event.__adswap === 'reload-player') {
-                handleReloadRequest(event, reloadPage);
-                return;
-            }
-            if (event.__adswap === 'ad-start') {
-                adBreaks++;
-                console.info(`[AdSwap v${__VERSION__}]`, logTime(), 'ad detected on', event.channel);
-            }
-            if (event.__adswap === 'ad-end') console.info('[AdSwap]', logTime(), 'ad break over on', event.channel);
-            showBanner(bannerText(event));
-            const hide = hidesTwitchAdUi(event);
-            if (hide !== null) hideTwitchAdUi(hide);
-            const hidePreroll = hidesPrerollUi(event);
-            if (hidePreroll) log("pre-roll cut short: Twitch's ad UI hidden until the next break");
-            if (hidePreroll !== null) hidePrerollUi(hidePreroll);
-        },
+        onEvent,
     });
+    pagePlaylists = guarded(
+        log,
+        'page playlists',
+        () =>
+            hookPagePlaylists(globalThis, {
+                config,
+                install: installWorkerHook,
+                twitchFetch,
+                getHeaders,
+                onEvent,
+                log,
+            }),
+        null,
+    );
 }

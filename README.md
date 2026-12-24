@@ -325,7 +325,8 @@ AdSwap is two esbuild bundles built from `src/` by `scripts/build.ts`. The page 
 config global (`__ADSWAP_CONFIG__`) and the worker bundle (`src/worker/`) to the worker source. In the worker, a `fetch`
 hook watches HLS playlists and, during ad breaks, swaps in an ad-free backup playlist (or another player's ad-free
 playlist), else strips the ad segments, holds the player on its last live segment, or leaves the ad in. The two sides
-talk only through `postMessage` messages tagged with `__adswap`: the page sends captured GQL headers, the worker sends
+talk only through `postMessage` messages tagged with `__adswap` (Twitch's hls.js player has no such worker: the same
+hook then runs on the page): the page sends captured GQL headers, the worker sends
 ad-break events, its debug log lines (`log`) and, with `capture` on, the playlists around each break (`capture`), and
 asks the page to reload Twitch's player (`reload-player`) when the stream changes codec, to clear Twitch's ad UI after
 an ad cut short, to recover a stalled player, or to leave a lower-quality backup after the break. The shared types and the protocol are in `src/config.ts`, `src/log.ts` and `src/messages.ts`.
@@ -339,8 +340,9 @@ an ad cut short, to recover a stalled player, or to leave a lower-quality backup
 - `src/page`: [`./src/page/README.md`](./src/page/README.md) - page entry point, `hookWorkerConstructor`,
   `captureGqlHeaders`, `reloadPlayer`, the ad-break banner, separate video ads
   ([`./src/page/video-ads.ts`](./src/page/video-ads.ts)), the picture-by-picture mirror
-  ([`./src/page/pbyp-mirror.ts`](./src/page/pbyp-mirror.ts)) and playlist capture
-  ([`./src/page/capture.ts`](./src/page/capture.ts)).
+  ([`./src/page/pbyp-mirror.ts`](./src/page/pbyp-mirror.ts)) playlist capture
+  ([`./src/page/capture.ts`](./src/page/capture.ts)) and the playlists of the hls.js player
+  ([`./src/page/page-playlists.ts`](./src/page/page-playlists.ts)).
 - `src/worker`: [`./src/worker/README.md`](./src/worker/README.md) - worker entry point, `installWorkerHook`,
   `createBackupFinder`, and pure HLS playlist helpers.
 - `scripts`: [`./scripts/README.md`](./scripts/README.md) - `build.ts` (bundling, userscript, uBO resource and
@@ -351,7 +353,7 @@ an ad cut short, to recover a stalled player, or to leave a lower-quality backup
 ## Global Invariants
 
 - The page code installs once, only on `twitch.tv` hosts, and patches only workers created from a Twitch `blob:` URL.
-  In the worker, only live-channel master playlists (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) and their media
+  In the worker, or on the page for Twitch's hls.js player, only live-channel master playlists (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) and their media
   playlists are intercepted; every other request passes through unchanged.
 - Every page-worker message carries a string `__adswap` field and is stopped with `stopImmediatePropagation()` before
   Twitch's listeners see it.

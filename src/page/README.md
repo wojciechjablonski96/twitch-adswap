@@ -33,6 +33,11 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     config, then concatenates the worker code and the original worker source.
   - `hookWorkerConstructor(win, options): WorkerHook`: replaces `win.Worker` with a subclass that patches Twitch
     player workers.
+  - `takeWorkerMessage(data): WorkerEvent | null`: records a `log` line or a `capture` playlist, and returns the
+    message if it is an event. Shared with `page-playlists.ts`.
+- `page-playlists.ts`: `hookPagePlaylists(win, options): PagePlaylists`: runs the worker's fetch hook
+  (`installWorkerHook`) on the page, for Twitch's hls.js player (its flag `hlsjs_playback_adapter`), which loads its
+  playlists with the page's `fetch` and not in a worker. `sendHeaders(headers)` gives the hook the GQL headers.
 - `capture.ts`: `recordCapture(playlist: CapturedPlaylist)` adds a playlist the worker captured (`config.capture`) to
   `globalThis.__adswapCapture`, which keeps the newest `MAX_KEPT_CAPTURES` (240) from every worker.
   `isCapturedPlaylist(data)` checks the shape of what the worker sent. `worker-hook.ts` records each `capture` message
@@ -167,6 +172,11 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   workers whenever they change. Workers whose `postMessage` throws, or that are terminated, are dropped from the set.
 - The `fetch` wrapper in `captureGqlHeaders` never throws into the site: header capture errors are swallowed and the
   original `fetch` is always called with the same `this`, input and init.
+- `hookPagePlaylists` installs the worker's hook once, at the first live master playlist the page asks for itself; until
+  then every request goes on as it was. After it, only `.m3u8` requests go through the hook. A failed install is logged,
+  not tried again, and leaves the page's `fetch` in charge. The hook's own requests use the `fetch` from before
+  `captureGqlHeaders`, or the made-up device of a backup token would be taken for the viewer's. A `Response` the hook
+  made gets the URL it was asked for: hls.js reads it.
 - With `config.showBanner` false, no banner is shown. Twitch's ad notice, its display ads and the picture-by-picture
   mirror are handled whatever `showBanner` is, and so are separate ad videos.
 - `reloadPlayer` never throws: it returns false when the root, player or state cannot be found, when the player is
@@ -175,7 +185,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 ## Side Effects
 
-- Replaces `globalThis.Worker` (non-configurable) and wraps `globalThis.fetch`. Sets
+- Replaces `globalThis.Worker` (non-configurable) and wraps `globalThis.fetch` twice (`gql-headers.ts`,
+  `page-playlists.ts`). Sets
   `globalThis.__twitchAdSwapInstalled`.
 - Capture-phase passive `pointerdown` and `keydown` listeners on `document`, to tell a pause by the user from a
   stalled player (`main.ts`).
