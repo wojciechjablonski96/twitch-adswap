@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.9.5](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.4...v1.9.5) (2026-12-24)
+
+
+### Bug Fixes
+
+* block ads in Twitch's hls.js player ([#155](https://github.com/wojciechjablonski96/twitch-adswap/issues/155)) ([423ed5a](https://github.com/wojciechjablonski96/twitch-adswap/commit/423ed5a1e74ed0648ded88bafee8cef2badbdb48))
+* do not reload the hls.js player when the small player stops ([#158](https://github.com/wojciechjablonski96/twitch-adswap/issues/158)) ([97ddc71](https://github.com/wojciechjablonski96/twitch-adswap/commit/97ddc71f068c4a9d62ddf89e419fe69e6e19d684))
+* hide Twitch's new "Ad" button while the ad is blocked ([#154](https://github.com/wojciechjablonski96/twitch-adswap/issues/154)) ([a3595c6](https://github.com/wojciechjablonski96/twitch-adswap/commit/a3595c65e091f7a73c74608f6d8d820f9970673d))
+
 ## [1.9.4](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.3...v1.9.4) (2026-12-23)
 
 
