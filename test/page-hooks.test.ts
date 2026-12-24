@@ -90,8 +90,14 @@ describe('hookWorkerConstructor', () => {
         realXhr = (globalThis as Record<string, unknown>).XMLHttpRequest;
         (globalThis as Record<string, unknown>).XMLHttpRequest = class {
             responseText = '';
+            mimeType = '';
             open() {}
+            overrideMimeType(type: string) {
+                this.mimeType = type;
+            }
             send() {
+                // Firefox parses an answer with no type as XML, and reports an error in the console.
+                assert.match(this.mimeType, /^text\/plain/);
                 if (xhrFails) throw new Error('blob revoked');
                 this.responseText = '/* twitch worker */';
             }

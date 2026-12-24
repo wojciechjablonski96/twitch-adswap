@@ -47,6 +47,8 @@ export function buildWorkerSource(config: Config, workerCode: string, originalSo
 function readBlobSync(url: string): string {
     const xhr = new XMLHttpRequest();
     xhr.open('GET', url, false);
+    // The blob has no type: Firefox would parse it as XML and report an error in the console.
+    xhr.overrideMimeType('text/plain; charset=utf-8');
     xhr.send();
     return xhr.responseText;
 }
