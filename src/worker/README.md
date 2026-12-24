@@ -20,7 +20,7 @@ source and sets the configuration global before it runs.
     `MAX_HOLD_MS` (10 s), `BYSTANDER_REFRESHES` (6), `MAX_MASTERS` (4), `GONE_MS` (30 min), `HEVC_RESTORE_MS`
     (2 min), `PRE_ROLL_WINDOW_MS` (60 s), `PROBE_MS` (10 s), `SEARCH_RETRY_MS` (3 s), `NEW_SESSIONS_MS` (60 s),
     `MAX_HEVC_RESTORES` (3), `RELOAD_RETRY_MS` (10 s), `MAX_RELOAD_ASKS` (3).
-  - `installWorkerHook(scope: WorkerScope, config: Config): void`: replaces `scope.fetch`, registers a `message`
+  - `installWorkerHook(scope: WorkerScope, config: Config, takesOver = () => true): void`: replaces `scope.fetch`, registers a `message`
     listener for page messages, and posts `WorkerEvent`s to the page.
 - `backup.ts`:
   - `interface StreamInfo { channel; masterUrl; variants; backupVariants; lastGoodPlayer; inAd }`: per-stream state.
@@ -208,7 +208,7 @@ source and sets the configuration global before it runs.
   `picture-by-picture` or unknown: not a main player just reloaded) is ad-free changes (`ChannelState.adFreePlayer`, false at
   the start of each break): the page shows the small picture-by-picture player only while it has no ad. No `ad-stripped` is emitted outside a break: the ads of a backup that a player
   stays on after the break are stripped silently, since no `ad-end` would follow. A master playlist of another channel also ends every
-  break in progress on the other channels (the player moved away, so their playlists are no longer fetched): `ad-end`
+  break in progress on the other channels (the player moved away, so their playlists are no longer fetched; on the page, only if `takesOver(channel)`): `ad-end`
   is sent for each, and their `inAd`, `backupVariants`, `swappedPlayer` and `useAvcMaster` are cleared, with no
   `reload-player`. Their `breakEndedAt` is set, as at every end of a break. It also stops the stall watchdog of every
   other channel.

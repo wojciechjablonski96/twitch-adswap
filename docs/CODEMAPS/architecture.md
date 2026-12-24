@@ -18,14 +18,15 @@ src/page/main.ts                             src/worker/main.ts
 ## Import Graph
 
 ```
-page/main    -> config log banner gql-headers pbyp-mirror player video-ads worker-hook
+page/main    -> config log messages banner gql-headers page-playlists pbyp-mirror player video-ads worker-hook worker/hook
 page/worker-hook -> config log messages capture      page/video-ads -> log pbyp-mirror
 worker/main  -> config messages hook                 worker/hook   -> config log messages backup capture playlist
 worker/backup -> config log messages playlist        scripts/canary -> config worker/backup worker/playlist
 scripts/dev  -> build -> icon zip
 ```
 
-`src/page` and `src/worker` never import each other. They share `src/config.ts`, `src/log.ts`, `src/messages.ts`.
+`src/page/main.ts` also imports `worker/hook`, to run it on the page for Twitch's hls.js player. `src/worker` never
+imports `src/page`. They share `src/config.ts`, `src/log.ts`, `src/messages.ts`.
 
 ## Build (`scripts/build.ts`)
 
@@ -45,6 +46,7 @@ Editions: release, `--dev` (debug on), `--beta <n>` (version `<version>.<n>`).
 | `worker/playlist.ts`                               | `playlist.test.ts`                   |
 | `worker/capture.ts`, `page/capture.ts`             | `capture.test.ts`                    |
 | `page/worker-hook.ts`, `page/gql-headers.ts`       | `page-hooks.test.ts`, `page.test.ts` |
+| `page/page-playlists.ts`                           | `page-playlists.test.ts`             |
 | `page/banner.ts`, `log.ts`                         | `page.test.ts`                       |
 | `page/player.ts`, `pbyp-mirror.ts`, `video-ads.ts` | same name `.test.ts`                 |
 | `scripts/{build,canary,icon,zip}.ts`               | same name `.test.ts`                 |

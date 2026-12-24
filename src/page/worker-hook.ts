@@ -51,6 +51,18 @@ function readBlobSync(url: string): string {
     return xhr.responseText;
 }
 
+/**
+ * Handles one message of the worker's hook: a debug log line or a captured playlist is recorded on the page, and an
+ * event is returned for the caller to pass on. Null for any other message.
+ */
+export function takeWorkerMessage(data: unknown): WorkerEvent | null {
+    if (!isAdSwapMessage(data)) return null;
+    const { line, playlist } = data as { line?: unknown; playlist?: unknown };
+    if (data.__adswap === 'log' && typeof line === 'string') recordLogLine(line);
+    if (data.__adswap === 'capture' && isCapturedPlaylist(playlist)) recordCapture(playlist);
+    return isWorkerEvent(data) ? data : null;
+}
+
 export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, options: WorkerHookOptions): WorkerHook {
     const { config, workerCode, getHeaders, onEvent, log } = options;
     const later = options.later ?? ((run: () => void, ms: number) => void setTimeout(run, ms));
@@ -95,16 +107,13 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
             this.addEventListener('message', (event) => {
                 if (!isAdSwapMessage(event.data)) return;
                 event.stopImmediatePropagation();
-                const { line } = event.data as { line?: unknown };
-                if (event.data.__adswap === 'log' && typeof line === 'string') recordLogLine(line);
-                const { playlist } = event.data as { playlist?: unknown };
-                if (event.data.__adswap === 'capture' && isCapturedPlaylist(playlist)) recordCapture(playlist);
-                if (!isWorkerEvent(event.data)) return;
-                if (event.data.__adswap === 'ad-end') this.#inAd.delete(event.data.channel);
-                else if (event.data.__adswap !== 'reload-player' && event.data.__adswap !== 'ad-free-player') {
-                    this.#inAd.add(event.data.channel);
+                const taken = takeWorkerMessage(event.data);
+                if (!taken) return;
+                if (taken.__adswap === 'ad-end') this.#inAd.delete(taken.channel);
+                else if (taken.__adswap !== 'reload-player' && taken.__adswap !== 'ad-free-player') {
+                    this.#inAd.add(taken.channel);
                 }
-                emit(event.data);
+                emit(taken);
             });
             const headers = getHeaders();
             if (Object.keys(headers).length) this.postMessage(headersMessage(headers));

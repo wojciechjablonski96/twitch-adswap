@@ -21,6 +21,12 @@ new Worker(blob: URL of twitch.tv) -> readBlobSync -> buildWorkerSource (config 
 terminate() mid-break -> ad-end, unless another live worker still has that break
 ```
 
+## hls.js Player (`page-playlists.ts`)
+
+```
+page fetch of a live master -> installWorkerHook on the page, once -> .m3u8 requests go through it -> same onEvent
+```
+
 ## Event -> Effect
 
 | Event            | Banner       | Twitch's ad notice | Pre-roll UI          | Mirror          |
