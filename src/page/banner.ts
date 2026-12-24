@@ -44,11 +44,13 @@ export function createBanner(doc: Document): (text: string | null) => void {
 /**
  * Twitch's own ad notice on the player ("… right after this ad break") with its countdown, and the ad's "Learn more"
  * button. That button has no name but its translated label: it is the lone button of a block that follows the one with
- * the notice in the player's overlay.
+ * the notice in the player's overlay. Nor has the "Ad ⓘ" button at the top right of the video: it is the lone button of
+ * a block that follows the notice's, under the same parent.
  */
 export const TWITCH_AD_UI_CSS =
     'div:has(> [data-a-target="video-ad-label"]), [data-a-target="video-ad-label"], ' +
     '[data-a-target="video-ad-countdown"], ' +
+    'div:has(> [data-a-target="video-ad-label"]) ~ div:has(> button:only-child), ' +
     '.video-player__overlay > :has([data-a-target="video-ad-label"]) ~ :has(> div:only-child > button:only-child) ' +
     '{ display: none !important; }';
 

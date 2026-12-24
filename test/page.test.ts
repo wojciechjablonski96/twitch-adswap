@@ -80,6 +80,10 @@ describe("Twitch's ad notice", () => {
                 '.video-player__overlay > :has([data-a-target="video-ad-label"]) ~ :has(> div:only-child > button:only-child)',
             ),
         );
+        // The "Ad ⓘ" button, beside the notice in the same block.
+        assert.ok(
+            TWITCH_AD_UI_CSS.includes('div:has(> [data-a-target="video-ad-label"]) ~ div:has(> button:only-child)'),
+        );
     });
 
     test('is hidden with one style element, removed to show it again', () => {
