@@ -279,7 +279,15 @@ interface ChannelState {
     masters: MasterPlaylist[];
 }
 
-export function installWorkerHook(scope: WorkerScope, config: Config): void {
+/**
+ * @param takesOver Whether a master playlist of this channel means the player moved to it, so the breaks of the other
+ * channels are over. Always so in a worker, which has one player; on the page, a preview shares the hook.
+ */
+export function installWorkerHook(
+    scope: WorkerScope,
+    config: Config,
+    takesOver: (channel: string) => boolean = () => true,
+): void {
     const realFetch = scope.fetch.bind(scope);
     // A message the page cannot take (the page gone, a value that cannot be cloned) must not break the fetch that
     // sends it: it is dropped.
@@ -368,7 +376,7 @@ export function installWorkerHook(scope: WorkerScope, config: Config): void {
         // The player moved to this channel: the others are no longer played, so their ad breaks would never see
         // an ad-free playlist again. End them now (no reload: the player is busy with the new channel).
         for (const other of channels.values()) {
-            if (other.info.channel === channel) continue;
+            if (other.info.channel === channel || !takesOver(channel)) continue;
             stopWatchdog(other);
             if (!other.info.inAd) continue;
             endBreak(other);

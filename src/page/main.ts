@@ -16,7 +16,7 @@ import {
 import { captureGqlHeaders } from './gql-headers.ts';
 import { hookPagePlaylists, type PagePlaylists } from './page-playlists.ts';
 import { createPbypMirror, PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
-import { createInputLog, handleReloadRequest, type ReloadPage } from './player.ts';
+import { createInputLog, handleReloadRequest, namesOtherChannel, type ReloadPage } from './player.ts';
 import { hideSeparateVideoAds } from './video-ads.ts';
 import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
 
@@ -136,6 +136,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
                 twitchFetch,
                 getHeaders,
                 onEvent,
+                showsChannel: (channel) => !namesOtherChannel(channel, location.href),
                 log,
             }),
         null,

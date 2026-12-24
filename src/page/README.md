@@ -176,7 +176,11 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   then every request goes on as it was. After it, only `.m3u8` requests go through the hook. A failed install is logged,
   not tried again, and leaves the page's `fetch` in charge. The hook's own requests use the `fetch` from before
   `captureGqlHeaders`, or the made-up device of a backup token would be taken for the viewer's. A `Response` the hook
-  made gets the URL it was asked for: hls.js reads it.
+  made gets the URL it was asked for: hls.js reads it. A request aborted meanwhile is rejected. An error thrown by
+  `onEvent` is logged.
+- On the page every hls.js player shares one hook, so a master playlist of another channel ends the break in progress only
+  if the page can be showing that channel (`showsChannel`): a preview does not. There is no `terminate()` to end a break
+  whose player is gone: the hook's stall watchdog does it, after about 32 s.
 - With `config.showBanner` false, no banner is shown. Twitch's ad notice, its display ads and the picture-by-picture
   mirror are handled whatever `showBanner` is, and so are separate ad videos.
 - `reloadPlayer` never throws: it returns false when the root, player or state cannot be found, when the player is

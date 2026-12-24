@@ -3,12 +3,16 @@ import { describe, test } from 'node:test';
 import { DEFAULT_CONFIG } from '../src/config.ts';
 import type { WorkerEvent } from '../src/messages.ts';
 import { captureGqlHeaders } from '../src/page/gql-headers.ts';
-import { hookPagePlaylists } from '../src/page/page-playlists.ts';
+import { hookPagePlaylists, type PagePlaylistsOptions } from '../src/page/page-playlists.ts';
 import { installWorkerHook } from '../src/worker/hook.ts';
 import { AD_PLAYLIST, CLEAN_PLAYLIST, fakeScope, MAIN_MEDIA_URL, USHER_URL, type FakeTwitch } from './fixtures.ts';
 
 describe('hookPagePlaylists', () => {
-    function setup(overrides: Partial<FakeTwitch> = {}, install = installWorkerHook) {
+    function setup(
+        overrides: Partial<FakeTwitch> = {},
+        install = installWorkerHook,
+        options: Partial<PagePlaylistsOptions> = {},
+    ) {
         // Only its fake Twitch and its timers are used: the page has no worker scope.
         const { twitch, fetch, setTimeout, clearTimeout } = fakeScope(overrides);
         const events: WorkerEvent[] = [];
@@ -25,15 +29,17 @@ describe('hookPagePlaylists', () => {
         const getHeaders = captureGqlHeaders(win, (changed) => hook.sendHeaders(changed));
         const hook = hookPagePlaylists(win, {
             config: DEFAULT_CONFIG,
-            install: (scope, config) => {
+            install: (...args) => {
                 installs++;
-                install(scope, config);
+                install(...args);
             },
             twitchFetch,
             getHeaders,
             onEvent: (event) => events.push(event),
             log: (...args) => logs.push(args),
+            showsChannel: () => true,
             timers: { setTimeout, clearTimeout },
+            ...options,
         });
         const text = async (url: string) => (await win.fetch(url)).text();
         return { win, twitch, events, logs, calls, text, getHeaders, installs: () => installs };
@@ -125,21 +131,42 @@ describe('hookPagePlaylists', () => {
         assert.ok(logs.some((args) => args.some((arg) => String(arg).includes('boom'))));
     });
 
-    test('an error in the page never breaks the playlist', async () => {
-        const { win, twitch } = setup();
-        assert.ok(twitch);
-        const broken = hookPagePlaylists(win, {
-            config: DEFAULT_CONFIG,
-            install: installWorkerHook,
-            twitchFetch: win.fetch,
-            getHeaders: () => ({}),
+    test('an error in the page is logged and never breaks the playlist', async () => {
+        let thrown = 0;
+        const { text, logs } = setup({}, installWorkerHook, {
             onEvent: () => {
+                thrown++;
                 throw new Error('page');
             },
-            log: () => {},
         });
-        assert.ok(broken);
-        await win.fetch(USHER_URL);
-        assert.equal(await (await win.fetch(MAIN_MEDIA_URL)).text(), CLEAN_PLAYLIST);
+        await text(USHER_URL);
+        assert.equal(await text(MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.ok(thrown > 0);
+        assert.equal(logs.filter((args) => args.some((arg) => String(arg).includes('Error: page'))).length, thrown);
+    });
+
+    test('a preview of another channel does not end the break of the channel the page shows', async () => {
+        const { text, events } = setup({}, installWorkerHook, { showsChannel: (channel) => channel === 'somechannel' });
+        await text(USHER_URL);
+        await text(MAIN_MEDIA_URL);
+        await text(USHER_URL.replace('somechannel', 'preview'));
+        assert.ok(!events.some((event) => event.__adswap === 'ad-end'));
+    });
+
+    test('moving to another channel ends the break of the last one', async () => {
+        const { text, events } = setup({}, installWorkerHook, { showsChannel: (channel) => channel === 'next' });
+        await text(USHER_URL);
+        await text(MAIN_MEDIA_URL);
+        await text(USHER_URL.replace('somechannel', 'next'));
+        assert.deepEqual(events.at(-1), { __adswap: 'ad-end', channel: 'somechannel' });
+    });
+
+    test('a playlist request the player gave up on is rejected, as by fetch', async () => {
+        const { win, text } = setup();
+        await text(USHER_URL);
+        const controller = new AbortController();
+        const answer = win.fetch(MAIN_MEDIA_URL, { signal: controller.signal });
+        controller.abort();
+        await assert.rejects(answer, { name: 'AbortError' });
     });
 });

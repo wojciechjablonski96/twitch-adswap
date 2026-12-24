@@ -10,7 +10,7 @@ import { takeWorkerMessage } from './worker-hook.ts';
 export interface PagePlaylistsOptions {
     config: Config;
     /** `installWorkerHook` of src/worker/hook.ts. */
-    install: (scope: WorkerScope, config: Config) => void;
+    install: (scope: WorkerScope, config: Config, takesOver: (channel: string) => boolean) => void;
     /**
      * The page's `fetch` before AdSwap wrapped it: the hook's own requests must not go through `captureGqlHeaders`,
      * which would take the headers of a backup token for the viewer's.
@@ -18,6 +18,8 @@ export interface PagePlaylistsOptions {
     twitchFetch: typeof fetch;
     getHeaders: () => GqlHeaders;
     onEvent: (event: WorkerEvent) => void;
+    /** Whether the page can be showing this channel: a preview of another one must not end its ad break. */
+    showsChannel: (channel: string) => boolean;
     log: Logger;
     /** Defaults to the page's; tests pass fakes. */
     timers?: Pick<WorkerScope, 'setTimeout' | 'clearTimeout'>;
@@ -49,7 +51,7 @@ function withUrl(res: Response, url: string): Response {
  * playlists in a worker, the hook is never installed.
  */
 export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options: PagePlaylistsOptions): PagePlaylists {
-    const { config, install, twitchFetch, getHeaders, onEvent, log } = options;
+    const { config, install, twitchFetch, getHeaders, onEvent, showsChannel, log } = options;
     const timers = options.timers ?? {
         setTimeout: (handler: () => void, timeout: number) => setTimeout(handler, timeout),
         clearTimeout: (id: unknown) => clearTimeout(id as ReturnType<typeof setTimeout>),
@@ -71,12 +73,16 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
                 fetch: twitchFetch,
                 postMessage(message) {
                     const event = takeWorkerMessage(message);
-                    if (event) onEvent(event);
+                    try {
+                        if (event) onEvent(event);
+                    } catch (err) {
+                        log('could not handle an event of the page playlists:', err);
+                    }
                 },
                 addEventListener: (_type, listener) => listeners.push(listener),
                 ...timers,
             };
-            install(created, config);
+            install(created, config, showsChannel);
             sendHeaders(getHeaders());
             scope = created;
             log('the page loads its playlists itself (hls.js player): hooked');
@@ -94,7 +100,11 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
             // never break the site
         }
         if (!scope || !PLAYLIST_RE.test(url)) return pageFetch.call(this, input, init);
-        return scope.fetch(input, init).then((res) => withUrl(res, url.trim()));
+        return scope.fetch(input, init).then((res) => {
+            // The hook can answer long after hls.js gave up: reject then, as the browser's fetch does.
+            init?.signal?.throwIfAborted();
+            return withUrl(res, url.trim());
+        });
     } as typeof fetch;
 
     return { sendHeaders };
