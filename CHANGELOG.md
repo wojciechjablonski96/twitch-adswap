@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.6](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.5...v1.9.6) (2026-12-24)
+
+
+### Bug Fixes
+
+* do not repeat or skip a moment when the player changes quality ([#163](https://github.com/wojciechjablonski96/twitch-adswap/issues/163)) ([f8c17d5](https://github.com/wojciechjablonski96/twitch-adswap/commit/f8c17d56d63978141b34cadac9a4235c90db2d31))
+* keep an XML parsing error out of Firefox's console ([#159](https://github.com/wojciechjablonski96/twitch-adswap/issues/159)) ([964a870](https://github.com/wojciechjablonski96/twitch-adswap/commit/964a870484028153b329c90ed7243ecec6480b66))
+
 ## [1.9.5](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.4...v1.9.5) (2026-12-24)
 
 
