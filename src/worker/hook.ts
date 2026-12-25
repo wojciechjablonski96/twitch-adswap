@@ -267,6 +267,11 @@ interface ChannelState {
     pending: number;
     /** Reloads sent since the last media playlist request. */
     stallReloads: number;
+    /**
+     * The last master registered when a reload was last asked for, or null if none was since the last ad break
+     * ended: a later one is the reloaded player (`isReloaded`).
+     */
+    reloadedAfter: number | null;
     /** Counts ad breaks, to tell the players that had ads in the current one. */
     adBreak: number;
     /** Ad-free refreshes in a row from other players of the channel during the current ad break. */
@@ -356,6 +361,7 @@ export function installWorkerHook(
         state.info.backupVariants.clear();
         state.swappedPlayer = null;
         state.useAvcMaster = false;
+        state.reloadedAfter = null;
         state.breakEndedAt = Date.now();
     }
 
@@ -380,6 +386,7 @@ export function installWorkerHook(
             // A player stuck on "channel offline" stops fetching playlists, so it would never see the end of the
             // break (and the reload that comes with it): reload it now, and again if it stays silent.
             state.stallReloads++;
+            state.reloadedAfter = masterCount;
             log('player stalled during an ad break, reloading it; last fetch', Date.now() - state.lastFetch, 'ms ago');
             notify({ __adswap: 'reload-player', channel: state.info.channel, stalledSince: state.lastFetch });
             armWatchdog(state);
@@ -419,6 +426,7 @@ export function installWorkerHook(
             watchdog: null,
             pending: 0,
             stallReloads: 0,
+            reloadedAfter: null,
             adBreak: 0,
             bystanderRefreshes: 0,
             adUiReloads: 0,
@@ -529,6 +537,19 @@ export function installWorkerHook(
     }
 
     /**
+     * True for a main player loaded since a reload was asked for (`ChannelState.reloadedAfter`): it took the place of the one
+     * with the ads, so its refreshes show it is not stalled even if it has no ad (`isBystander`).
+     */
+    function isReloaded(state: ChannelState, master: MasterPlaylist): boolean {
+        return (
+            state.reloadedAfter !== null &&
+            master.id > state.reloadedAfter &&
+            master.playerType !== null &&
+            master.playerType !== 'picture-by-picture'
+        );
+    }
+
+    /**
      * Forgets the players not seen for `GONE_MS`, and the channels left with none but `current`: without this, every
      * channel and reload of a long session would stay in memory.
      */
@@ -582,6 +603,7 @@ export function installWorkerHook(
         state.masters = state.masters.filter((m) => m !== master);
         master.reloadAsked = { at: Date.now(), adBreak: state.adBreak, inAd: state.info.inAd, reason };
         master.reloadAsks++;
+        state.reloadedAfter = masterCount;
         notify({ __adswap: 'reload-player', channel: state.info.channel });
     }
 
@@ -850,6 +872,7 @@ export function installWorkerHook(
                 );
                 info.inAd = false;
                 state.swappedPlayer = null;
+                state.reloadedAfter = null;
                 state.breakEndedAt = Date.now();
                 notify({ __adswap: 'ad-end', channel: info.channel });
                 // A player shown an ad that was cut short may stay in Twitch's ad UI: only a reload clears it. The
@@ -1154,10 +1177,11 @@ export function installWorkerHook(
                 }
                 media.master.lastLiveSegment = lastLiveSegment(out) ?? media.master.lastLiveSegment;
                 // Another player of the channel during the break: it says nothing about the player with the ads (stalled
-                // or not).
-                if (isBystander(state, media.master)) return textResponse(res, out);
+                // or not), unless it is that player, reloaded.
+                if (isBystander(state, media.master) && !isReloaded(state, media.master)) return textResponse(res, out);
                 state.lastFetch = Date.now();
-                state.stallReloads = 0;
+                // A reloaded player with no ad leaves the count: one that stops each time is not reloaded for good.
+                if (!isBystander(state, media.master)) state.stallReloads = 0;
                 if (state.info.inAd) armWatchdog(state);
                 else stopWatchdog(state);
                 return textResponse(res, out);
