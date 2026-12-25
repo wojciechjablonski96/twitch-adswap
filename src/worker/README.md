@@ -126,6 +126,8 @@ source and sets the configuration global before it runs.
   do. Bystander refreshes do not touch `lastFetch` or the stall watchdog, except those of a main player (its token's type is
   known and not `picture-by-picture`) loaded since a reload was asked for in the break (`isReloaded`): it is the player the
   watchdog looks after, and reloading it again could bring a pre-roll.
+- A backup found once the break is over (a slow search, the player having moved to another channel) is not kept as
+  `swappedPlayer`: the next break does not start on it.
 - Once a backup is swapped in during a break (`swappedPlayer`, and `MasterPlaylist.backup` for that player), later ad
   refreshes only use that backup (`keepBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else
   another ad-free backup (`findCleanPlaylist` without that player type), which becomes the player's backup
