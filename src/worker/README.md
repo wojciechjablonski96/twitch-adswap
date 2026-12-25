@@ -226,7 +226,9 @@ source and sets the configuration global before it runs.
   on after the break are stripped silently, and a backup found after the player moved to another channel is not announced. A master playlist of another channel also ends every
   break in progress on the other channels (the player moved away, so their playlists are no longer fetched; on the page, only if `takesOver(channel)`): `ad-end`
   is sent for each, and their `inAd`, `backupVariants`, `swappedPlayer` and `useAvcMaster` are cleared, with no
-  `reload-player`. Their `breakEndedAt` is set, as at every end of a break. It also stops the stall watchdog of every
+  `reload-player`. Their `breakEndedAt` is set, as at every end of a break. A media playlist asked for before
+  that move and answered after it starts no break (`ChannelState.moves`): its ads are only stripped, or
+  the player stays on the backup or the other player's playlist it is on. It also stops the stall watchdog of every
   other channel.
 - `reload-player` is emitted (a) during an ad break, instead of a swap, the first time the requested variant is HEVC
   and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break and player (`MasterPlaylist.hevcAskedIn`: also in the
