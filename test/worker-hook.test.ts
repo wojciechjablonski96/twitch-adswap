@@ -1463,6 +1463,28 @@ describe('picture-by-picture player during an ad break', () => {
         assert.deepEqual(scope.events.slice(-1), ['ad-end']);
     });
 
+    test("when its ads outlast an ad cut short on the main player, the page is still asked to clear Twitch's ad UI", async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = await withPbyp();
+        scope.pbyp.hasAds = true;
+        scope.twitch.backupHasAds = true;
+        await text(scope, PBYP_MEDIA_URL);
+        // No source is ad-free: the main player is held, then shown the ad.
+        for (let i = 0; i < 3; i++) {
+            await text(scope, MAIN_MEDIA_URL);
+            t.mock.timers.tick(MAX_HOLD_MS);
+        }
+        assert.ok(scope.events.includes('ad-shown'));
+        // Its ads are over first, then the small player's, which end the break.
+        scope.twitch.mainHasAds = false;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.ok(!scope.events.includes('ad-end'));
+        scope.pbyp.hasAds = false;
+        await text(scope, PBYP_MEDIA_URL);
+        assert.deepEqual(scope.events.slice(-2), ['ad-end', 'reload-player']);
+        assert.deepEqual(scope.lastEvent, { __adswap: 'reload-player', channel: 'somechannel', ifAdUi: true });
+    });
+
     test('it is kept while it plays its ads, however many players load after it', async () => {
         const scope = await withPbyp();
         scope.pbyp.hasAds = true;
