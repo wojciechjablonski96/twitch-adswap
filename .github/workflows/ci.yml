@@ -44,7 +44,7 @@ jobs:
       # the PR. Secrets are not passed to pull requests from forks: skip the analysis there.
       - name: SonarQube scan
         if: env.SONAR_TOKEN != ''
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
       - uses: actions/upload-artifact@v7
         with:
           name: dist
@@ -63,7 +63,7 @@ jobs:
     concurrency: release
     steps:
       - id: release
-        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
       - if: steps.release.outputs.release_created == 'true'
         uses: actions/download-artifact@v8
         with:
