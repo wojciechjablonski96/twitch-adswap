@@ -113,6 +113,9 @@ export const RELOAD_RETRY_MS = 10_000;
 /** Reloads asked for one player (one master playlist) before it is left as it is. */
 export const MAX_RELOAD_ASKS = 3;
 
+/** The events that put up a notice only `ad-end` takes down: never sent once the break is over. */
+const NOTICES_IN_BREAK: ReadonlySet<WorkerEvent['__adswap']> = new Set(['ad-swapped', 'ad-stripped', 'ad-shown']);
+
 /** The access token in a master playlist URL. Throws if it is not JSON. */
 function readToken(url: string): Record<string, unknown> {
     return JSON.parse(new URL(url).searchParams.get('token') ?? '{}') as Record<string, unknown>;
@@ -310,7 +313,13 @@ export function installWorkerHook(
         ? createPlaylistCapture((playlist) => post({ __adswap: 'capture', playlist } as CaptureMessage))
         : null;
 
-    const notify = (event: WorkerEvent) => post(event);
+    const notify = (event: WorkerEvent) => {
+        // A search for a backup can answer after its break is over (the player moved to another channel): no `ad-end`
+        // would follow to take its notice down.
+        const isNotice = NOTICES_IN_BREAK.has(event.__adswap);
+        if (isNotice && !channels.get(event.channel)?.info.inAd) return;
+        post(event);
+    };
     const timers: Timers = {
         setTimeout: (handler, timeout) => scope.setTimeout(handler, timeout),
         clearTimeout: (id) => scope.clearTimeout(id),
@@ -481,7 +490,7 @@ export function installWorkerHook(
             master.heldSince ??= Date.now();
         }
         if (hasSegments(out) && !(hasOld && Date.now() - master.heldSince! >= MAX_HOLD_MS)) {
-            if (state.info.inAd) notify({ __adswap: 'ad-stripped', channel: state.info.channel });
+            notify({ __adswap: 'ad-stripped', channel: state.info.channel });
             master.serving += ' (ads stripped)';
             return out;
         }
@@ -496,14 +505,14 @@ export function installWorkerHook(
                         ? `player #${master.id}: no ad-free source for ${MAX_HOLD_MS / 1000} s: ad left in`
                         : 'only ads and no live segment to keep: ad left in',
                 );
-                if (state.info.inAd) notify({ __adswap: 'ad-shown', channel: state.info.channel });
+                notify({ __adswap: 'ad-shown', channel: state.info.channel });
             }
             master.serving = 'ads left in';
             master.adsShown = true;
             master.adsLeftIn.now = true;
             return text;
         }
-        if (state.info.inAd) notify({ __adswap: 'ad-stripped', channel: state.info.channel });
+        notify({ __adswap: 'ad-stripped', channel: state.info.channel });
         master.serving += ' (ads stripped, last live segment kept)';
         return `${out.trimEnd()}\n${master.lastLiveSegment}`;
     }

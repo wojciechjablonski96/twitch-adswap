@@ -1494,6 +1494,18 @@ test('moving to another channel during an ad break ends it, without reloading th
     assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end']);
 });
 
+test('a backup found after the move to another channel brings no notice back', async () => {
+    const scope = await hooked();
+    let answered = false;
+    const late = text(scope, MAIN_MEDIA_URL).then((body) => ((answered = true), body));
+    while (!scope.events.includes('ad-start')) await Promise.resolve();
+    // The player moves away while the backups are asked for.
+    await text(scope, USHER_URL.replace('somechannel', 'otherchannel'));
+    assert.equal(answered, false, 'the player moves away before the backups answer');
+    assert.equal(await late, CLEAN_PLAYLIST);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-end']);
+});
+
 test('backup tokens are reused within an ad break', async () => {
     const scope = await hooked();
     await text(scope, MAIN_MEDIA_URL);

@@ -210,8 +210,9 @@ source and sets the configuration global before it runs.
   is: `renumber` numbers its old ad segments before the ones the player already has. During a break, after each media playlist request, `ad-free-player` is sent when
   whether the small player (a playing master, `isPlaying`, with `hadAds` false and the token's player type
   `picture-by-picture` or unknown: not a main player just reloaded) is ad-free changes (`ChannelState.adFreePlayer`, false at
-  the start of each break): the page shows the small picture-by-picture player only while it has no ad. No `ad-stripped` is emitted outside a break: the ads of a backup that a player
-  stays on after the break are stripped silently, since no `ad-end` would follow. A master playlist of another channel also ends every
+  the start of each break): the page shows the small picture-by-picture player only while it has no ad. No `ad-swapped`, `ad-stripped` or `ad-shown` is emitted outside a break
+  (`NOTICES_IN_BREAK`), since no `ad-end` would follow to take the notice down: the ads of a backup that a player stays
+  on after the break are stripped silently, and a backup found after the player moved to another channel is not announced. A master playlist of another channel also ends every
   break in progress on the other channels (the player moved away, so their playlists are no longer fetched; on the page, only if `takesOver(channel)`): `ad-end`
   is sent for each, and their `inAd`, `backupVariants`, `swappedPlayer` and `useAvcMaster` are cleared, with no
   `reload-player`. Their `breakEndedAt` is set, as at every end of a break. It also stops the stall watchdog of every
