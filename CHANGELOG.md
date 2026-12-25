@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.9.7](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.6...v1.9.7) (2026-12-25)
+
+
+### Bug Fixes
+
+* ask an HEVC player to reload again in the next ad break ([#172](https://github.com/wojciechjablonski96/twitch-adswap/issues/172)) ([e5d60c9](https://github.com/wojciechjablonski96/twitch-adswap/commit/e5d60c9cc062afa9ce4b1147ef8602d5342c67d1)), refs [#168](https://github.com/wojciechjablonski96/twitch-adswap/issues/168)
+* clear Twitch's ad UI when the small player's ads outlast the main player's ([#181](https://github.com/wojciechjablonski96/twitch-adswap/issues/181)) ([3360b51](https://github.com/wojciechjablonski96/twitch-adswap/commit/3360b51fc655156a3e2ea517a03d74394de5f6ee)), refs [#180](https://github.com/wojciechjablonski96/twitch-adswap/issues/180)
+* do not ask again for an old reload as an ad break starts ([#185](https://github.com/wojciechjablonski96/twitch-adswap/issues/185)) ([cfda39c](https://github.com/wojciechjablonski96/twitch-adswap/commit/cfda39c40b1a0725e1882a7ec0c411d0c531e80e)), refs [#184](https://github.com/wojciechjablonski96/twitch-adswap/issues/184)
+* do not bring the ad banner back after moving to another channel ([#165](https://github.com/wojciechjablonski96/twitch-adswap/issues/165)) ([d213697](https://github.com/wojciechjablonski96/twitch-adswap/commit/d2136971a280d6f1ad0aef1c7d0c486d9c965dbb))
+* do not end an ad break while a player that was not reloaded still has ads ([#187](https://github.com/wojciechjablonski96/twitch-adswap/issues/187)) ([dbf60a5](https://github.com/wojciechjablonski96/twitch-adswap/commit/dbf60a543c047aa887cb37bc3319d271e8583f65)), refs [#186](https://github.com/wojciechjablonski96/twitch-adswap/issues/186)
+* do not lose the live after an ad that was left in, then stripped ([#177](https://github.com/wojciechjablonski96/twitch-adswap/issues/177)) ([4a52e3f](https://github.com/wojciechjablonski96/twitch-adswap/commit/4a52e3f475172d247860fa2843c78088e451ef7d)), refs [#176](https://github.com/wojciechjablonski96/twitch-adswap/issues/176)
+* do not play the end of an ad after the break, nor give an HEVC player an H.264 backup ([#167](https://github.com/wojciechjablonski96/twitch-adswap/issues/167)) ([9b888a5](https://github.com/wojciechjablonski96/twitch-adswap/commit/9b888a5cc42646a36352076015d63b95a428583a))
+* do not reload a player that leaves its backup for an HEVC quality ([#175](https://github.com/wojciechjablonski96/twitch-adswap/issues/175)) ([acab4cd](https://github.com/wojciechjablonski96/twitch-adswap/commit/acab4cd2c2dbd8d61b83922cc82ee64bf9de8378)), refs [#171](https://github.com/wojciechjablonski96/twitch-adswap/issues/171)
+* do not reload again a player that comes back from a reload with no ad ([#173](https://github.com/wojciechjablonski96/twitch-adswap/issues/173)) ([457e554](https://github.com/wojciechjablonski96/twitch-adswap/commit/457e5540df3718eaac7ea3bbaf9132eb70425740)), refs [#169](https://github.com/wojciechjablonski96/twitch-adswap/issues/169)
+* do not start an ad break on a backup found after the last one was over ([#183](https://github.com/wojciechjablonski96/twitch-adswap/issues/183)) ([136f913](https://github.com/wojciechjablonski96/twitch-adswap/commit/136f913caf7912628ab8ea557ebddd63cf5bdce6)), refs [#182](https://github.com/wojciechjablonski96/twitch-adswap/issues/182)
+* do not start an ad break on a channel the player has left ([#174](https://github.com/wojciechjablonski96/twitch-adswap/issues/174)) ([90c5dab](https://github.com/wojciechjablonski96/twitch-adswap/commit/90c5dabe06814d3206bf2e7ff72b4bd1db3bd09c)), refs [#170](https://github.com/wojciechjablonski96/twitch-adswap/issues/170)
+* reject a playlist request the hls.js player gave up on ([#189](https://github.com/wojciechjablonski96/twitch-adswap/issues/189)) ([754b82a](https://github.com/wojciechjablonski96/twitch-adswap/commit/754b82a4646f88deda9794fdea7af3570f0ecbfa)), refs [#188](https://github.com/wojciechjablonski96/twitch-adswap/issues/188)
+* remove the side-by-side ad from a playlist lent by another player ([#179](https://github.com/wojciechjablonski96/twitch-adswap/issues/179)) ([74543e9](https://github.com/wojciechjablonski96/twitch-adswap/commit/74543e963e4203fd58a49a702b882ff7c6aabe0b)), refs [#178](https://github.com/wojciechjablonski96/twitch-adswap/issues/178)
+
 ## [1.9.6](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.5...v1.9.6) (2026-12-24)
 
 
