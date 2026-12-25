@@ -110,7 +110,10 @@ export const MAX_HEVC_RESTORES = 3;
  * (the page skipped it: paused, or the player not found): it is asked again.
  */
 export const RELOAD_RETRY_MS = 10_000;
-/** Reloads asked for one player (one master playlist) before it is left as it is. */
+/**
+ * Reloads asked for one player (one master playlist) before it is left as it is. An HEVC player asked to move to the
+ * H.264 variants has as many in each break.
+ */
 export const MAX_RELOAD_ASKS = 3;
 
 /** The events that put up a notice only `ad-end` takes down: never sent once the break is over. */
@@ -234,6 +237,8 @@ interface MasterPlaylist {
     reloadAsked: { at: number; adBreak: number; inAd: boolean; reason: ReloadReason } | null;
     /** Reloads asked for its player (`MAX_RELOAD_ASKS`). */
     reloadAsks: number;
+    /** `ChannelState.adBreak` of the last break in which its player was asked to reload on the H.264 variants. */
+    hevcAskedIn: number;
 }
 
 /** Per-channel state that outlives a master playlist, which the player fetches again on every reload. */
@@ -456,6 +461,7 @@ export function installWorkerHook(
             seenAt: Date.now(),
             reloadAsked: null,
             reloadAsks: 0,
+            hevcAskedIn: -1,
         };
         // Players gone with an ad-free playlist are kept, the last `MAX_MASTERS`: their playlist can stand in for a new
         // player's ads. Players still fetching are all kept: one that plays its ads holds the break.
@@ -931,9 +937,12 @@ export function installWorkerHook(
 
         // Backups are H.264: an HEVC player cannot decode them, so reload it on the H.264 variants first.
         if (wanted && isHevc(wanted.codecs) && state.avcMaster) {
-            if (!state.useAvcMaster) {
+            // Asked afresh in each break: after one whose reload the page did not carry out, the player still plays HEVC.
+            if (!state.useAvcMaster || master.hevcAskedIn !== state.adBreak) {
                 log(`player #${master.id} plays HEVC: reloading it on the H.264 variants`);
                 state.useAvcMaster = true;
+                master.hevcAskedIn = state.adBreak;
+                master.reloadAsks = 0;
                 reload(state, master, 'hevc');
             }
             // Until the reload lands, splicing H.264 into the HEVC player would turn the video black: strip instead.

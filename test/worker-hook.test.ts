@@ -427,6 +427,31 @@ test('a reload the page did not carry out is asked again while the player fetche
     assert.equal(reloads(), MAX_RELOAD_ASKS);
 });
 
+test('an HEVC player that was not reloaded for a break is asked to reload again in the next one', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 0 });
+    const scope = fakeScope();
+    const twitchFetch = scope.fetch;
+    scope.fetch = (input, init) =>
+        String(input).includes('sig=orig') ? Promise.resolve(new Response(HEVC_MASTER)) : twitchFetch(input, init);
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    // More breaks than `MAX_RELOAD_ASKS`: the limit is for each of them.
+    for (let adBreak = 1; adBreak <= MAX_RELOAD_ASKS + 2; adBreak++) {
+        scope.events.length = 0;
+        scope.twitch.mainHasAds = true;
+        for (let i = 0; i < MAX_RELOAD_ASKS * 2; i++) {
+            await text(scope, HEVC_MEDIA_URL);
+            t.mock.timers.tick(RELOAD_RETRY_MS);
+        }
+        const reloads = scope.events.filter((e) => e === 'reload-player').length;
+        assert.equal(reloads, MAX_RELOAD_ASKS, `break ${adBreak}`);
+        scope.twitch.mainHasAds = false;
+        await text(scope, HEVC_MEDIA_URL);
+        assert.ok(scope.events.includes('ad-end'));
+        t.mock.timers.tick(HEVC_RESTORE_MS);
+    }
+});
+
 test('a reload asked during a break is not asked again once the break is over', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 0 });
     const scope = fakeScope();
