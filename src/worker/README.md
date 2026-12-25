@@ -111,7 +111,7 @@ source and sets the configuration global before it runs.
   error or a request for that backup throws, and is requested again next time. The whole map is cleared when the
   player moves to another channel in the middle of this channel's ad break.
 - Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `breakEndedAt`, `restoredAt`,
-  `failedRestores`, `swappedPlayer`, `moves`, the stall watchdog (`lastFetch`, `watchdog`, `pending`, `stallReloads`), the break counters
+  `failedRestores`, `swappedPlayer`, the stall watchdog (`lastFetch`, `watchdog`, `pending`, `stallReloads`), the break counters
   (`adBreak`, `breakStartedAt`, `bystanderRefreshes`, `adUiReloads`, `adFreePlayer`, `probedAt`), `fetches` and
   `masters`) outlives master playlists: each new master of a channel replaces `info`, and `avcMaster` when it has HEVC variants (a master without any, such as the picture-by-picture player's, keeps the old one), but keeps
   `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
