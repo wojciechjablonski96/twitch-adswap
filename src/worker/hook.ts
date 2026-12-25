@@ -882,8 +882,9 @@ export function installWorkerHook(
             );
         }
         const wanted = master.variants.find((v) => v.url === url);
-        // Not on an ad-free refresh during a break, which may end it: the reload would only bring a pre-roll.
-        if (ads || !info.inAd) retryReload(state, master, wanted, wantsHevc);
+        // Not on a refresh that may end a break, nor on the one that starts it (not counted yet): the reload would only
+        // bring a pre-roll.
+        if (ads === info.inAd) retryReload(state, master, wanted, wantsHevc);
         if (!ads) {
             // During some ads Twitch plays the channel in a small picture-by-picture player too, ad-free: its
             // refreshes must not end the break of the main player.

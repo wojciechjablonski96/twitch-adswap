@@ -253,7 +253,7 @@ source and sets the configuration global before it runs.
 - A reload of (a), (c) or (d) is asked for one master (`reload`, which drops it from `masters`). If that master's player
   still requests its media playlists `RELOAD_RETRY_MS` (10 s) later, the page did not reload it (paused, or not
   found): `reload-player` is emitted again on that request, up to `MAX_RELOAD_ASKS` (3) in all for the master (for (a), in each break). It is
-  not asked again once a break started or ended since the last ask (`reloadAsked`): the reason for it may be gone. Nor is it
+  not asked again once a break started or ended since the last ask (`reloadAsked`), nor by the playlist that starts or may end one: the reason for it may be gone. Nor is it
   asked again when its reason no longer holds (`stillNeeded`): the HEVC variant is no longer played or needed, the
   player is on a new backup, or it no longer has to leave its backup (as when it asks for an HEVC variant, which takes it
   off the backup with no reload).

@@ -469,6 +469,24 @@ test('a reload asked during a break is not asked again once the break is over', 
     assert.equal(scope.events.filter((e) => e === 'reload-player').length, 1);
 });
 
+test('a reload asked after a break is not asked again by the playlist that starts the next one', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 0 });
+    const scope = await hooked();
+    await text(scope, MAIN_MEDIA_URL);
+    scope.twitch.mainHasAds = false;
+    await text(scope, MAIN_MEDIA_URL);
+    // The backup is lost after the break, and the page does not reload the player.
+    scope.twitch.backupFails = true;
+    await text(scope, MAIN_MEDIA_URL);
+    assert.equal(scope.events.at(-1), 'reload-player');
+    scope.events.length = 0;
+    scope.twitch.backupFails = false;
+    scope.twitch.mainHasAds = true;
+    t.mock.timers.tick(RELOAD_RETRY_MS);
+    await text(scope, MAIN_MEDIA_URL);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped']);
+});
+
 test('a reload for a lost backup is not asked again once the player is on a new backup', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 0 });
     const scope = await hooked();
