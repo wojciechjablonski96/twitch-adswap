@@ -252,7 +252,8 @@ source and sets the configuration global before it runs.
   found): `reload-player` is emitted again on that request, up to `MAX_RELOAD_ASKS` (3) in all for the master (for (a), in each break). It is
   not asked again once a break started or ended since the last ask (`reloadAsked`): the reason for it may be gone. Nor is it
   asked again when its reason no longer holds (`stillNeeded`): the HEVC variant is no longer played or needed, the
-  player is on a new backup, or it no longer has to leave its backup.
+  player is on a new backup, or it no longer has to leave its backup (as when it asks for an HEVC variant, which takes it
+  off the backup with no reload).
 - `findCleanPlaylist` requests every backup in `config.backupPlayers` at once, and returns the first ad-free one in
   configured order, except that `info.lastGoodPlayer` comes first. It returns as soon as that one is known: the
   requests still pending go on, and only fill the variant cache. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false, and only if it is at most `MAX_BACKUP_LAG_MS` behind the playlist the player asked for (both by `lastProgramTime`; the check is skipped when either has no time). One further behind is logged (`backup <name> is <n> s behind the stream`) and skipped, so the next backup is tried; it is not remembered as the last good player. A backup the player is already on is kept whatever its time. A backup is skipped

@@ -713,6 +713,27 @@ describe('after an ad break on a backup of a lower quality than the player asks'
         assert.ok(!scope.twitch.requests.slice(before).some((url) => url.includes('backup')));
     });
 
+    test('that reload is not asked again once the player asks for an HEVC variant, which takes it off the backup', async (t) => {
+        t.after(() => mock.timers.reset());
+        mock.timers.enable({ apis: ['Date'], now: 0 });
+        const scope = fakeScope();
+        const twitchFetch = scope.fetch;
+        scope.fetch = async (input, init) =>
+            String(input) === USHER_URL ? new Response(HEVC_MASTER) : twitchFetch(input, init);
+        installWorkerHook(scope, config);
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        scope.twitch.mainHasAds = false;
+        await text(scope, MAIN_MEDIA_URL);
+        mock.timers.tick(HEVC_RESTORE_MS);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(reloads(scope), 1);
+        // The page did not reload it.
+        mock.timers.tick(RELOAD_RETRY_MS);
+        await text(scope, HEVC_MEDIA_URL);
+        assert.equal(reloads(scope), 1);
+    });
+
     test('a player on a backup as good as it asks stays on it', async (t) => {
         t.after(() => mock.timers.reset());
         const scope = await afterBreak({ backupHeight: 1080 });

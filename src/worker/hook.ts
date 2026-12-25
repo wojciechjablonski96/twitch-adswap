@@ -670,10 +670,16 @@ export function installWorkerHook(
     /**
      * True when a player left on a backup of a lower quality than it asks for (`wanted`) should go back to the
      * original stream, with the same wait as `shouldRestoreHevc`. Called after `ownOrBackup`, so `backupHeight` is the
-     * height of the backup variant picked for `wanted`.
+     * height of the backup variant picked for `wanted`. Not for an HEVC variant: `ownOrBackup` takes the player off its
+     * backup with no reload.
      */
     function shouldLeaveBackup(master: MasterPlaylist, wanted: Variant | undefined): boolean {
-        return master.backup !== null && wanted !== undefined && master.backupHeight < wanted.height;
+        return (
+            master.backup !== null &&
+            wanted !== undefined &&
+            !isHevc(wanted.codecs) &&
+            master.backupHeight < wanted.height
+        );
     }
 
     /**
