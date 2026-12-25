@@ -622,6 +622,11 @@ export function installWorkerHook(
     /** Asks for a reload of the player of `master`, whose ads then no longer hold the break. */
     function reload(state: ChannelState, master: MasterPlaylist, reason: ReloadReason): void {
         state.masters = state.masters.filter((m) => m !== master);
+        askReload(state, master, reason);
+    }
+
+    /** Asks for that reload and keeps `master` among the players of the channel. */
+    function askReload(state: ChannelState, master: MasterPlaylist, reason: ReloadReason): void {
         master.reloadAsked = { at: Date.now(), adBreak: state.adBreak, inAd: state.info.inAd, reason };
         master.reloadAsks++;
         state.reloadedAfter = masterCount;
@@ -631,7 +636,8 @@ export function installWorkerHook(
     /**
      * A player asked to reload `RELOAD_RETRY_MS` ago that still fetches the playlists of the same master was not
      * reloaded (the page skips a paused player, or does not find it): asks again, up to `MAX_RELOAD_ASKS` in all. Not
-     * once a break started or ended since, nor once its reason no longer holds (`stillNeeded`).
+     * once a break started or ended since, nor once its reason no longer holds (`stillNeeded`). Either way it is still
+     * there: it is put back among the channel's players, so that its ads hold the break again.
      */
     function retryReload(
         state: ChannelState,
@@ -641,6 +647,7 @@ export function installWorkerHook(
     ): void {
         const asked = master.reloadAsked;
         if (asked === null || Date.now() - asked.at < RELOAD_RETRY_MS) return;
+        if (!state.masters.includes(master)) state.masters = [...state.masters, master];
         if (
             master.reloadAsks >= MAX_RELOAD_ASKS ||
             asked.adBreak !== state.adBreak ||
@@ -651,7 +658,7 @@ export function installWorkerHook(
             return;
         }
         log(`player #${master.id} was not reloaded (${asked.reason}): asking again`);
-        reload(state, master, asked.reason);
+        askReload(state, master, asked.reason);
     }
 
     /** True while the reason for a reload of the player of `master` still holds, on its current request. */

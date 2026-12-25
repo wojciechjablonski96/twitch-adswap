@@ -1503,6 +1503,41 @@ describe('picture-by-picture player during an ad break', () => {
         assert.deepEqual(scope.lastEvent, { __adswap: 'reload-player', channel: 'somechannel', ifAdUi: true });
     });
 
+    test('when its ads are over, the break goes on for a main player that was asked to reload but was not', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = fakeScope();
+        const pbyp = { hasAds: true };
+        const twitchFetch = scope.fetch;
+        scope.fetch = (input, init) => {
+            const url = String(input);
+            if (url === USHER_URL) return Promise.resolve(new Response(HEVC_MASTER));
+            if (url === PBYP_USHER_URL) return Promise.resolve(new Response(PBYP_MASTER));
+            if (url === PBYP_MEDIA_URL)
+                return Promise.resolve(new Response(pbyp.hasAds ? AD_PLAYLIST : CLEAN_PLAYLIST));
+            return twitchFetch(input, init);
+        };
+        installWorkerHook(scope, config);
+        await text(scope, USHER_URL);
+        await text(scope, PBYP_USHER_URL);
+        // The HEVC player is asked to reload each time, and goes on with its ads.
+        for (let i = 0; i <= MAX_RELOAD_ASKS; i++) {
+            await text(scope, HEVC_MEDIA_URL);
+            await text(scope, PBYP_MEDIA_URL);
+            t.mock.timers.tick(RELOAD_RETRY_MS);
+            await text(scope, HEVC_MEDIA_URL);
+            pbyp.hasAds = false;
+            await text(scope, PBYP_MEDIA_URL);
+            assert.ok(!scope.events.includes('ad-end'), `after ${i + 1} waits`);
+            pbyp.hasAds = true;
+        }
+        assert.equal(scope.events.filter((e) => e === 'reload-player').length, MAX_RELOAD_ASKS);
+        scope.twitch.mainHasAds = false;
+        pbyp.hasAds = false;
+        await text(scope, PBYP_MEDIA_URL);
+        await text(scope, HEVC_MEDIA_URL);
+        assert.equal(scope.events.filter((e) => e === 'ad-end').length, 1);
+    });
+
     test('it is kept while it plays its ads, however many players load after it', async () => {
         const scope = await withPbyp();
         scope.pbyp.hasAds = true;
