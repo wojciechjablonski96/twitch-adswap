@@ -666,7 +666,8 @@ export function installWorkerHook(
      * The playlist for a player whose own one is ad-free: its backup if it plays one (with the backup's ads stripped),
      * else its own. A backup in an ad, with no new live segment left once stripped, is left for the player's own
      * playlist, with no reload (`renumber` keeps the numbers continuous): holding the player, then showing it the
-     * backup's ad, would be worse. A lost backup (`keepBackupPlaylist`) brings it back with a reload.
+     * backup's ad, would be worse. A lost backup (`keepBackupPlaylist`) brings it back with a reload. So is any backup
+     * once the player asks for an HEVC variant (a quality change): it cannot decode a backup, which is H.264.
      */
     async function ownOrBackup(
         state: ChannelState,
@@ -674,6 +675,12 @@ export function installWorkerHook(
         wanted: Variant | undefined,
         text: string,
     ): Promise<string> {
+        if (wanted && isHevc(wanted.codecs) && (master.backup || master.borrowed)) {
+            log(`player #${master.id} asks for HEVC: back on its own playlist`);
+            master.borrowed = null;
+            master.backup = null;
+            return text;
+        }
         if (master.borrowed) {
             if (state.info.inAd) return (await fromAdFreePlayer(state, master, wanted)) ?? text;
             // That playlist is the small player's, at its low quality: once the break is over, back to its own.

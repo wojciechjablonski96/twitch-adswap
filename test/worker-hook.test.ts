@@ -603,6 +603,26 @@ describe('after an ad break on an HEVC stream', () => {
     });
 });
 
+test('a player left on a backup gets its own playlist once it asks for an HEVC variant', async () => {
+    const scope = fakeScope({ mainHasAds: false, backupHeight: 1080 });
+    const twitchFetch = scope.fetch;
+    scope.fetch = async (input, init) =>
+        String(input) === USHER_URL ? new Response(HEVC_MASTER) : twitchFetch(input, init);
+    installWorkerHook(scope, config);
+    await text(scope, USHER_URL);
+    // At 1080p (H.264) during the break: moved to a backup, and left on it.
+    scope.twitch.mainHasAds = true;
+    await text(scope, MAIN_MEDIA_URL);
+    const own = CLEAN_PLAYLIST.replace('clean', 'own');
+    scope.twitch.mainPlaylist = own;
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    // Back up to 1440p: the backup is H.264, which an HEVC player cannot decode.
+    assert.equal(await text(scope, HEVC_MEDIA_URL), own);
+    // It stays on its own stream from then on, with no reload.
+    assert.equal(await text(scope, MAIN_MEDIA_URL), own);
+    assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end']);
+});
+
 describe('after an ad break on a backup of a lower quality than the player asks', () => {
     /** A 1080p player left on the 720p backup by an ad break that has just ended, at `Date.now()` 0. */
     async function afterBreak(overrides: Partial<FakeTwitch> = {}) {
