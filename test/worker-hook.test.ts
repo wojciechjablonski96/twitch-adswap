@@ -1683,6 +1683,21 @@ test('a backup found after the move to another channel brings no notice back', a
     assert.deepEqual(scope.events, ['ad-start', 'ad-end']);
 });
 
+test('a backup found after the move to another channel is not used for the next pre-roll', async () => {
+    const scope = await hooked();
+    const late = text(scope, MAIN_MEDIA_URL);
+    while (!scope.events.includes('ad-start')) await Promise.resolve();
+    await text(scope, USHER_URL.replace('somechannel', 'otherchannel'));
+    await late;
+
+    // Back on the first channel, on a pre-roll, with ads on every backup: the new player gets its own ad.
+    scope.twitch.mainPlaylist = ALL_ADS_PLAYLIST;
+    const backupAd = ALL_ADS_PLAYLIST.replaceAll('https://ad.ts', 'https://backup-ad.ts');
+    scope.twitch.backupPlaylists = { embed: backupAd, popout: backupAd };
+    await text(scope, USHER_URL);
+    for (let i = 0; i < 2; i++) assert.equal(await text(scope, MAIN_MEDIA_URL), ALL_ADS_PLAYLIST);
+});
+
 describe('a playlist asked for before the player moves to another channel, and answered after', () => {
     /** Holds back the answers of the main media playlist once `held` is set. */
     async function withLateAnswers() {

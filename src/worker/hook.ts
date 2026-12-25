@@ -1029,7 +1029,7 @@ export function installWorkerHook(
                 master.backup = swapped;
                 master.backupHeight = backup.height;
                 master.serving = describe(swapped, backup.height);
-                state.swappedPlayer ??= swapped;
+                if (state.info.inAd) state.swappedPlayer ??= swapped;
                 if (hasAds(backup.text, config.adMarkers)) {
                     return (
                         (await searchAdFree(state, master, wanted, swapped, liveAt, deadline)) ??
@@ -1132,7 +1132,8 @@ export function installWorkerHook(
 
     /** Puts `master` on the ad-free backup `clean`, which the player then stays on; `preroll` in a pre-roll shown whole. */
     function swapTo(state: ChannelState, master: MasterPlaylist, clean: CleanPlaylist, preroll = false): string {
-        state.swappedPlayer = clean.playerType;
+        // The search can answer once the break is over: the next one does not start on this backup.
+        if (state.info.inAd) state.swappedPlayer = clean.playerType;
         master.backup = clean.playerType;
         master.backupHeight = clean.height;
         master.serving = describe(clean.playerType, clean.height);
