@@ -623,6 +623,36 @@ test('a player left on a backup gets its own playlist once it asks for an HEVC v
     assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'ad-end']);
 });
 
+test("a player on another player's playlist gets its own once it asks for an HEVC variant", async () => {
+    const scope = fakeScope({ mainHasAds: false, backupHasAds: true });
+    const usher = (sig: string) => USHER_URL.replace('sig=orig', `sig=${sig}`);
+    const small = (name: string) =>
+        `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360,CODECS="avc1.4D401E",VIDEO="360p30"\nhttps://weaver/${name}.m3u8\n`;
+    let smallAds = false;
+    const twitchFetch = scope.fetch;
+    scope.fetch = async (input, init) => {
+        const url = String(input);
+        if (url === USHER_URL) return new Response(HEVC_MASTER);
+        if (url === usher('pbyp')) return new Response(small('pbyp360'));
+        if (url === usher('other')) return new Response(small('other360'));
+        if (url === 'https://weaver/pbyp360.m3u8') return new Response(CLEAN_PLAYLIST);
+        if (url === 'https://weaver/other360.m3u8') return new Response(smallAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
+        return twitchFetch(input, init);
+    };
+    installWorkerHook(scope, config);
+    for (const url of [USHER_URL, usher('pbyp'), usher('other')]) await text(scope, url);
+    await text(scope, 'https://weaver/pbyp360.m3u8');
+    scope.twitch.mainHasAds = true;
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST); // borrowed
+    smallAds = true;
+    await text(scope, 'https://weaver/other360.m3u8'); // keeps the break going
+    const own = CLEAN_PLAYLIST.replace('clean', 'own');
+    scope.twitch.mainPlaylist = own;
+    assert.equal(await text(scope, HEVC_MEDIA_URL), own);
+    assert.ok(!scope.events.includes('ad-end'));
+    assert.equal(await text(scope, MAIN_MEDIA_URL), own);
+});
+
 describe('after an ad break on a backup of a lower quality than the player asks', () => {
     /** A 1080p player left on the 720p backup by an ad break that has just ended, at `Date.now()` 0. */
     async function afterBreak(overrides: Partial<FakeTwitch> = {}) {

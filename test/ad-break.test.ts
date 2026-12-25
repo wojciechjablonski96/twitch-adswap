@@ -159,6 +159,14 @@ describe('a whole ad break, as a player plays it', () => {
                         };
                         const played = await play(t, length, backups);
                         assertInOrder(played, `${length} segments, backups ${JSON.stringify(backups)}`);
+                        const what = JSON.stringify({ length, backups });
+                        const live = liveNumbers(played);
+                        if (embedLength === 0) {
+                            assert.ok(!played.segments.some((s) => s.startsWith('ad')), what);
+                        }
+                        for (let n = live[0]!; n < AD_FROM; n++) assert.ok(live.includes(n), `${what}: skipped L${n}`);
+                        for (let n = AD_FROM + length + 10; n <= LAST; n++)
+                            assert.ok(live.includes(n), `${what}: skipped L${n}`);
                     }
                 }
             }

@@ -275,8 +275,8 @@ export interface SequenceTrack {
     /** The highest number served, or null before the first playlist. */
     end: number | null;
     /**
-     * The segment served with the number `end`: its URL, its date if it is a live one, and its duration in ms. Null
-     * before the first playlist.
+     * The first segment served with the number `end` (the one the player has): its URL, its date if it is a live one, and
+     * its duration in ms. Null before the first playlist.
      */
     last: { url: string; date: number | null; duration: number } | null;
 }
@@ -356,9 +356,10 @@ export function renumber(text: string, track: SequenceTrack): string {
     keepNewest(track.seen);
     keepNewest(track.dates);
     const end = start + segments.length - 1;
-    if (track.end === null || end >= track.end) {
+    const url = segments.at(-1)!;
+    // A segment with the number of another one, served before, never reaches the player: it is not the last one it has.
+    if (track.end === null || end > track.end || (end === track.end && url === track.last?.url)) {
         track.end = end;
-        const url = segments.at(-1)!;
         // The last live segment a player is held on is served again without its date (`strip`): it keeps it.
         const known = track.last?.url === url ? track.last.date : null;
         track.last = { url, date: dates.at(-1) ?? known, duration };
