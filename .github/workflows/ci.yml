@@ -10,8 +10,8 @@ permissions:
   contents: read
   pull-requests: read
 
-# A new push to a pull request cancels its previous run; runs on main always finish, so a
-# release is never cut in half.
+# A new push to a pull request cancels its previous run. A run on main that has started always
+# finishes, so a release is never cut in half; one still waiting is cancelled by a newer push.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -52,7 +52,8 @@ jobs:
 
   # release-please keeps a release PR open (version bump + CHANGELOG.md) from the conventional
   # commits on main. Merging it tags the version and creates the GitHub release, and this job
-  # attaches the scripts and the extension packages built from that commit.
+  # attaches the scripts and the extension packages. They are built from the tag: when the run of the
+  # release commit was cancelled by a newer push, the release is made by the run of that later commit.
   release:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -65,10 +66,17 @@ jobs:
       - id: release
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
       - if: steps.release.outputs.release_created == 'true'
-        uses: actions/download-artifact@v8
+        uses: actions/checkout@v7
         with:
-          name: dist
-          path: dist/
+          ref: ${{ steps.release.outputs.tag_name }}
+      - if: steps.release.outputs.release_created == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Build from the release tag
+        if: steps.release.outputs.release_created == 'true'
+        run: npm ci && npm run build
       - name: Attach the scripts and the extension packages to the release
         if: steps.release.outputs.release_created == 'true'
         env:
