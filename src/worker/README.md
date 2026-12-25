@@ -250,9 +250,10 @@ source and sets the configuration global before it runs.
   `restoredAt`. An ad break that starts less than `PRE_ROLL_WINDOW_MS` (60 s)
   after it counts as a pre-roll caused by it (`failedRestores`); after `MAX_HEVC_RESTORES` (3) the channel stays
   where the breaks leave it until it is left. A break in which no ad was cut short emits no `reload-player` at its end.
-- A reload of (a), (c) or (d) is asked for one master (`reload`, which drops it from `masters`). If that master's player
+- A reload of (a), (c) or (d) is asked for one master (`reload`, which drops it from `masters`: its ads no longer hold
+  the break). If that master's player
   still requests its media playlists `RELOAD_RETRY_MS` (10 s) later, the page did not reload it (paused, or not
-  found): `reload-player` is emitted again on that request, up to `MAX_RELOAD_ASKS` (3) in all for the master (for (a), in each break). It is
+  found): it is put back in `masters`, where the next asks leave it, and `reload-player` is emitted again on that request, up to `MAX_RELOAD_ASKS` (3) in all for the master (for (a), in each break). It is
   not asked again once a break started or ended since the last ask (`reloadAsked`), nor by the playlist that starts or may end one: the reason for it may be gone. Nor is it
   asked again when its reason no longer holds (`stillNeeded`): the HEVC variant is no longer played or needed, the
   player is on a new backup, or it no longer has to leave its backup (as when it asks for an HEVC variant, which takes it
