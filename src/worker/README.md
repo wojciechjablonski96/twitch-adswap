@@ -227,7 +227,8 @@ source and sets the configuration global before it runs.
   `reload-player`. Their `breakEndedAt` is set, as at every end of a break. It also stops the stall watchdog of every
   other channel.
 - `reload-player` is emitted (a) during an ad break, instead of a swap, the first time the requested variant is HEVC
-  and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break, then only retried (see below). While the requested
+  and `avcMaster` exists (sets `useAvcMaster`). It is sent once per break and player (`MasterPlaylist.hevcAskedIn`: also in the
+  next break, if the page did not carry it out), then only retried (see below). While the requested
   variant is HEVC and `avcMaster` exists, ads are only stripped (`ad-stripped`), never swapped for an H.264 backup; a
   swap can only happen on a later refresh, once the reloaded player requests an H.264 variant. (b) right after `ad-end`,
   with `ifAdUi`, if the player was shown an ad cut short in the break (`adCut`, see above); a player on a backup or on the
@@ -244,7 +245,7 @@ source and sets the configuration global before it runs.
   where the breaks leave it until it is left. A break in which no ad was cut short emits no `reload-player` at its end.
 - A reload of (a), (c) or (d) is asked for one master (`reload`, which drops it from `masters`). If that master's player
   still requests its media playlists `RELOAD_RETRY_MS` (10 s) later, the page did not reload it (paused, or not
-  found): `reload-player` is emitted again on that request, up to `MAX_RELOAD_ASKS` (3) in all for the master. It is
+  found): `reload-player` is emitted again on that request, up to `MAX_RELOAD_ASKS` (3) in all for the master (for (a), in each break). It is
   not asked again once a break started or ended since the last ask (`reloadAsked`): the reason for it may be gone. Nor is it
   asked again when its reason no longer holds (`stillNeeded`): the HEVC variant is no longer played or needed, the
   player is on a new backup, or it no longer has to leave its backup.
