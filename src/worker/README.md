@@ -309,7 +309,8 @@ source and sets the configuration global before it runs.
   its token fields (`player #<n> token:`, `describeToken`). Each `#EXT-X-DATERANGE`
   class of a player's media playlist that is not in `KNOWN_DATERANGE_CLASSES` is logged once
   (`unknown DATERANGE class <name>`), to spot a new kind of ad.
-- A main media playlist loses its `twitch-maf-ad` ranges (`removeSideAds`) before anything else reads it: they are no
+- A main media playlist, and another player's playlist lent to it, loses its `twitch-maf-ad` ranges (`removeSideAds`)
+  before anything else reads it: they are no
   ad break and are never served. With debug logs on, the first playlist of a player that had one logs
   `side-by-side ad range removed`. Capture and the unknown-class log see the playlist as Twitch served it.
 - With `config.capture` on, posts `CaptureMessage`s (`{ __adswap: 'capture', playlist }`) to the page: the players'

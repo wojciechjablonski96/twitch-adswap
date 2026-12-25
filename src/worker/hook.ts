@@ -775,7 +775,7 @@ export function installWorkerHook(
                     timers,
                     async (signal) => {
                         const res = await realFetch(variant.url, { signal });
-                        return res.ok ? await res.text() : null;
+                        return res.ok ? removeSideAds(await res.text()) : null;
                     },
                     Math.min(left, BACKUP_TIMEOUT_MS),
                 );

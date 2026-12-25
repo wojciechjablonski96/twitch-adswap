@@ -2254,3 +2254,24 @@ describe('players gone for a long time', () => {
         assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
     });
 });
+
+test("another player's playlist is lent without its side-by-side ad", async () => {
+    const scope = fakeScope({ mainHasAds: false, backupHasAds: true });
+    const range = '#EXT-X-DATERANGE:ID="m",CLASS="twitch-maf-ad",START-DATE="x",DURATION=60.000';
+    const pbypUrl = USHER_URL.replace('sig=orig', 'sig=pbyp');
+    const pbypMaster =
+        '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360,CODECS="avc1.4D401E",VIDEO="360p30"\nhttps://weaver/pbyp360.m3u8\n';
+    const twitchFetch = scope.fetch;
+    scope.fetch = async (input, init) => {
+        const url = String(input);
+        if (url === pbypUrl) return new Response(pbypMaster);
+        if (url === 'https://weaver/pbyp360.m3u8')
+            return new Response(CLEAN_PLAYLIST.replace('#EXTM3U\n', `#EXTM3U\n${range}\n`));
+        return twitchFetch(input, init);
+    };
+    installWorkerHook(scope, config);
+    for (const url of [USHER_URL, pbypUrl]) await text(scope, url);
+    await text(scope, 'https://weaver/pbyp360.m3u8');
+    scope.twitch.mainHasAds = true;
+    assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+});
