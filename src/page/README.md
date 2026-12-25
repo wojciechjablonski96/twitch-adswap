@@ -177,7 +177,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   then every request goes on as it was. After it, only `.m3u8` requests go through the hook. A failed install is logged,
   not tried again, and leaves the page's `fetch` in charge. The hook's own requests use the `fetch` from before
   `captureGqlHeaders`, or the made-up device of a backup token would be taken for the viewer's. A `Response` the hook
-  made gets the URL it was asked for: hls.js reads it. A request aborted meanwhile is rejected. An error thrown by
+  made gets the URL it was asked for: hls.js reads it. A request aborted meanwhile is rejected, its signal being in `init` or in a `Request`. An error thrown by
   `onEvent` is logged.
 - While the page loads the media playlists of a live (one in the last `PAGE_PLAYER_MS`, 30 s), the main player is the hls.js one and the workers only have the small
   picture-by-picture player: their events are left out (`workerEvents`), or its stall would reload the main player. An `ad-end` is still passed on if

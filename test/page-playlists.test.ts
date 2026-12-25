@@ -222,4 +222,13 @@ describe('hookPagePlaylists', () => {
         controller.abort();
         await assert.rejects(answer, { name: 'AbortError' });
     });
+
+    test('so is one whose signal is in a Request, as hls.js makes them', async () => {
+        const { win, text } = setup();
+        await text(USHER_URL);
+        const controller = new AbortController();
+        const answer = win.fetch(new Request(MAIN_MEDIA_URL, { signal: controller.signal }));
+        controller.abort();
+        await assert.rejects(answer, { name: 'AbortError' });
+    });
 });

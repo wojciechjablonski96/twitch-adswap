@@ -127,9 +127,11 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
         // A master alone can be a prefetch for the player of a worker.
         if (liveMedia.has(url.trim())) lastLiveMedia = now();
         const isMaster = LIVE_MASTER_RE.test(url);
+        // hls.js gives its signal in a `Request`; one in `init` comes first, as for the browser's fetch.
+        const signal = init?.signal ?? (input instanceof Request ? input.signal : null);
         return scope.fetch(input, init).then(async (res) => {
             // The hook can answer long after hls.js gave up: reject then, as the browser's fetch does.
-            init?.signal?.throwIfAborted();
+            signal?.throwIfAborted();
             if (isMaster && res.ok) await rememberLive(res.clone());
             return withUrl(res, url.trim());
         });
