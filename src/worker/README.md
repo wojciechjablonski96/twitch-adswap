@@ -19,7 +19,7 @@ source and sets the configuration global before it runs.
   - Exported timing constants (described under Invariants): `STALL_TIMEOUT_MS` (8 s), `MAX_STALL_RELOADS` (3),
     `MAX_HOLD_MS` (10 s), `BYSTANDER_REFRESHES` (6), `MAX_MASTERS` (4), `GONE_MS` (30 min), `HEVC_RESTORE_MS`
     (2 min), `PRE_ROLL_WINDOW_MS` (60 s), `PROBE_MS` (10 s), `SEARCH_RETRY_MS` (3 s), `NEW_SESSIONS_MS` (60 s),
-    `MAX_HEVC_RESTORES` (3), `RELOAD_RETRY_MS` (10 s), `MAX_RELOAD_ASKS` (3).
+    `MAX_HEVC_RESTORES` (3), `RELOAD_RETRY_MS` (10 s), `MAX_RELOAD_ASKS` (3), `MIN_NEW_SESSIONS_WAIT_MS` (2 s).
   - `installWorkerHook(scope: WorkerScope, config: Config, takesOver = () => true): void`: replaces `scope.fetch`, registers a `message`
     listener for page messages, and posts `WorkerEvent`s to the page.
 - `backup.ts`:
@@ -85,7 +85,7 @@ source and sets the configuration global before it runs.
     tag between the two). A `,live` `#EXTINF` with no URL is skipped.
   - `lastProgramTime(text: string): number | null`: the time (ms since the epoch) of the last
     `#EXT-X-PROGRAM-DATE-TIME` line, or null if there is none or it does not parse.
-  - `interface SequenceTrack { seen; end }`, `createSequenceTrack(): SequenceTrack` and
+  - `interface SequenceTrack { seen; dates; end; last }`, `createSequenceTrack(): SequenceTrack` and
     `renumber(text: string, track: SequenceTrack): string`: the numbering of the segments served to one player, by
     the URL line of each `#EXTINF` (past any tag between them; see Invariants).
 
@@ -136,7 +136,9 @@ source and sets the configuration global before it runs.
   backup is in an ad with no new live segment: the player then goes back to it with no reload, on the numbers of
   `renumber`, rather than being held and then shown the backup's ad (`ownOrBackup`). Else a player stays on its backup after the break too,
   as long as the backup answers (`ownOrBackup`; a backup lost in the same way is cleared and `reload-player` is emitted), unless its
-  variant is lower than the one the player asks (`MasterPlaylist.backupHeight`, see (d) below). The debug log names
+  variant is lower than the one the player asks (`MasterPlaylist.backupHeight`, see (d) below), or the player asks for an
+  HEVC variant (a quality change): backups are H.264, so it gets its own ad-free playlist at once, with no reload, and
+  leaves the backup. The debug log names
   the height of the backup variant actually served, not the one asked.
 - `ChannelState.masters` keeps every master whose player still fetches (`isPlaying`: a request in the last
   `BYSTANDER_REFRESHES` of the channel) and, up to `MAX_MASTERS` (4), gone ones whose last playlist was ad-free. When
@@ -153,9 +155,16 @@ source and sets the configuration global before it runs.
   segments (`#EXT-X-PROGRAM-DATE-TIME`): with "Auto" quality this happens with no ad at all, and numbering its last segment
   after the last one served played the same 2 to 4 s twice. The old rule is kept when no date matches, or when the new
   source ends more than 1 segment before or 4 after the last one served.
+- Before that rule, the live segment that follows the last one served gets the next number when it can be told
+  (`startAfterLast`, `SequenceTrack.last`): the one after that segment (found by URL, or by date in another source), or
+  the first one that starts once that segment is over (`DATE_TOLERANCE_MS`, 100 ms). Ads between the two are numbered as
+  old ones, so a player spared an ad (stripped, or a backup in its place) does not play the end of it when its own
+  playlist comes back with the ad still in it, nor a live segment twice. Ads with no live segment after them, or that
+  follow an ad the player was served, are not passed over: they are left in. It cannot be told after an ad when the source
+  changes, or with no dates; and a new source out of the reach above (1 segment before, 4 after) follows the old rule.
 - Every media playlist served goes through `renumber` (`MasterPlaylist.sequence`): sources have their own
-  `#EXT-X-MEDIA-SEQUENCE`, and a player served a lower number than before stalls for good. A segment URL already
-  served keeps its number; a new source continues after the last number served. A pre-roll starts at 0 with a few
+  `#EXT-X-MEDIA-SEQUENCE`, and a player served a lower number than before stalls for good. When the rule above does not
+  apply, a segment URL already served keeps its number; a new source continues after the last number served. A pre-roll starts at 0 with a few
   segments: when a longer source follows it, its oldest segments are left out rather than numbered below 0.
 - A player shown the ad from its start (an all-ads playlist with no live segment served to it yet, e.g. a pre-roll,
   `MasterPlaylist.adsShown` without `adCut`) gets every later media playlist of that break unchanged, live segments
@@ -207,7 +216,7 @@ source and sets the configuration global before it runs.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
   refresh (or `ad-shown`, once each time its ads start to be left in), then `ad-end` once the playlist of a player that had ads in the break has no ad markers or `adsOver` says its ads
   are over, or after `BYSTANDER_REFRESHES` (see above). When `adsOver` ends the break, the playlist is still served as
-  is: `renumber` numbers its old ad segments before the ones the player already has. During a break, after each media playlist request, `ad-free-player` is sent when
+  is: `renumber` numbers its old ad segments before the live ones the player gets next. During a break, after each media playlist request, `ad-free-player` is sent when
   whether the small player (a playing master, `isPlaying`, with `hadAds` false and the token's player type
   `picture-by-picture` or unknown: not a main player just reloaded) is ad-free changes (`ChannelState.adFreePlayer`, false at
   the start of each break): the page shows the small picture-by-picture player only while it has no ad. No `ad-swapped`, `ad-stripped` or `ad-shown` is emitted outside a break
@@ -305,4 +314,5 @@ source and sets the configuration global before it runs.
 
 ## Verification
 
-- Run: `npm test` (worker tests are `test/playlist.test.ts`, `test/worker-hook.test.ts` and `test/capture.test.ts`)
+- Run: `npm test` (worker tests are `test/playlist.test.ts`, `test/worker-hook.test.ts`, `test/ad-break.test.ts` (whole
+  breaks, as a simulated player plays them) and `test/capture.test.ts`)

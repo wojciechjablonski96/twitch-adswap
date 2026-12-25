@@ -274,6 +274,11 @@ export interface SequenceTrack {
     dates: Map<number, number>;
     /** The highest number served, or null before the first playlist. */
     end: number | null;
+    /**
+     * The segment served with the number `end`: its URL, its date if it is a live one, and its duration in ms. Null
+     * before the first playlist.
+     */
+    last: { url: string; date: number | null; duration: number } | null;
 }
 
 const TRACKED_SEGMENTS = 200;
@@ -285,17 +290,22 @@ const TRACKED_SEGMENTS = 200;
 const MAX_SEGMENTS_BEHIND = 1;
 const MAX_SEGMENTS_AHEAD = 4;
 
+/** A segment of another source that starts at most this long before the end of the last one served follows it. */
+const DATE_TOLERANCE_MS = 100;
+
 export function createSequenceTrack(): SequenceTrack {
-    return { seen: new Map(), dates: new Map(), end: null };
+    return { seen: new Map(), dates: new Map(), end: null, last: null };
 }
 
 /**
  * Renumbers a media playlist (`#EXT-X-MEDIA-SEQUENCE`) so that its player sees one stream whose numbers only grow,
  * whichever playlist it comes from: its own, a backup's or another player's, each numbered on its own. A player
  * takes a segment with a lower number than one it already has for an old one: served a playlist numbered lower than
- * the previous one, it waits, stalled, for numbers it will never get. A segment served before keeps its number; in a
- * playlist with none of them (a new source, or another quality of the same one), a live segment of a date served before
- * gets the number that date had, so nothing is played twice or skipped. If no date matches, or the player would wait too
+ * the previous one, it waits, stalled, for numbers it will never get. The live segment that follows the last one served
+ * gets the next number (`startAfterLast`): ads between the two, which the player was spared, are numbered as old ones.
+ * Else a segment served before keeps its number; in a playlist with none of them (a new source, or another quality of
+ * the same one), a live segment of a date served before gets the number that date had, so nothing is played twice or
+ * skipped. If no date matches, or the player would wait too
  * long or fall behind the live, the last segment comes right after the last one served, and the older ones of the new
  * source are left behind it. Numbers cannot be negative: after a playlist that started at 0 (a
  * pre-roll does, with a few segments), the oldest segments of a longer new source are left out.
@@ -309,6 +319,8 @@ export function renumber(text: string, track: SequenceTrack): string {
     const segments: string[] = [];
     /** The date of each live segment. An ad has the date of the live it covers: null. */
     const dates: (number | null)[] = [];
+    const live: boolean[] = [];
+    let duration = 0;
     let date: number | null = null;
     for (let i = 0; i < lines.length - 1; i++) {
         const line = lines[i]!;
@@ -317,14 +329,18 @@ export function renumber(text: string, track: SequenceTrack): string {
         const url = segmentUrlIndex(lines, i);
         if (url === -1) continue;
         segments.push(lines[url]!.trim());
-        dates.push(line.includes(',live') ? date : null);
+        duration = Number.parseFloat(line.slice('#EXTINF:'.length)) * 1000 || 0;
+        live.push(line.includes(',live'));
+        dates.push(live.at(-1) ? date : null);
         date = null;
     }
     if (segments.length === 0) return text;
 
     const known = segments.findIndex((url) => track.seen.has(url));
+    const next = startAfterLast(segments, live, dates, track);
     let start: number;
-    if (known !== -1) start = track.seen.get(segments[known]!)! - known;
+    if (next !== null && (known !== -1 || inReach(next, segments.length, track.end!))) start = next;
+    else if (known !== -1) start = track.seen.get(segments[known]!)! - known;
     else if (track.end === null) start = first;
     else start = startByDate(dates, track, track.end) ?? track.end + 1 - (segments.length - 1);
 
@@ -339,11 +355,49 @@ export function renumber(text: string, track: SequenceTrack): string {
     });
     keepNewest(track.seen);
     keepNewest(track.dates);
-    track.end = Math.max(track.end ?? -Infinity, start + segments.length - 1);
+    const end = start + segments.length - 1;
+    if (track.end === null || end >= track.end) {
+        track.end = end;
+        const url = segments.at(-1)!;
+        // The last live segment a player is held on is served again without its date (`strip`): it keeps it.
+        const known = track.last?.url === url ? track.last.date : null;
+        track.last = { url, date: dates.at(-1) ?? known, duration };
+    }
 
     if (start === first) return text;
     lines[header] = `#EXT-X-MEDIA-SEQUENCE:${start + dropped}`;
     return dropFirstSegments(lines, dropped).join('\n');
+}
+
+/**
+ * The number of the first segment of a playlist in which the live segment after the last one served gets the next
+ * number, or null if the playlist does not tell where the player is. After a live segment, the ads before the next live
+ * one are passed over: the player was served the stream without them (stripped, or a backup in their place). They are
+ * not when no live segment follows them (the ad is left in), nor after an ad, which the player is then shown whole.
+ */
+function startAfterLast(
+    segments: readonly string[],
+    live: readonly boolean[],
+    dates: readonly (number | null)[],
+    { end, last }: SequenceTrack,
+): number | null {
+    if (end === null || last === null) return null;
+    let at = segments.lastIndexOf(last.url);
+    if (at === -1 && last.date !== null) at = dates.lastIndexOf(last.date);
+    if (at !== -1) {
+        const next = live[at] ? live.indexOf(true, at + 1) : -1;
+        return next === -1 ? end - at : end + 1 - next;
+    }
+    if (last.date === null) return null;
+    const over = last.date + last.duration - DATE_TOLERANCE_MS;
+    const next = dates.findIndex((date) => date !== null && date > last.date! && date >= over);
+    return next === -1 ? null : end + 1 - next;
+}
+
+/** Whether a new source numbered from `start` ends close enough to the last segment served (`MAX_SEGMENTS_AHEAD`). */
+function inReach(start: number, length: number, end: number): boolean {
+    const ahead = start + length - 1 - end;
+    return ahead >= -MAX_SEGMENTS_BEHIND && ahead <= MAX_SEGMENTS_AHEAD;
 }
 
 /** The number of the first segment of a new source, from the last date it shares with the segments served, or null. */
@@ -352,8 +406,7 @@ function startByDate(dates: readonly (number | null)[], track: SequenceTrack, en
         const served = dates[i] == null ? undefined : track.dates.get(dates[i]!);
         if (served === undefined) continue;
         const start = served - i;
-        const ahead = start + dates.length - 1 - end;
-        return ahead >= -MAX_SEGMENTS_BEHIND && ahead <= MAX_SEGMENTS_AHEAD ? start : null;
+        return inReach(start, dates.length, end) ? start : null;
     }
     return null;
 }

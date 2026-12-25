@@ -326,6 +326,74 @@ describe('renumber', () => {
             assert.equal(renumber(dated('backup', 50, 10, 22), track), dated('backup', 0, 18, 22));
         });
 
+        test('the live after an ad the player was spared comes next, the ad behind it', () => {
+            for (const source of ['own', 'other']) {
+                const track = createSequenceTrack();
+                renumber(dated('own', 100, 10, 20), track); // 20 s is 105
+                const ad = dated('ad', 0, 22, 26, 'Amazon').split('\n').slice(2);
+                const back = [dated(source, 7, 14, 20), ...ad, ...dated(source, 0, 28, 30).split('\n').slice(2)];
+                assert.equal(sequenceOf(renumber(back.join('\n'), track)), 99, source); // 28 s is 106
+                assert.equal(track.end, 107, source);
+            }
+        });
+
+        test('an ad with no live after it comes next: it is left in', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track);
+            const ad = dated('ad', 0, 22, 26, 'Amazon').split('\n').slice(2);
+            renumber([dated('own', 100, 10, 20), ...ad].join('\n'), track);
+            assert.equal(track.end, 108);
+            // So does the live after it, though it follows a live segment served before the ad.
+            const live = dated('own', 0, 28, 28).split('\n').slice(2);
+            renumber([dated('own', 100, 10, 20), ...ad, ...live].join('\n'), track);
+            assert.equal(track.end, 109);
+        });
+
+        test('the rest of an ad the player is served comes next, not the live after it', () => {
+            const track = createSequenceTrack();
+            const ad = (to: number) => dated('ad', 0, 22, to, 'Amazon').split('\n').slice(2);
+            renumber([dated('own', 100, 10, 20), ...ad(24)].join('\n'), track); // 24 s is 107
+            const live = dated('own', 0, 28, 28).split('\n').slice(2);
+            renumber([dated('own', 100, 10, 20), ...ad(26), ...live].join('\n'), track);
+            assert.equal(track.seen.get('https://video.test/ad26.ts'), 108);
+            assert.equal(track.end, 109);
+        });
+
+        test('a player held on its last live segment, served again with no date, is spared the ad too', () => {
+            const track = createSequenceTrack();
+            renumber(dated('backup', 7, 10, 20), track); // 20 s is 12
+            renumber(playlist(50, ['backup20']), track);
+            const ad = dated('ad', 0, 22, 26, 'Amazon').split('\n').slice(2);
+            const live = dated('own', 0, 28, 30).split('\n').slice(2);
+            renumber([dated('own', 100, 10, 20), ...ad, ...live].join('\n'), track);
+            assert.equal(track.seen.get('https://video.test/own28.ts'), 13);
+            assert.equal(track.end, 14);
+        });
+
+        test('the segment after the same one of another source comes next, whatever their durations', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track);
+            const shorter = dated('backup', 7, 10, 22).replace('10:00:22.000Z', '10:00:21.500Z');
+            renumber(shorter, track);
+            assert.equal(track.end, 106);
+        });
+
+        test('a segment that starts a few ms before the last one is over comes next', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track);
+            const backup = dated('backup', 7, 18, 24).replaceAll(/:(\d\d)\.000Z/g, (_, s) => `:${Number(s) - 1}.950Z`);
+            renumber(backup, track);
+            assert.equal(track.seen.get('https://video.test/backup22.ts'), 106);
+        });
+
+        test('a segment that starts before the last one served is over does not come next', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track); // over at 22 s
+            renumber(dated('backup', 7, 15, 23), track); // 21 s would play 1 s again
+            assert.equal(track.seen.get('https://video.test/backup21.ts'), 105);
+            assert.equal(track.end, 106);
+        });
+
         test('never on an ad: it has the date of the live it covers', () => {
             const track = createSequenceTrack();
             renumber(dated('ad', 100, 10, 20, 'Amazon'), track);
