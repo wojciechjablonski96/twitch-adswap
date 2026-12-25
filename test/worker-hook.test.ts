@@ -1526,6 +1526,54 @@ test('a backup found after the move to another channel brings no notice back', a
     assert.deepEqual(scope.events, ['ad-start', 'ad-end']);
 });
 
+describe('a playlist asked for before the player moves to another channel, and answered after', () => {
+    /** Holds back the answers of the main media playlist once `held` is set. */
+    async function withLateAnswers() {
+        const scope = fakeScope();
+        const late: { held: Promise<void> | null } = { held: null };
+        const twitchFetch = scope.fetch;
+        scope.fetch = async (input, init) => {
+            const res = await twitchFetch(input, init);
+            if (String(input) === MAIN_MEDIA_URL) await late.held;
+            return res;
+        };
+        installWorkerHook(scope, config);
+        await text(scope, USHER_URL);
+        /** The playlist asked for just before the move. */
+        const lateAnswer = async () => {
+            let release = () => {};
+            late.held = new Promise((resolve) => (release = resolve));
+            const answer = text(scope, MAIN_MEDIA_URL);
+            await text(scope, USHER_URL.replace('somechannel', 'otherchannel'));
+            release();
+            late.held = null;
+            return answer;
+        };
+        return { scope, lateAnswer };
+    }
+
+    test('starts no ad break: its ads are only stripped', async () => {
+        const { scope, lateAnswer } = await withLateAnswers();
+        assert.ok(!hasSegment(await lateAnswer(), 'https://ad.ts'));
+        scope.advance(STALL_TIMEOUT_MS * 10);
+        assert.deepEqual(scope.events, []);
+        // The other master was only loaded ahead: the player goes on with this channel, and its ads are blocked.
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.deepEqual(scope.events, ['ad-start', 'ad-swapped']);
+    });
+
+    test('leaves a player on the backup it is on', async () => {
+        const { scope, lateAnswer } = await withLateAnswers();
+        await text(scope, MAIN_MEDIA_URL);
+        scope.twitch.mainHasAds = false;
+        await text(scope, MAIN_MEDIA_URL);
+        scope.events.length = 0;
+        scope.twitch.mainHasAds = true;
+        assert.equal(await lateAnswer(), CLEAN_PLAYLIST);
+        assert.deepEqual(scope.events, []);
+    });
+});
+
 test('backup tokens are reused within an ad break', async () => {
     const scope = await hooked();
     await text(scope, MAIN_MEDIA_URL);

@@ -253,6 +253,8 @@ interface ChannelState {
     swappedPlayer: string | null;
     /** `Date.now()` of the last media playlist request. */
     lastFetch: number;
+    /** Times the player moved to another channel (its master playlist was loaded). */
+    moves: number;
     /** Fires when the player stops fetching media playlists during an ad break. */
     watchdog: unknown;
     /**
@@ -386,6 +388,7 @@ export function installWorkerHook(
         // an ad-free playlist again. End them now (no reload: the player is busy with the new channel).
         for (const other of channels.values()) {
             if (other.info.channel === channel || !takesOver(channel)) continue;
+            other.moves++;
             stopWatchdog(other);
             if (!other.info.inAd) continue;
             endBreak(other);
@@ -412,6 +415,7 @@ export function installWorkerHook(
             swappedPlayer: null,
             lastFetch: 0,
             watchdog: null,
+            moves: 0,
             pending: 0,
             stallReloads: 0,
             adBreak: 0,
@@ -801,6 +805,7 @@ export function installWorkerHook(
         master: MasterPlaylist,
         text: string,
         wantsHevc: boolean,
+        late: boolean,
     ): Promise<string> {
         const { info } = state;
         master.serving = 'original';
@@ -880,6 +885,15 @@ export function installWorkerHook(
                 reload(state, master, 'leave-backup');
             }
             return served;
+        }
+
+        // Asked for before the player moved to another channel: a break started now would never see its end. The next
+        // request, if the player did stay on this channel, starts it.
+        if (late && !info.inAd) {
+            const other = master.borrowed
+                ? await fromAdFreePlayer(state, master, wanted, deadline)
+                : await ownOrBackup(state, master, wanted, text);
+            return other === null || other === text ? strip(state, master, text) : other;
         }
 
         if (!info.inAd) {
@@ -1100,6 +1114,7 @@ export function installWorkerHook(
         const media = masterByMediaUrl.get(url);
         const state = media && channels.get(media.channel);
         if (media && state) {
+            const { moves } = state;
             const res = await realFetch(input, init);
             if (!res.ok) return res;
             media.master.lastFetch = ++state.fetches;
@@ -1130,7 +1145,14 @@ export function installWorkerHook(
                 media.master.sideAd = sideAd;
                 let out = text;
                 try {
-                    out = await processMediaPlaylist(url, state, media.master, text, requested !== url);
+                    out = await processMediaPlaylist(
+                        url,
+                        state,
+                        media.master,
+                        text,
+                        requested !== url,
+                        state.moves !== moves,
+                    );
                     if (!media.master.holding) media.master.heldSince = null;
                     reportAdFreePlayer(state);
                 } catch (err) {
