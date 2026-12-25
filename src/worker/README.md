@@ -235,7 +235,8 @@ source and sets the configuration global before it runs.
   next break, if the page did not carry it out), then only retried (see below). While the requested
   variant is HEVC and `avcMaster` exists, ads are only stripped (`ad-stripped`), never swapped for an H.264 backup; a
   swap can only happen on a later refresh, once the reloaded player requests an H.264 variant. (b) right after `ad-end`,
-  with `ifAdUi`, if the player was shown an ad cut short in the break (`adCut`, see above); a player on a backup or on the
+  with `ifAdUi`, if the player that ends the break, or a main player still playing, was shown an ad cut short in it
+  (`adCut`, see above; `wasAdCut`: the small player's ads can outlast the main player's); a player on a backup or on the
   H.264 variants stays there, and is served its backup (`ownOrBackup`) on that refresh too, not the original playlist. (c) when the spliced backup is lost, and by the
   stall watchdog (see above). (d) for a better quality, on an ad-free refresh outside a break, once
   `HEVC_RESTORE_MS * 2 ** failedRestores` (2 min, doubled per failure) have passed since `breakEndedAt` and no such

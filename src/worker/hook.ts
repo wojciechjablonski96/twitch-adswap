@@ -584,6 +584,23 @@ export function installWorkerHook(
     }
 
     /**
+     * True when a player of the channel was shown an ad cut short (`adCut`) in the current break: `master`, which ends
+     * it, or a main player still playing whose own ads were over before those of the small player.
+     */
+    function wasAdCut(state: ChannelState, master: MasterPlaylist): boolean {
+        return (
+            master.adCut ||
+            state.masters.some(
+                (m) =>
+                    m.adCut &&
+                    m.adBreak === state.adBreak &&
+                    m.playerType !== 'picture-by-picture' &&
+                    isPlaying(state, m),
+            )
+        );
+    }
+
+    /**
      * During a break, tells the page when the small picture-by-picture player starts or stops playing an ad-free
      * playlist: it can get an ad of its own while the main player plays one. A main player just reloaded, which still
      * counts as playing for a few fetches, must not pass for it: the page would show the small player's ad.
@@ -890,13 +907,14 @@ export function installWorkerHook(
                 // fresh player often gets a pre-roll, shown whole if no backup is ad-free yet, so the page reloads it
                 // only if that UI is still up a few seconds later (`ifAdUi`): once in a row only. The master is kept,
                 // as its player may go on. A player shown a whole ad needs no reload: it would only bring a pre-roll.
-                if (master.adCut && state.adUiReloads === 0) {
-                    log(`player #${master.id} was shown ads cut short: the page reloads it if Twitch's ad UI stays up`);
+                const adCut = wasAdCut(state, master);
+                if (adCut && state.adUiReloads === 0) {
+                    log(`a player was shown ads cut short: the page reloads it if Twitch's ad UI stays up`);
                     state.adUiReloads++;
                     notify({ __adswap: 'reload-player', channel: info.channel, ifAdUi: true });
                     return ownOrBackup(state, master, wanted, text);
                 }
-                if (!master.adCut) state.adUiReloads = 0;
+                if (!adCut) state.adUiReloads = 0;
             }
             // No reload back to the original stream right away: Twitch would give the fresh player ads again. A player
             // on a backup (or on the H.264 variants) stays there, except that one which wants 1440p or more goes back
