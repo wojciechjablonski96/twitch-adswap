@@ -1492,6 +1492,65 @@ describe('stall watchdog', () => {
         assert.equal(scope.lastEvent?.__adswap, 'reload-player');
     });
 
+    describe('once it asked for a reload', () => {
+        const usherUrl = (type: string) => USHER_URL.replace('token=orig', `token={"player_type":"${type}"}`);
+        const NEW_MEDIA_URL = 'https://weaver/new.m3u8';
+
+        /** A break whose stalled player was reloaded: a player of type `type` then loads the channel. */
+        async function reloadedAs(type: string) {
+            const scope = fakeScope();
+            const twitchFetch = scope.fetch;
+            let loads = 0;
+            scope.fetch = async (input, init) => {
+                const url = String(input);
+                if (url.includes('player_type') && loads++ > 0)
+                    return new Response(MASTER.replace(MAIN_MEDIA_URL, NEW_MEDIA_URL));
+                return url === NEW_MEDIA_URL ? new Response(CLEAN_PLAYLIST) : twitchFetch(input, init);
+            };
+            installWorkerHook(scope, config);
+            await text(scope, usherUrl('site'));
+            await text(scope, MAIN_MEDIA_URL);
+            scope.advance(STALL_TIMEOUT_MS);
+            assert.equal(scope.lastEvent?.__adswap, 'reload-player');
+            scope.events.length = 0;
+            await text(scope, usherUrl(type));
+            return scope;
+        }
+
+        test('the refreshes of the new player reset it, though it has no ad', async () => {
+            const scope = await reloadedAs('site');
+            for (let i = 1; i < BYSTANDER_REFRESHES; i++) {
+                scope.advance(2000);
+                await text(scope, NEW_MEDIA_URL);
+            }
+            assert.deepEqual(scope.events, []);
+            // It stalls too: it is reloaded.
+            scope.advance(STALL_TIMEOUT_MS);
+            assert.deepEqual(scope.events, ['reload-player']);
+        });
+
+        test('a new player that stops too, each time, is reloaded a few times at most', async () => {
+            const scope = await reloadedAs('site');
+            for (let i = 0; i < MAX_STALL_RELOADS * 2; i++) {
+                await text(scope, usherUrl('site'));
+                await text(scope, NEW_MEDIA_URL);
+                scope.advance(STALL_TIMEOUT_MS);
+            }
+            // The first one was asked before.
+            assert.equal(scope.events.filter((e) => e === 'reload-player').length, MAX_STALL_RELOADS - 1);
+            assert.ok(scope.events.includes('ad-end'));
+        });
+
+        test('those of the small picture-by-picture player do not', async () => {
+            const scope = await reloadedAs('picture-by-picture');
+            for (let i = 1; i < BYSTANDER_REFRESHES; i++) {
+                scope.advance(2000);
+                await text(scope, NEW_MEDIA_URL);
+            }
+            assert.ok(scope.events.includes('reload-player'));
+        });
+    });
+
     test('it stops when the player moves to another channel', async () => {
         const scope = await hooked();
         await text(scope, MAIN_MEDIA_URL);

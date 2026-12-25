@@ -111,7 +111,7 @@ source and sets the configuration global before it runs.
   error or a request for that backup throws, and is requested again next time. The whole map is cleared when the
   player moves to another channel in the middle of this channel's ad break.
 - Per-channel state (`ChannelState`: `info`, `avcMaster`, `useAvcMaster`, `breakEndedAt`, `restoredAt`,
-  `failedRestores`, `swappedPlayer`, the stall watchdog (`lastFetch`, `watchdog`, `pending`, `stallReloads`), the break counters
+  `failedRestores`, `swappedPlayer`, the stall watchdog (`lastFetch`, `watchdog`, `pending`, `stallReloads`, `reloadedAfter`), the break counters
   (`adBreak`, `breakStartedAt`, `bystanderRefreshes`, `adUiReloads`, `adFreePlayer`, `probedAt`), `fetches` and
   `masters`) outlives master playlists: each new master of a channel replaces `info`, and `avcMaster` when it has HEVC variants (a master without any, such as the picture-by-picture player's, keeps the old one), but keeps
   `inAd`, `lastGoodPlayer` and the rest, so a player reload during an ad break does not start a new break. While `useAvcMaster` is true and
@@ -123,7 +123,9 @@ source and sets the configuration global before it runs.
   that player's own variants. During a break, a player with no ads in it (a bystander, e.g. the small
   picture-by-picture player Twitch shows beside some ads, or a reloaded player whose break is already over) does not
   end the break: only `BYSTANDER_REFRESHES` (6) ad-free bystander refreshes in a row, with no ad refresh in between,
-  do. Bystander refreshes do not touch `lastFetch` or the stall watchdog.
+  do. Bystander refreshes do not touch `lastFetch` or the stall watchdog, except those of a main player (its token's type is
+  known and not `picture-by-picture`) loaded since a reload was asked for in the break (`isReloaded`): it is the player the
+  watchdog looks after, and reloading it again could bring a pre-roll.
 - Once a backup is swapped in during a break (`swappedPlayer`, and `MasterPlaylist.backup` for that player), later ad
   refreshes only use that backup (`keepBackupPlaylist`): its playlist as is when it has no ads (`ad-swapped`), else
   another ad-free backup (`findCleanPlaylist` without that player type), which becomes the player's backup
@@ -206,7 +208,7 @@ source and sets the configuration global before it runs.
   again, hundreds of requests over a long break where every backup gets ads. A fresh player's first search is never
   skipped.
 - Stall watchdog: while `inAd`, every media playlist request (except a bystander's) re-arms a `STALL_TIMEOUT_MS` (8 s) timer and resets the
-  reload count. When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
+  reload count (a bystander that is the reloaded player, `isReloaded`, only re-arms the timer). When it fires, `reload-player` is emitted with `stalledSince` (the `Date.now()` of the last request)
   and the timer is re-armed, at most `MAX_STALL_RELOADS` (3) times per stall. If it fires once more after the last
   reload (the stream most likely ended during the break), the break is ended as when the player moves to another
   channel (see below): `ad-end`, no `reload-player`, and `breakEndedAt` is set. It is stopped when the break
