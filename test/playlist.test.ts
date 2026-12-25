@@ -394,6 +394,70 @@ describe('renumber', () => {
             assert.equal(track.end, 106);
         });
 
+        const tail = (name: string, from: number, to: number, title = 'live') =>
+            dated(name, 0, from, to, title).split('\n').slice(2);
+
+        test('the same segment of another source is found by its date, though the next starts early', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track); // 20 s is 105
+            renumber(dated('backup', 7, 10, 24).replace('10:00:22.000Z', '10:00:21.500Z'), track);
+            assert.equal(track.seen.get('https://video.test/backup22.ts'), 106);
+        });
+
+        test('a segment is over after its own duration', () => {
+            const track = createSequenceTrack();
+            const long = (text: string) => text.replaceAll('#EXTINF:2.000', '#EXTINF:4.000');
+            renumber(long(dated('own', 100, 10, 20)), track); // over at 24 s
+            renumber(dated('backup', 7, 22, 26), track); // no 20 s in it
+            assert.equal(track.seen.get('https://video.test/backup24.ts'), 106);
+        });
+
+        test('a segment that starts half a second before the last one is over does not come next', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track);
+            const backup = dated('backup', 7, 18, 24).replaceAll(/:(\d\d)\.000Z/g, (_, s) => `:${Number(s) - 1}.500Z`);
+            renumber(backup, track); // 21.5 s is not next, 23.5 s is
+            assert.equal(track.seen.get('https://video.test/backup24.ts'), 106);
+        });
+
+        test('a player that missed refreshes is still spared the ad in a playlist it knows', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track); // 20 s is 105
+            renumber(
+                [dated('own', 100, 10, 20), ...tail('ad', 22, 26, 'Amazon'), ...tail('own', 28, 40)].join('\n'),
+                track,
+            );
+            assert.equal(track.seen.get('https://video.test/own28.ts'), 106);
+        });
+
+        test('a source that has nothing after the last segment served yet repeats its numbers', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track);
+            renumber(dated('backup', 7, 16, 18), track); // a source 2 s behind
+            assert.equal(track.seen.get('https://video.test/backup18.ts'), 104);
+            assert.equal(track.end, 105);
+        });
+
+        test('after an ad served last, the date of the live before it is not taken for its own', () => {
+            const track = createSequenceTrack();
+            renumber(dated('own', 100, 10, 20), track);
+            renumber([dated('own', 100, 10, 20), ...tail('ad', 22, 24, 'Amazon')].join('\n'), track); // ad24 is 107
+            assert.equal(track.last?.date, null);
+        });
+
+        test('a live segment numbered like an ad the player already has is not taken for the last one served', () => {
+            const track = createSequenceTrack();
+            const ad = tail('ad', 12, 14, 'Amazon');
+            // The ad is left in: 14 s is 102.
+            renumber([dated('own', 100, 10, 10), ...ad].join('\n'), track);
+            // Then stripped again: 18 s is 102 too, which the player already has.
+            renumber([dated('own', 100, 10, 10), ...tail('own', 16, 18)].join('\n'), track);
+            // Left as it is once the ad is over: every live segment after the ad is new to the player.
+            renumber([dated('own', 100, 10, 10), ...ad, ...tail('own', 16, 20)].join('\n'), track);
+            assert.equal(track.seen.get('https://video.test/own16.ts'), 103);
+            assert.equal(track.end, 105);
+        });
+
         test('never on an ad: it has the date of the live it covers', () => {
             const track = createSequenceTrack();
             renumber(dated('ad', 100, 10, 20, 'Amazon'), track);
