@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="Twitch AdSwap: blocks Twitch's stitched video ads, as a browser extension, a userscript or a uBlock Origin scriptlet." width="100%">
+<img src="assets/banner.svg" alt="AdSwap for Twitch: blocks Twitch's stitched video ads, as a browser extension, a userscript or a uBlock Origin scriptlet." width="100%">
 
 [![CI](https://github.com/wojciechjablonski96/twitch-adswap/actions/workflows/ci.yml/badge.svg)](https://github.com/wojciechjablonski96/twitch-adswap/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/wojciechjablonski96/twitch-adswap)](https://github.com/wojciechjablonski96/twitch-adswap/releases/latest)
@@ -85,7 +85,8 @@ extension, because they replace `Worker` too.
 1. Install **Violentmonkey** or **Tampermonkey**.
 2. Open
    [`twitch-adswap.user.js` from the latest release](https://github.com/wojciechjablonski96/twitch-adswap/releases/latest/download/twitch-adswap.user.js).
-   The extension offers to install it, and it updates itself from new releases.
+   The extension offers to install it, and it updates itself from new releases. The script is still called
+   **Twitch AdSwap** there: a new name could break its updates.
 3. Reload Twitch.
 
 ### Option B: uBlock Origin
@@ -107,7 +108,7 @@ extension, because they replace `Worker` too.
 ### Option C: browser extension
 
 - **Chrome, Edge and other Chromium browsers:** install
-  [Twitch AdSwap from the Chrome Web Store](https://chromewebstore.google.com/detail/twitch-adswap/icbagkingookejhmheobgafcnoocpion).
+  [AdSwap for Twitch from the Chrome Web Store](https://chromewebstore.google.com/detail/twitch-adswap/icbagkingookejhmheobgafcnoocpion).
   It updates itself. Edge can install it from there too, after you allow extensions from other
   stores.
 
@@ -117,7 +118,7 @@ extension, because they replace `Worker` too.
   pick the unzipped folder. It does not update itself: repeat with each release.
 
 - **Firefox** (140 or later): install
-  [Twitch AdSwap from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/twitch-adswap/).
+  [AdSwap for Twitch from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/twitch-adswap/).
   It updates itself. A new version can get there later than the GitHub release.
 
 ### Beta channel
@@ -404,7 +405,7 @@ side-by-side ad range, logging unknown `EXT-X-DATERANGE` classes and capturing p
 
 ## Disclaimer
 
-Twitch AdSwap is an independent project. It is not affiliated with, endorsed by or sponsored
+AdSwap for Twitch is an independent project. It is not affiliated with, endorsed by or sponsored
 by Twitch Interactive, Inc. "Twitch" is a trademark of its owner and is used here only to
 say which website the script works with.
 
