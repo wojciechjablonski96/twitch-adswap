@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.7...v1.10.0) (2026-12-26)
+
+
+### Features
+
+* show the name AdSwap for Twitch on the extensions ([#195](https://github.com/wojciechjablonski96/twitch-adswap/issues/195)) ([56c97e8](https://github.com/wojciechjablonski96/twitch-adswap/commit/56c97e8b6e091694066f6c90cec56db368bb8d28))
+
 ## [1.9.7](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.6...v1.9.7) (2026-12-25)
 
 
