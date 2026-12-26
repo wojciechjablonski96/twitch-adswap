@@ -1,4 +1,4 @@
-// The Twitch AdSwap logo, drawn from code: a play button inside two arrows that swap, on a rounded square.
+// The AdSwap for Twitch logo, drawn from code: a play button inside two arrows that swap, on a rounded square.
 // `iconPng` rasterizes it (no dependencies) for the extension icons; `ICON_SVG` is the same drawing as SVG.
 
 import { crc32, deflateSync } from 'node:zlib';

@@ -21,7 +21,7 @@
 </svg>
 </g>
 <g font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif">
-<text x="440" y="300" font-size="92" font-weight="800" fill="url(#title)" letter-spacing="-2">Twitch AdSwap</text>
+<text x="440" y="300" font-size="84" font-weight="800" fill="url(#title)" letter-spacing="-2">AdSwap for Twitch</text>
 <text x="442" y="356" font-size="32" fill="#c4b5fd">Blocks Twitch's stitched video ads.</text>
 <g font-size="20" font-weight="600" fill="#ede9fe">
 <rect x="442" y="392" width="206" height="44" rx="22" fill="#7c3aed" fill-opacity="0.22" stroke="#a78bfa" stroke-opacity="0.5"/>

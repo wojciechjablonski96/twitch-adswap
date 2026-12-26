@@ -53,6 +53,14 @@ describe('userscript', () => {
         }
     });
 
+    test('the userscript keeps the name and namespace that script managers identify it by', () => {
+        assert.match(release.userscript, /\/\/ @name\s+Twitch AdSwap\n/);
+        assert.match(
+            release.userscript,
+            /\/\/ @namespace\s+https:\/\/github\.com\/wojciechjablonski96\/twitch-adswap\n/,
+        );
+    });
+
     test('the dev build has its own name and no auto-update URLs', () => {
         assert.match(dev.userscript, /\/\/ @name\s+Twitch AdSwap \(dev\)\n/);
         assert.doesNotMatch(dev.userscript, /@updateURL|@downloadURL/);
@@ -122,7 +130,7 @@ describe('browser extensions', () => {
             const m = manifest(release, browser);
             assert.equal(m.manifest_version, 3);
             assert.equal(m.version, pkg.version);
-            assert.equal(m.name, 'Twitch AdSwap');
+            assert.equal(m.name, 'AdSwap for Twitch');
             assert.deepEqual(m.content_scripts, [
                 {
                     matches: ['*://*.twitch.tv/*'],
@@ -159,12 +167,12 @@ describe('browser extensions', () => {
     });
 
     test('the dev build has its own name', () => {
-        for (const browser of BROWSERS) assert.equal(manifest(dev, browser).name, 'Twitch AdSwap (dev)');
+        for (const browser of BROWSERS) assert.equal(manifest(dev, browser).name, 'AdSwap for Twitch (dev)');
     });
 
     test('the beta build has its own name and version', () => {
         for (const browser of BROWSERS) {
-            assert.equal(manifest(beta, browser).name, 'Twitch AdSwap (beta)');
+            assert.equal(manifest(beta, browser).name, 'AdSwap for Twitch (beta)');
             assert.equal(manifest(beta, browser).version, `${pkg.version}.12`);
         }
     });

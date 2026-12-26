@@ -2,7 +2,7 @@
 
 ## Overview
 
-All runtime code of Twitch AdSwap. It is split into two bundles that run in different contexts: `page/` on the Twitch
+All runtime code of AdSwap for Twitch. It is split into two bundles that run in different contexts: `page/` on the Twitch
 page and `worker/` inside Twitch's player Web Worker. The files directly in `src/` are shared by both: the
 configuration, the logger, and the message protocol between page and worker.
 

@@ -61,23 +61,30 @@ export interface BuildOptions {
 
 /** What tells the builds of a channel apart. */
 export interface Edition {
+    /** The name people see on the extensions. */
     name: string;
+    /** The userscript's `@name`. Script managers identify a script by it (with `@namespace`): do not change it. */
+    userscriptName: string;
     version: string;
     /** The release URL the userscript updates from (`…/latest/download` or `…/download/beta`), null for none. */
     downloads: string | null;
 }
 
 export function edition(pkg: PackageJson, { dev = false, beta }: BuildOptions = {}): Edition {
-    if (dev) return { name: 'Twitch AdSwap (dev)', version: pkg.version, downloads: null };
+    const names = (suffix = '') => ({
+        name: `AdSwap for Twitch${suffix}`,
+        userscriptName: `Twitch AdSwap${suffix}`,
+    });
+    if (dev) return { ...names(' (dev)'), version: pkg.version, downloads: null };
     if (beta !== undefined) {
         if (!Number.isInteger(beta) || beta < 0) throw new Error(`bad beta build number: ${beta}`);
         return {
-            name: 'Twitch AdSwap (beta)',
+            ...names(' (beta)'),
             version: `${pkg.version}.${beta}`,
             downloads: `${pkg.homepage}/releases/download/${BETA_TAG}`,
         };
     }
-    return { name: 'Twitch AdSwap', version: pkg.version, downloads: `${pkg.homepage}/releases/latest/download` };
+    return { ...names(), version: pkg.version, downloads: `${pkg.homepage}/releases/latest/download` };
 }
 
 export interface BuildResult {
@@ -110,7 +117,7 @@ export const USERSCRIPT_ICON_SIZE = 64;
 export function userscriptHeader(pkg: PackageJson, ed: Edition): string {
     const download = `${ed.downloads}/${USERSCRIPT_FILE}`;
     const fields: [string, string][] = [
-        ['name', ed.name],
+        ['name', ed.userscriptName],
         ['namespace', pkg.homepage],
         ['version', ed.version],
         ['description', pkg.description],

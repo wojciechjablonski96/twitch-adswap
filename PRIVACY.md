@@ -1,6 +1,6 @@
 # Privacy policy
 
-Twitch AdSwap (browser extension, userscript and uBlock Origin scriptlet) does not collect, store or share any personal data.
+AdSwap for Twitch (browser extension, userscript and uBlock Origin scriptlet) does not collect, store or share any personal data.
 
 - No tracking, no analytics, no telemetry, no cookies of its own.
 - It has no server of its own and sends nothing to the developer or to any third party.

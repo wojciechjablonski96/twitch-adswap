@@ -1,6 +1,6 @@
 # Project Instructions
 
-Twitch AdSwap: blocks Twitch stitched (HLS) ads by swapping ad playlists for an ad-free backup player's playlist.
+AdSwap for Twitch: blocks Twitch stitched (HLS) ads by swapping ad playlists for an ad-free backup player's playlist.
 One codebase ships as a userscript (Greasy Fork), a uBlock Origin scriptlet, and Chrome / Firefox (AMO) extensions.
 
 ## Tech Stack
