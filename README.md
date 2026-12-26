@@ -14,6 +14,9 @@
 
 </div>
 
+> **Unofficial project**, not affiliated with or endorsed by Twitch. Blocking ads may go against the Twitch Terms of
+> Service. See the [disclaimer](#disclaimer).
+
 When Twitch stitches an ad into a live stream, AdSwap gives the player the same stream without the ad, fetched as
 another Twitch player, so the stream keeps playing instead of the ad.
 
