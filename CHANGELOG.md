@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.10.0...v1.10.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* handle empty backups, failed players and other channels' ads ([#203](https://github.com/wojciechjablonski96/twitch-adswap/issues/203)) ([053a6f5](https://github.com/wojciechjablonski96/twitch-adswap/commit/053a6f5aa8a026299b1628ffe3f8697e0d0b7b97))
+* show unexpected errors in the console and why a backup is refused ([#206](https://github.com/wojciechjablonski96/twitch-adswap/issues/206)) ([9f58507](https://github.com/wojciechjablonski96/twitch-adswap/commit/9f5850795b395a1037a36324f96efbb3628b3a85))
+
 ## [1.10.0](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.9.7...v1.10.0) (2026-12-26)
 
 
