@@ -62,14 +62,17 @@ export function segments(text: string): { total: number; live: number } {
     return { total: lines.length, live: lines.filter((l) => l.includes(',live')).length };
 }
 
-/** Checks one channel. Returns null if its site stream cannot be fetched (it may have gone offline). */
+/**
+ * Checks one channel. Returns null if its site stream cannot be fetched (it may have gone offline): what the worker's
+ * code logged is then in `errors`.
+ */
 export async function checkChannel(
     channel: string,
     fetch: typeof globalThis.fetch,
     config: Config,
+    errors: string[] = [],
 ): Promise<Check[] | null> {
     const players = [SITE_PLAYER, ...config.backupPlayers];
-    const errors: string[] = [];
     const finder = createBackupFinder({
         config: { ...config, backupPlayers: players },
         fetch,
@@ -104,15 +107,11 @@ export async function checkChannel(
         const playlist = fetched[i];
         const name = `${channel} ${player.playerType}/${player.platform}`;
         if (!playlist) {
-            add('fail', `${name}: no media playlist (token, master or media request failed)`);
+            add('fail', `${name}: no media playlist (token, master or media request failed, or no segment in it)`);
             continue;
         }
         const ads = hasAds(playlist.text, config.adMarkers);
         const { total, live } = segments(playlist.text);
-        if (total === 0) {
-            add('fail', `${name}: media playlist has no #EXTINF segment`);
-            continue;
-        }
         // Segments not titled `live` are ads: the markers must see them, or the worker lets them through; and
         // stripping ads keeps only `live` segments, so a format change there would empty every playlist.
         if (live < total && !ads) {
@@ -130,32 +129,46 @@ export async function checkChannel(
     } else {
         add('ok', `${channel}: the site stream has ads; ad-free backups: ${cleanBackups.join(', ')}`);
     }
-    for (const error of errors) add('warn', `${channel}: ${error}`);
-    return checks;
+    return [...checks, ...asWarnings(channel, errors)];
 }
 
-/** Runs every check: the top live channels (or `channels`) are tried in turn until one can be played. */
-export async function runCanary({ fetch, config = DEFAULT_CONFIG, channels }: CanaryDeps): Promise<Check[]> {
-    let candidates = channels;
-    if (!candidates) {
-        try {
-            candidates = await topChannels(fetch, config.clientId);
-        } catch (err) {
-            return [{ level: 'fail', message: `cannot list live channels: ${String(err)}` }];
-        }
-    }
-    const tried: string[] = [];
-    for (const channel of candidates.slice(0, MAX_CHANNELS)) {
-        tried.push(channel);
-        const checks = await checkChannel(channel, fetch, config);
+function asWarnings(channel: string, errors: readonly string[]): Check[] {
+    return errors.map((error) => ({ level: 'warn', message: `${channel}: ${error}` }));
+}
+
+/** Runs `checkChannel` on `channels` in turn, until one can be played. */
+async function checkStreams(
+    fetch: typeof globalThis.fetch,
+    config: Config,
+    channels: readonly string[],
+): Promise<Check[]> {
+    const tried = channels.slice(0, MAX_CHANNELS);
+    const warnings: Check[] = [];
+    for (const channel of tried) {
+        const errors: string[] = [];
+        const checks = await checkChannel(channel, fetch, config, errors);
         if (checks) return checks;
+        warnings.push(...asWarnings(channel, errors));
     }
-    return [
-        {
-            level: 'fail',
-            message: `no site stream could be fetched (tried: ${tried.join(', ') || 'no live channel'})`,
-        },
-    ];
+    const message = `no site stream could be fetched (tried: ${tried.join(', ') || 'no live channel'})`;
+    return [{ level: 'fail', message }, ...warnings];
+}
+
+/**
+ * Runs every check, on `channels` or on the top live ones. They are listed once for all the checks, with a second try:
+ * a passing error is no change on Twitch's side.
+ */
+export async function runCanary({ fetch, config = DEFAULT_CONFIG, channels }: CanaryDeps): Promise<Check[]> {
+    const list = () => topChannels(fetch, config.clientId);
+    let candidates: string[];
+    try {
+        candidates = channels ?? (await list().catch(list));
+    } catch (err) {
+        const failed: Check = { level: 'fail', message: `cannot list live channels: ${String(err)}` };
+        return [failed, ...(await checkIvsRoute(fetch, config.clientId, []))];
+    }
+    const checks = await checkStreams(fetch, config, candidates);
+    return [...checks, ...(await checkIvsRoute(fetch, config.clientId, candidates))];
 }
 
 /**
@@ -175,6 +188,7 @@ export async function checkIvsRoute(
             '{ platform: "web", playerBackend: "mediaplayer", playerType: "site" }) { ivsPlayback { playbackURL } }',
     );
     try {
+        if (channels.length === 0) throw new Error('no live channel listed');
         const res = await fetch('https://gql.twitch.tv/gql', {
             method: 'POST',
             headers: { 'Client-ID': clientId, 'Content-Type': 'text/plain;charset=UTF-8' },
@@ -213,10 +227,7 @@ export function report(checks: readonly Check[]): string {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const args = process.argv.slice(2);
-    // If the live channels cannot be listed, runCanary reports it.
-    const channels = args.length ? args : await topChannels(fetch, DEFAULT_CONFIG.clientId).catch(() => undefined);
-    const checks = await runCanary({ fetch, channels });
-    if (channels?.length) checks.push(...(await checkIvsRoute(fetch, DEFAULT_CONFIG.clientId, channels)));
+    const checks = await runCanary({ fetch, channels: args.length ? args : undefined });
     const text = report(checks);
     console.log(text);
     if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text);
