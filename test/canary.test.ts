@@ -20,6 +20,7 @@ function fakeFetch(options: FakeOptions = {}): typeof fetch {
         const url = new URL(String(input));
         if (url.hostname === 'gql.twitch.tv') {
             const body = JSON.parse(String(init?.body)) as { query: string; variables?: { playerType: string } };
+            if (body.query.includes('ivsPlayback')) return Response.json({ data: { c0: { ivsPlayback: null } } });
             if (!body.variables) {
                 if (options.top === 'error') return new Response('', { status: 503 });
                 const logins = options.top ?? ['chan1', 'chan2'];
@@ -117,8 +118,9 @@ describe('canary', () => {
             checks.every((c) => c.level === 'ok'),
             JSON.stringify(checks),
         );
-        assert.match(checks.at(-1)!.message, /chan1: the site stream has ads; ad-free backups: embed, popout/);
-        assert.equal(checks.length, 2 + DEFAULT_CONFIG.backupPlayers.length + 1);
+        assert.match(checks.at(-2)!.message, /chan1: the site stream has ads; ad-free backups: embed, popout/);
+        assert.match(checks.at(-1)!.message, /new playback route: off/);
+        assert.equal(checks.length, 2 + DEFAULT_CONFIG.backupPlayers.length + 2);
     });
 
     test('skips an offline channel', async () => {
@@ -131,8 +133,16 @@ describe('canary', () => {
             fetch: fakeFetch({ offline: ['a', 'b', 'c', 'd'] }),
             channels: ['a', 'b', 'c', 'd'],
         });
-        assert.deepEqual(levels(checks), ['fail']);
+        assert.deepEqual(levels(checks), ['fail', 'ok']);
         assert.match(checks[0]!.message, /tried: a, b, c\)/);
+    });
+
+    test('says why no channel can be played', async () => {
+        const checks = await runCanary({ fetch: fakeFetch({ media: { site: '#EXTM3U\n' } }), channels: ['a', 'b'] });
+        assert.equal(checks[0]!.message, 'no site stream could be fetched (tried: a, b)');
+        const warnings = checks.filter((c) => c.level === 'warn').map((c) => c.message);
+        assert.ok(warnings.includes('a: backup site has no segment'), warnings.join('\n'));
+        assert.ok(warnings.includes('b: backup site has no segment'), warnings.join('\n'));
     });
 
     test('fails when the live channels cannot be listed', async () => {
@@ -140,6 +150,27 @@ describe('canary', () => {
         assert.match(failed[0]!.message, /cannot list live channels: Error: top streams query answered 503/);
         const none = await runCanary({ fetch: fakeFetch({ top: [] }) });
         assert.match(none[0]!.message, /tried: no live channel/);
+        // The report says that the new playback route was not checked either.
+        for (const checks of [failed, none]) {
+            assert.deepEqual(levels(checks), ['fail', 'warn']);
+            assert.match(checks[1]!.message, /new playback route: could not be checked: .*no live channel listed/);
+        }
+    });
+
+    test('checks the new playback route too when the live channels are listed at the second try', async () => {
+        const base = fakeFetch();
+        let refused = 0;
+        const checks = await runCanary({
+            fetch: async (input, init) => {
+                if (String(init?.body).includes('streams(first') && refused++ === 0) {
+                    return new Response('', { status: 503 });
+                }
+                return base(input, init);
+            },
+        });
+        assert.equal(refused, 2);
+        assert.ok(checks.every((c) => c.level === 'ok'));
+        assert.ok(checks.some((c) => c.message.startsWith('new playback route:')));
     });
 
     test('fails a backup whose token is refused', async () => {
@@ -147,7 +178,7 @@ describe('canary', () => {
         const failed = checks.filter((c) => c.level === 'fail');
         assert.deepEqual(
             failed.map((c) => c.message),
-            ['chan1 embed/web: no media playlist (token, master or media request failed)'],
+            ['chan1 embed/web: no media playlist (token, master or media request failed, or no segment in it)'],
         );
     });
 
@@ -176,9 +207,10 @@ describe('canary', () => {
         const checks = await runCanary({ fetch: fakeFetch({ media }) });
         const failed = checks.filter((c) => c.level === 'fail').map((c) => c.message);
         assert.deepEqual(failed, [
-            'chan1 embed/web: media playlist has no #EXTINF segment',
+            'chan1 embed/web: no media playlist (token, master or media request failed, or no segment in it)',
             'chan1 popout/web: 1 of 1 segments are not titled live, but no ad marker matches',
         ]);
+        assert.ok(checks.some((c) => c.level === 'warn' && c.message === 'chan1: backup embed has no segment'));
     });
 
     test('checkChannel returns null when the site stream cannot be fetched', async () => {

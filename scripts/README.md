@@ -46,17 +46,19 @@ that Twitch still answers the worker's requests as expected.
   - `masterUrl(channel)`: the usher master playlist URL of a channel.
   - `topChannels(fetch, clientId): Promise<string[]>`: logins of the top live channels (public GQL `streams`).
   - `segments(text)`: `{ total, live }`, the `#EXTINF` lines of a media playlist and those titled `live`.
-  - `checkChannel(channel, fetch, config): Promise<Check[] | null>`: fetches the media playlist of `SITE_PLAYER`
+  - `checkChannel(channel, fetch, config, errors = []): Promise<Check[] | null>`: fetches the media playlist of `SITE_PLAYER`
     and of every backup player type through the worker's `createBackupFinder` (`fetchBackupPlaylist`, so the
-    playlists are checked with their `twitch-maf-ad` ranges already removed); null if the site's cannot be fetched.
-    `fail` when a site variant has no height, a player has no media playlist or no `#EXTINF` segment, or segments not
+    playlists are checked with their `twitch-maf-ad` ranges already removed); null if the site's cannot be fetched
+    or has no segment. The lines the finder logged are added to `errors`.
+    `fail` when a site variant has no height, a player has no media playlist (or one with no segment), or segments not
     titled `live` match no ad marker; `warn` when the site stream has no ad (detection not exercised), when it has ads
     and no backup is ad-free, and for each line the finder logged; `ok` otherwise.
-  - `runCanary(deps): Promise<Check[]>`: `checkChannel` on `channels` (default `topChannels`) until one is playable,
-    at most `MAX_CHANNELS`.
+  - `runCanary(deps): Promise<Check[]>`: every check, on `channels` (default `topChannels`, listed once for all the
+    checks, with a second try). `checkChannel` until one is playable, at most `MAX_CHANNELS`; if none is, `fail`, with a
+    `warn` for each line the finder logged. Then `checkIvsRoute`. `fail` too when the live channels cannot be listed.
   - `checkIvsRoute(fetch, clientId, channels): Promise<Check[]>`: fails if Twitch gives any of the channels a playlist on
-    its new playback route (its flag `web-ivs-playback`), whose address the worker does not know; warns if it cannot tell.
-    The CLI runs it on the top 15 live channels, or on the first `MAX_IVS_CHANNELS` (15, Twitch's limit) it is given.
+    its new playback route (its flag `web-ivs-playback`), whose address the worker does not know; warns if it cannot tell,
+    as when no live channel is listed. It takes the first `MAX_IVS_CHANNELS` (15, Twitch's limit) it is given.
   - `report(checks): string`: the checks as a Markdown list.
   - CLI: `node scripts/canary.ts [channel...]` (`npm run canary`) prints the report, appends it to
     `$GITHUB_STEP_SUMMARY` if set, and exits 1 if a check failed.

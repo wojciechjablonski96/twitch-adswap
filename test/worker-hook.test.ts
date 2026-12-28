@@ -75,6 +75,42 @@ test('with ads the clean backup stream is used', async () => {
     assert.ok(backupUsher?.startsWith('https://usher.ttvnw.net/api/channel/hls/somechannel.m3u8?'));
 });
 
+describe('a backup playlist with no segment', () => {
+    const NO_SEGMENT = {
+        'an empty body': '',
+        'an HTML page': '<!DOCTYPE html><html><body>Sorry</body></html>',
+        'a playlist with only its header': '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:5\n',
+    };
+
+    for (const [name, playlist] of Object.entries(NO_SEGMENT)) {
+        test(`${name} is a failed backup: the next one is used`, async () => {
+            const scope = await hooked({ backupPlaylists: { embed: playlist } });
+            assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+            assert.deepEqual(scope.lastEvent, {
+                __adswap: 'ad-swapped',
+                channel: 'somechannel',
+                playerType: 'popout',
+            });
+        });
+    }
+
+    test('the ads are stripped when no backup has a segment', async () => {
+        const scope = await hooked({ backupPlaylists: { embed: '', popout: '' } });
+        const playlist = await text(scope, MAIN_MEDIA_URL);
+        assert.ok(hasSegment(playlist, 'https://live.ts'));
+        assert.ok(!hasSegment(playlist, 'https://ad.ts'));
+        assert.deepEqual(scope.events, ['ad-start', 'ad-stripped']);
+    });
+
+    test('a player whose backup loses its segments leaves it, as when the backup answers with an error', async () => {
+        const scope = await hooked();
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        scope.twitch.backupPlaylists = { embed: '', popout: '' };
+        assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://live.ts'));
+        assert.deepEqual(scope.events, ['ad-start', 'ad-swapped', 'reload-player', 'ad-stripped']);
+    });
+});
+
 test('one player type on two platforms makes two backups, told apart by name', async () => {
     const scope = fakeScope({ adPlayerTypes: ['site'] });
     installWorkerHook(scope, {
@@ -1279,7 +1315,7 @@ describe('picture-by-picture player during an ad break', () => {
 
     async function withPbyp(hookConfig = config) {
         const scope = fakeScope();
-        const pbyp = { hasAds: false, hangs: false, playlist: null as string | null };
+        const pbyp = { hasAds: false, hangs: false, status: 200, playlist: null as string | null };
         const twitchFetch = scope.fetch;
         scope.fetch = (input, init) => {
             const url = String(input);
@@ -1294,8 +1330,10 @@ describe('picture-by-picture player during an ad break', () => {
                 return new Promise((_, reject) =>
                     init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)),
                 );
-            if (url === PBYP_MEDIA_URL)
-                return Promise.resolve(new Response(pbyp.playlist ?? (pbyp.hasAds ? AD_PLAYLIST : CLEAN_PLAYLIST)));
+            if (url === PBYP_MEDIA_URL) {
+                const playlist = pbyp.playlist ?? (pbyp.hasAds ? AD_PLAYLIST : CLEAN_PLAYLIST);
+                return Promise.resolve(new Response(playlist, { status: pbyp.status }));
+            }
             return twitchFetch(input, init);
         };
         installWorkerHook(scope, hookConfig);
@@ -1390,6 +1428,57 @@ describe('picture-by-picture player during an ad break', () => {
         t.mock.timers.tick(SEARCH_RETRY_MS);
         assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
         assert.equal(scope.lastEvent?.__adswap, 'ad-swapped');
+    });
+
+    test('a small player given up for an error answer is used again once it fetches its playlist again', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 0 });
+        const scope = await withPbyp();
+        await text(scope, PBYP_MEDIA_URL);
+        scope.twitch.backupHasAds = true;
+        scope.pbyp.status = 503;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.ok(scope.events.includes('ad-stripped'));
+        scope.pbyp.status = 200;
+        await text(scope, PBYP_MEDIA_URL);
+        t.mock.timers.tick(SEARCH_RETRY_MS);
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        assert.equal(scope.lastEvent?.__adswap, 'ad-swapped');
+    });
+
+    test('a small player given up for an error answer still holds the break once it gets ads', async () => {
+        const scope = await withPbyp();
+        await text(scope, PBYP_MEDIA_URL);
+        scope.twitch.backupHasAds = true;
+        scope.pbyp.status = 503;
+        await text(scope, MAIN_MEDIA_URL);
+        scope.pbyp.status = 200;
+        scope.pbyp.hasAds = true;
+        await text(scope, PBYP_MEDIA_URL);
+        scope.twitch.mainHasAds = false;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.ok(!scope.events.includes('ad-end'));
+    });
+
+    test('a small player given up by two requests at once is still put back', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 0 });
+        const scope = await withPbyp();
+        await text(scope, PBYP_MEDIA_URL);
+        scope.twitch.backupHasAds = true;
+        scope.pbyp.status = 503;
+        await Promise.all([text(scope, MAIN_MEDIA_URL), text(scope, MAIN_MEDIA_URL)]);
+        scope.pbyp.status = 200;
+        await text(scope, PBYP_MEDIA_URL);
+        t.mock.timers.tick(SEARCH_RETRY_MS);
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+    });
+
+    test('its playlist is not used while it has no segment', async () => {
+        const scope = await withPbyp();
+        await text(scope, PBYP_MEDIA_URL);
+        scope.twitch.backupHasAds = true;
+        scope.pbyp.playlist = '#EXTM3U\n';
+        assert.ok(hasSegment(await text(scope, MAIN_MEDIA_URL), 'https://live.ts'));
+        assert.equal(scope.lastEvent?.__adswap, 'ad-stripped');
     });
 
     test('the main player stays on that ad-free playlist after the small player is gone, until the break ends', async () => {

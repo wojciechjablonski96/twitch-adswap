@@ -192,8 +192,9 @@ interface MasterPlaylist {
      */
     borrowed: MasterPlaylist | null;
     /**
-     * True once `fromAdFreePlayer` gave up its playlist for no answer (a timeout or a network error). It is put back
-     * among the channel's players when its own player fetches a playlist again, which shows it is still there.
+     * True once `fromAdFreePlayer` gave up its playlist: no answer (a timeout or a network error), or an error answer.
+     * It is put back among the channel's players when its own player fetches a playlist again, which shows it is still
+     * there.
      */
     unanswered: boolean;
     /** The numbering of the segments served to its player, whatever playlist they come from (`renumber`). */
@@ -774,6 +775,16 @@ export function installWorkerHook(
     }
 
     /**
+     * Drops a player whose playlist could not be fetched, until it fetches one itself again. One asked to reload
+     * meanwhile is dropped for good: its ads must not hold the break again.
+     */
+    function giveUp(state: ChannelState, other: MasterPlaylist): void {
+        // Only ever set here: a second request that fails, for a player already dropped, must not lose the mark.
+        if (other.reloadAsked === null && state.masters.includes(other)) other.unanswered = true;
+        state.masters = state.masters.filter((m) => m !== other);
+    }
+
+    /**
      * The ad-free playlist of another player of the channel, or null. While the main player gets an ad, Twitch can
      * play the channel in a small picture-by-picture player whose playlist it keeps ad-free, even when every backup
      * player type gets ads (as on the pre-roll of a fresh player). The playlist of a player that is gone (the one
@@ -808,14 +819,18 @@ export function installWorkerHook(
                 if (left < BACKUP_TIMEOUT_MS && Date.now() >= deadline) break;
                 // No answer in time, or a network error: given up until its own player fetches a playlist again.
                 log(`playlist of player #${other.id} not fetched:`, err);
-                // Not one asked to reload meanwhile: its ads must not hold the break again.
-                other.unanswered = other.reloadAsked === null && state.masters.includes(other);
-                state.masters = state.masters.filter((m) => m !== other);
+                giveUp(state, other);
                 continue;
             }
             if (text === null) {
-                log(`playlist of player #${other.id} gone`);
-                state.masters = state.masters.filter((m) => m !== other);
+                // Its player is gone, or the error is a passing one: its own next fetch tells.
+                log(`playlist of player #${other.id} answered with an error`);
+                giveUp(state, other);
+                continue;
+            }
+            // Nothing to play, and no ad marker either. Its player stays: it may just be starting.
+            if (!hasSegments(text)) {
+                log(`playlist of player #${other.id} has no segment`);
                 continue;
             }
             if (hasAds(text, config.adMarkers)) {

@@ -43,7 +43,7 @@ source and sets the configuration global before it runs.
     `findCleanPlaylist(info: StreamInfo, wanted?: Variant, except?: string, liveAt?: number | null, waitMs = BACKUP_WAIT_MS): Promise<CleanPlaylist | null>` (`liveAt`: the time of the stream the player is on, see Invariants; `except`
     leaves out one player type: the backup a player is on, which got ads of its own), and
     `fetchBackupPlaylist(info, playerType, wanted?): Promise<BackupPlaylist | null>` (`{ text, height }`: the media
-    playlist, without its `twitch-maf-ad` ranges, and the height of the variant picked), of one configured backup player type whether it has ads or not (null if it cannot be fetched or the type is not configured).
+    playlist, without its `twitch-maf-ad` ranges, and the height of the variant picked), of one configured backup player type whether it has ads or not (null if it cannot be fetched, has no segment, or the type is not configured).
     `findNewSession(info, wanted?, liveAt?, waitMs?)` is `findCleanPlaylist` with a new session (token and master) for every
     backup: an ad-free one replaces the session kept in `backupVariants` for its type, the others are dropped.
     `keepBackupPlaylist` takes and returns the same as `fetchBackupPlaylist`: it tries `fetchBackupPlaylist` twice, for `BACKUP_WAIT_MS` in all.
@@ -148,11 +148,12 @@ source and sets the configuration global before it runs.
   `BYSTANDER_REFRESHES` of the channel) and, up to `MAX_MASTERS` (4), gone ones whose last playlist was ad-free. When
   every backup has ads, `fromAdFreePlayer` serves a player the playlist of another master with an ad-free one
   (`MasterPlaylist.borrowed`, tried first on later refreshes), and emits `ad-swapped` with `playerType`
-  `'another player'`. That request has the same `BACKUP_TIMEOUT_MS` limit (`withTimeout`): an error answer drops the
-  master as gone. A playlist that does not come in time, or a network error, is logged
-  (`playlist of player #<id> not fetched:`) and the master is dropped, marked `unanswered`. It is put back in `masters`
-  when its own player fetches a media playlist again, unless a reload was asked for it (`reloadAsked`). Either way the
-  next source is tried. A playlist whose ads are over (`adsOver`) counts as ad-free: it is served without the ad segments
+  `'another player'`. That request has the same `BACKUP_TIMEOUT_MS` limit (`withTimeout`): a playlist that
+  does not come in time, or a network error, is logged (`playlist of player #<id> not fetched:`), and so is an error
+  answer (`playlist of player #<id> answered with an error`). The master is then dropped, marked `unanswered`: it may be
+  gone, or the error a passing one. It is put back in `masters` when its own player fetches a media playlist again,
+  unless a reload was asked for it (`reloadAsked`). A playlist with no segment is not used, but its master stays. In
+  each case the next source is tried. A playlist whose ads are over (`adsOver`) counts as ad-free: it is served without the ad segments
   Twitch still keeps in it. Once the break is over, a borrowing player goes back to its own playlist, with no reload. A
   break does not end while another playing master had ads in it (`otherPlayerHasAds`).
 - A new source, and another quality of the same one (each has addresses of its own), is lined up by the date of its live
@@ -262,7 +263,9 @@ source and sets the configuration global before it runs.
   configured order, except that `info.lastGoodPlayer` comes first. It returns as soon as that one is known: the
   requests still pending go on, and only fill the variant cache. A backup playlist is accepted only if `hasAds(text, config.adMarkers)` is false, and only if it is at most `MAX_BACKUP_LAG_MS` behind the playlist the player asked for (both by `lastProgramTime`; the check is skipped when either has no time). One further behind is logged (`backup <name> is <n> s behind the stream`) and skipped, so the next backup is tried; it is not remembered as the last good player. A backup the player is already on is kept whatever its time. A backup is skipped
   when GQL answers with an error or without a usable token, or when the usher or media playlist answers with an
-  error or the backup master playlist has no variants (such a playlist is not cached); each skipped or ad backup is
+  error, the backup master playlist has no variants (such a playlist is not cached), or the media playlist has no
+  segment (an empty body or an error page has no ad marker either; logged as `backup <name> has no segment`, and the
+  session is asked again next time); each skipped or ad backup is
   logged (`backup <name> failed` or `backup <name> has ads`, the name from `backupName`). Thrown errors are logged (`backup failed:`) and also
   skip that backup.
 - Backup tokens are first requested with only `Client-ID`: with the session headers (`SESSION_HEADERS`:

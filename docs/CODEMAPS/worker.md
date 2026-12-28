@@ -39,7 +39,7 @@ findCleanPlaylist: all backups at once, last good one first, 8 s in all
                    -> getAccessToken: no identity -> random device -> session headers
                    -> usher master with the new sig + token
               -> pickVariant -> media playlist
-  accept: no ad markers, at most 20 s behind the live
+  accept: has segments, no ad markers, at most 20 s behind the live
 keepBackupPlaylist: the player's current backup, 2 tries, 8 s in all
 ```
 
