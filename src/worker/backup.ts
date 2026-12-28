@@ -6,6 +6,7 @@ import type { GqlHeaders } from '../messages.ts';
 import {
     adRollType,
     hasAds,
+    hasSegments,
     lastProgramTime,
     parseMasterPlaylist,
     pickVariant,
@@ -356,7 +357,10 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
                 const res = await fetch(variant.url, { signal });
                 return res.ok ? res.text() : null;
             });
-            if (text === null) {
+            // An answer with no segment (an empty body, an error page) has no ad marker either: it is no ad-free stream.
+            const empty = text !== null && !hasSegments(text);
+            if (empty) log('backup', name, 'has no segment');
+            if (text === null || empty) {
                 info.backupVariants.delete(name);
                 return null;
             }
