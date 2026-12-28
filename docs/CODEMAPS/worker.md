@@ -8,7 +8,7 @@
 usher .../channel/hls/<channel>.m3u8 -> registerMaster -> master, or its H.264 copy (useAvcMaster)
 known media playlist URL             -> removeSideAds -> processMediaPlaylist -> renumber -> player
 anything else, or a non-ok answer    -> passed through unchanged
-an error in our code                 -> logged, Twitch's own playlist is served
+an error in our code                 -> logged, the first also as a console warning; Twitch's own playlist is served
 ```
 
 ## `processMediaPlaylist`
