@@ -6,6 +6,8 @@ on:
   pull_request:
     branches: [main]
 
+# npm code (dependencies, tests, builds) only runs in jobs with these read permissions. The jobs that can write to the
+# repository run none: they publish the files that the build jobs hand over as artifacts.
 permissions:
   contents: read
   pull-requests: read
@@ -19,13 +21,10 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # full history: Sonar needs blame to tell new code from old
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -40,66 +39,120 @@ jobs:
         run: npm run test:coverage
       - name: Build
         run: npm run build
-      # On a pull request the action passes the PR key, branch and base, and the server comments on
-      # the PR. Secrets are not passed to pull requests from forks: skip the analysis there.
-      - name: SonarQube scan
-        if: env.SONAR_TOKEN != ''
-        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
       - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+          overwrite: true
+
+  # A job of its own, with no npm code: code that runs in a job can reach the secrets of its later steps.
+  # On a pull request the action passes the PR key, branch and base, and the server comments on
+  # the PR. Secrets are not passed to pull requests from forks: the analysis is skipped there.
+  sonar:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Look for the SonarQube token
+        id: sonar
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: if [ -n "$SONAR_TOKEN" ]; then echo "configured=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v7
+        if: steps.sonar.outputs.configured == 'true'
+        with:
+          fetch-depth: 0 # full history: Sonar needs blame to tell new code from old
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        if: steps.sonar.outputs.configured == 'true'
+        with:
+          name: coverage
+          path: coverage
+      - name: SonarQube scan
+        if: steps.sonar.outputs.configured == 'true'
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
 
   # release-please keeps a release PR open (version bump + CHANGELOG.md) from the conventional
-  # commits on main. Merging it tags the version and creates the GitHub release, and this job
-  # attaches the scripts and the extension packages. They are built from the tag: when the run of the
-  # release commit was cancelled by a newer push, the release is made by the run of that later commit.
+  # commits on main. Merging it tags the version and creates the GitHub release; the next two jobs
+  # then build the scripts and the extension packages and attach them.
   release:
-    needs: check
+    needs: [check, sonar]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     concurrency: release
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - id: release
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
-      - if: steps.release.outputs.release_created == 'true'
-        uses: actions/checkout@v7
+
+  # Built from the tag: when the run of the release commit was cancelled by a newer push, the release
+  # is made by the run of that later commit.
+  release-build:
+    needs: release
+    if: needs.release.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ steps.release.outputs.tag_name }}
-      - if: steps.release.outputs.release_created == 'true'
-        uses: actions/setup-node@v7
+          ref: ${{ needs.release.outputs.tag_name }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - name: Build from the release tag
-        if: steps.release.outputs.release_created == 'true'
         run: npm ci && npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist/twitch-adswap*.*
+          if-no-files-found: error
+          overwrite: true
+
+  release-publish:
+    needs: [release, release-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
       - name: Attach the scripts and the extension packages to the release
-        if: steps.release.outputs.release_created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.release.outputs.tag_name }}
+          TAG: ${{ needs.release.outputs.tag_name }}
         run: >-
           gh release upload "$TAG" dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js
-          dist/twitch-adswap-chrome.zip dist/twitch-adswap-firefox.zip
+          dist/twitch-adswap-chrome.zip dist/twitch-adswap-firefox.zip --clobber
 
   # The beta channel: every commit on main is built as version <package version>.<run number> and
   # put in the "beta" pre-release, whose tag is moved to that commit. GitHub never counts a
   # pre-release as the latest release, so the official userscript does not see it; the beta
   # userscript updates from it.
-  beta:
-    needs: check
+  beta-build:
+    needs: [check, sonar]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency: beta
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -108,6 +161,32 @@ jobs:
         run: npm ci
       - name: Build the beta
         run: node scripts/build.ts --beta "$GITHUB_RUN_NUMBER"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: beta
+          path: dist/twitch-adswap*.*
+          if-no-files-found: error
+          overwrite: true
+
+  beta:
+    needs: beta-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: beta
+    steps:
+      # Only for the tag: nothing of the checkout is run.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: beta
+          path: dist
+      - name: Move the beta tag to this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git -c credential.helper='!gh auth git-credential' push --force origin "HEAD:refs/tags/beta"
       - name: Move the beta pre-release to this commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,7 +195,6 @@ jobs:
           version=$(sed -n 's|^// @version *||p' dist/twitch-adswap.user.js)
           files="dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js dist/twitch-adswap-chrome.zip dist/twitch-adswap-firefox.zip"
           notes="Beta $version, built from $GITHUB_SHA: what is on main, before the next release. It may have bugs: install it only to try new fixes early. Install the beta or the official release, never both."
-          git push --force origin "HEAD:refs/tags/beta"
           if gh release view beta > /dev/null 2>&1; then
             gh release upload beta $files --clobber
             gh release edit beta --prerelease --latest=false --title "Beta $version" --notes "$notes"
