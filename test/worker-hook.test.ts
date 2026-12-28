@@ -1973,6 +1973,45 @@ test('a backup token refused without a device is asked for as a signed-out viewe
     }
 });
 
+describe('the debug log says why a backup was refused', () => {
+    /** The lines about `embed`, from its name on, when GQL answers each of its requests with `answer`. */
+    async function refusals(t: TestContext, answer: () => Response | Promise<Response>) {
+        t.mock.method(console, 'log', () => {});
+        const scope = fakeScope();
+        const twitchFetch = scope.fetch;
+        scope.fetch = async (input, init) =>
+            String(input).startsWith('https://gql.twitch.tv/') ? answer() : twitchFetch(input, init);
+        installWorkerHook(scope, { ...config, debug: true });
+        scope.receive({ __adswap: 'headers', headers: { 'Client-Integrity': 'integrity' } });
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        // The bug report form leaves out the lines with these words: the reason must not be in one of them.
+        const reported = scope.logs.filter((line) => !/token|http/i.test(line));
+        return reported.flatMap((line) => /access refused: (embed .*)/.exec(line)?.[1] ?? []).slice(0, 3);
+    }
+
+    for (const [name, answer, reason] of [
+        ['an error status', () => new Response('', { status: 429 }), 'status 429'],
+        [
+            'GQL errors',
+            () => Response.json({ errors: [{ message: 'failed integrity check' }, { message: 'other' }] }),
+            'failed integrity check, other',
+        ],
+        ['an empty answer', () => Response.json({ data: { streamPlaybackAccessToken: null } }), 'empty answer'],
+        ['JSON null', () => new Response('null'), 'empty answer'],
+        ['a page that is not JSON', () => new Response('<html>'), 'not JSON'],
+        ['a network error', () => Promise.reject(new TypeError('Failed to fetch')), 'TypeError: Failed to fetch'],
+    ] as const) {
+        test(name, async (t) => {
+            assert.deepEqual(await refusals(t, answer), [
+                `embed (none) ${reason}`,
+                `embed (device) ${reason}`,
+                `embed (session) ${reason}`,
+            ]);
+        });
+    }
+});
+
 for (const [failure, answer] of [
     ['fails', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['answers with something that is not JSON', () => Promise.resolve(new Response('<html>'))],
@@ -2400,6 +2439,46 @@ describe('a failing hook never breaks the player', () => {
         };
         const other = USHER_URL.replace('somechannel', 'otherchannel');
         assert.equal(await text(scope, other), MASTER);
+    });
+
+    test('a playlist that cannot be handled is shown once in the console, with debug logs off', async (t) => {
+        const warn = t.mock.method(console, 'warn', () => {});
+        const shown = () => warn.mock.calls.map(({ arguments: args }) => args.slice(2).join(' '));
+        const scope = await hooked();
+        scope.setTimeout = () => {
+            throw new Error('setTimeout failed');
+        };
+        await text(scope, MAIN_MEDIA_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        assert.deepEqual(shown(), ['media playlist: error player #1 Error: setTimeout failed']);
+    });
+
+    test('a master playlist that cannot be handled is shown in the console too', async (t) => {
+        const warn = t.mock.method(console, 'warn', () => {});
+        const scope = await hooked();
+        await text(scope, MAIN_MEDIA_URL);
+        scope.clearTimeout = () => {
+            throw new Error('clearTimeout failed');
+        };
+        await text(scope, USHER_URL.replace('somechannel', 'otherchannel'));
+        assert.equal(warn.mock.callCount(), 1);
+        assert.equal(warn.mock.calls[0]!.arguments[2], 'master playlist: error');
+    });
+
+    test('a backup that fails, as they often do, is not shown in the console', async (t) => {
+        const warn = t.mock.method(console, 'warn', () => {});
+        const scope = fakeScope();
+        const twitchFetch = scope.fetch;
+        scope.fetch = (input, init) =>
+            String(input).includes('backup.m3u8')
+                ? Promise.reject(new TypeError('Failed to fetch'))
+                : twitchFetch(input, init);
+        installWorkerHook(scope, config);
+        await text(scope, USHER_URL);
+        await text(scope, MAIN_MEDIA_URL);
+        scope.twitch.gqlFails = true;
+        await text(scope, MAIN_MEDIA_URL);
+        assert.equal(warn.mock.callCount(), 0);
     });
 });
 

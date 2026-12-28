@@ -274,9 +274,12 @@ source and sets the configuration global before it runs.
   `Client-ID` and `X-Device-Id` set to a made-up device (`randomDeviceId`, one per backup finder, so per worker).
   Only when GQL refuses that one too, and some session header is known, is the same token requested a third time with
   the known ones (logged as
-  `backup token refused without the session headers, asking with them:`). `Authorization` goes with them only when
+  `backup refused without the session headers, asking with them:`). `Authorization` goes with them only when
   `config.sendAuthorization` is true. A token request that throws (the request fails, or the reply is not JSON) counts
-  as a refusal: it is logged (`backup token request failed:`) and the next identity is still tried.
+  as a refusal, and the next identity is still tried. Each refusal is logged with its reason
+  (`backup access refused: <name> (none|device|session) <reason>`): `status <n>`, the messages of the GQL errors,
+  `empty answer`, `not JSON`, or the error thrown. AdSwap's own words in these lines leave out `token` and `http`: the
+  bug report form drops the lines that have them.
 - Every backup request (each token, the master and the media playlist) is aborted once it has taken
   `BACKUP_TIMEOUT_MS`, body included, and counts as failed: a token as refused, so the next identity is tried; a master
   or media playlist as a failed backup (`backup failed: <name> Error: no answer in 5000 ms`), so the next backup is used.
@@ -296,12 +299,14 @@ source and sets the configuration global before it runs.
 - The `message` listener calls `stopImmediatePropagation()` on every message with a string `__adswap` field, so these
   messages never reach Twitch's own worker code (it must be registered before Twitch's listener).
 - Only live streams are handled: the access token query is sent with `isLive: true`, `isVod: false`.
-- The fetch hook never breaks the player: if handling a master or media playlist throws, the error is logged
-  (`master playlist: error` or `player #<n>: error`) and the player gets the playlist as Twitch served it. A failed
+- The fetch hook never breaks the player: if handling a master or media playlist throws, the error is reported
+  (`reportError`: `master playlist: error` or `media playlist: error player #<n>`, the first of each also as a console
+  warning) and the player gets the playlist as Twitch served it. A failed
   or refused request is passed on as it is. A `postMessage` that throws (log, capture or event) is dropped.
 
 ## Side Effects
 
+- `console.warn` for the first error of each kind that AdSwap did not expect (`reportError`), with `debug` on or off.
 - Overwrites `scope.fetch` in the worker global scope (`hook.ts`).
 - Network: `POST https://gql.twitch.tv/gql` (`PlaybackAccessToken_Template`) with `Client-ID: config.clientId`, then
   `GET` of the original master playlist URL (`usher.ttvnw.net/api/[v2/]channel/hls/<channel>.m3u8`) with the token (and a new `play_session_id` if the page's had one), then the chosen backup media playlist

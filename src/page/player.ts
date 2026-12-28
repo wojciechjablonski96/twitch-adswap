@@ -1,6 +1,6 @@
 // Reloads Twitch's video player through its React internals (same approach as vaft).
 
-import type { Logger } from '../log.ts';
+import { reportError, type Logger } from '../log.ts';
 import type { WorkerEvent } from '../messages.ts';
 
 /** Twitch's React internals have no types. */
@@ -64,7 +64,7 @@ export function reloadPlayer(doc: Document, log: Logger, { force = false } = {})
         player.play?.();
         return true;
     } catch (error) {
-        log('reload failed:', error);
+        reportError(log, 'reload failed:', error);
         return false;
     }
 }

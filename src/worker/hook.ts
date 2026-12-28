@@ -1,7 +1,7 @@
 // Replaces fetch inside the player worker to rewrite playlists that contain ads.
 
 import type { Config } from '../config.ts';
-import { createLogger } from '../log.ts';
+import { createLogger, reportError } from '../log.ts';
 import {
     isAdSwapMessage,
     type CaptureMessage,
@@ -1185,7 +1185,7 @@ export function installWorkerHook(
                 return textResponse(res, registerMaster(url, master[1]!.toLowerCase(), raw));
             } catch (err) {
                 // A bug here must not break the stream: the player gets the original playlist.
-                log('master playlist: error', err);
+                reportError(log, 'master playlist: error', err);
                 return textResponse(res, raw);
             }
         }
@@ -1237,7 +1237,7 @@ export function installWorkerHook(
                     reportAdFreePlayer(state);
                 } catch (err) {
                     // A bug here must not break the stream: the player gets the original playlist.
-                    log(`player #${media.master.id}: error`, err);
+                    reportError(log, 'media playlist: error', `player #${media.master.id}`, err);
                 }
                 out = renumber(out, media.master.sequence);
                 if (config.debug) traceFetch(media.master, url, out);
@@ -1257,7 +1257,7 @@ export function installWorkerHook(
                 return textResponse(res, out);
             } catch (err) {
                 // A bug here must not break the stream: the player gets the original playlist.
-                log(`player #${media.master.id}: error`, err);
+                reportError(log, 'media playlist: error', `player #${media.master.id}`, err);
                 return textResponse(res, raw);
             } finally {
                 state.pending--;

@@ -72,6 +72,11 @@ interface AccessToken {
     signature: string;
 }
 
+interface AccessTokenAnswer {
+    data?: { streamPlaybackAccessToken?: Partial<AccessToken> | null };
+    errors?: { message?: string }[];
+}
+
 const ACCESS_TOKEN_QUERY =
     'query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $vodID: ID!, $isVod: Boolean!, $playerType: String!, $platform: String!) {' +
     '  streamPlaybackAccessToken(channelName: $login, params: {platform: $platform, playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isLive) {' +
@@ -149,7 +154,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
             (await requestAccessToken(channel, backup, 'none')) ??
             (await requestAccessToken(channel, backup, 'device'));
         if (token || !hasSessionHeaders()) return token;
-        log('backup token refused without the session headers, asking with them:', backupName(backup));
+        log('backup refused without the session headers, asking with them:', backupName(backup));
         return requestAccessToken(channel, backup, 'session');
     }
 
@@ -163,6 +168,11 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
         backup: BackupPlayer,
         identity: 'none' | 'device' | 'session',
     ): Promise<AccessToken | null> {
+        // Never "token" in these lines, nor the word for the protocol: the bug report form leaves out the lines with them.
+        const refused = (reason: unknown): null => {
+            log('backup access refused:', backupName(backup), `(${identity})`, reason);
+            return null;
+        };
         const headers: Record<string, string> = {
             'Client-ID': config.clientId,
             'Content-Type': 'text/plain;charset=UTF-8',
@@ -179,7 +189,7 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
 
         // A request that fails or a reply that is not JSON counts as a refusal, so the next identity is still tried.
         try {
-            const json = await timed(async (signal) => {
+            return await timed(async (signal) => {
                 const res = await fetch('https://gql.twitch.tv/gql', {
                     method: 'POST',
                     headers,
@@ -197,14 +207,15 @@ export function createBackupFinder({ config, fetch, getHeaders, log, setTimeout,
                         },
                     }),
                 });
-                if (!res.ok) return null;
-                return (await res.json()) as { data?: { streamPlaybackAccessToken?: Partial<AccessToken> | null } };
+                if (!res.ok) return refused(`status ${res.status}`);
+                const json = (await res.json()) as AccessTokenAnswer | null;
+                const token = json?.data?.streamPlaybackAccessToken;
+                if (token?.value && token.signature) return { value: token.value, signature: token.signature };
+                return refused(json?.errors?.map((error) => error.message).join(', ') || 'empty answer');
             });
-            const token = json?.data?.streamPlaybackAccessToken;
-            return token?.value && token.signature ? { value: token.value, signature: token.signature } : null;
         } catch (err) {
-            log('backup token request failed:', backupName(backup), identity, err);
-            return null;
+            // The message of a SyntaxError quotes the answer.
+            return refused(err instanceof SyntaxError ? 'not JSON' : err);
         }
     }
 

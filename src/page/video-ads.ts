@@ -3,7 +3,7 @@
 // found on the page, hidden, muted and paused. Twitch reuses video elements: one that no longer plays an ad is given
 // back as it was.
 
-import type { Logger } from '../log.ts';
+import { reportError, type Logger } from '../log.ts';
 import { MAIN_VIDEO_SELECTOR } from './pbyp-mirror.ts';
 
 /** Set on a video hidden as an ad: `muted` if AdSwap muted it, `hidden` if it was muted already. */
@@ -94,7 +94,7 @@ export function hideSeparateVideoAds(doc: Document, log: Logger): () => void {
             try {
                 check(video);
             } catch (err) {
-                log('could not check a video:', err);
+                reportError(log, 'could not check a video:', err);
             }
         }
     };

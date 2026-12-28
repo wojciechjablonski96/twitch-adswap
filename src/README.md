@@ -35,8 +35,11 @@ configuration, the logger, and the message protocol between page and worker.
     otherwise. The page uses the default sink; the worker's sink posts `{ __adswap: 'log', line }` to the page, which
     records it with `recordLogLine` (see [`worker/hook.ts`](./worker/hook.ts) and
     [`page/worker-hook.ts`](./page/worker-hook.ts)).
-  - `guarded(log, what, run, fallback)`: runs `run`. If it throws, logs `<what> setup failed:` with the error and
-    returns `fallback`. The page runs each UI setup step through it (see [`page/main.ts`](./page/main.ts)).
+  - `reportError(log, what, ...details)`: for an error AdSwap did not expect (a bug, or something Twitch changed). Logs
+    it, and shows the first one of each `what` per `Logger` as a `console.warn`, with debug logs on or off. A failure
+    that is part of normal use (a backup that does not answer) only goes to the log.
+  - `guarded(log, what, run, fallback)`: runs `run`. If it throws, reports `<what> setup failed:` with the error
+    (`reportError`) and returns `fallback`. The page runs each UI setup step through it (see [`page/main.ts`](./page/main.ts)).
 - `messages.ts`:
   - `CONFIG_GLOBAL = '__ADSWAP_CONFIG__'`: global the worker reads its config from.
   - `GQL_HEADER_NAMES`: `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`, `Authorization`.
@@ -70,6 +73,7 @@ configuration, the logger, and the message protocol between page and worker.
 
 ## Side Effects
 
+- `reportError` writes to `console.warn`, once for each kind of error, also when the `Logger` is not enabled.
 - An enabled `Logger` writes to `console.log` and passes each line to its sink: by default
   `globalThis.__adswapLog` (memory, at most 3000 lines); the worker's sink posts it to the page. See the subdirectory contracts for the
   page and worker side effects.

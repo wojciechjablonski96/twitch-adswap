@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { describe, test, type TestContext } from 'node:test';
 import {
     CAPTURE_STORAGE_KEY,
     captureFlagSet,
@@ -25,7 +25,7 @@ import { PBYP_HIDDEN_CSS, pbypMirrorAction } from '../src/page/pbyp-mirror.ts';
 import { hasAds } from '../src/worker/playlist.ts';
 import { buildWorkerSource, isTwitchWorkerUrl } from '../src/page/worker-hook.ts';
 import type { GqlHeaders } from '../src/messages.ts';
-import { guarded } from '../src/log.ts';
+import { createLogger, guarded, reportError } from '../src/log.ts';
 
 describe('isTwitchWorkerUrl', () => {
     test("recognizes blob URLs created by Twitch's pages", () => {
@@ -271,5 +271,51 @@ describe('guarded', () => {
         );
         assert.equal(result, 'fallback');
         assert.deepEqual(lines, [['banner setup failed:', error]]);
+    });
+
+    test('shows a step that throws in the console, with debug logs off', (t) => {
+        const warn = t.mock.method(console, 'warn', () => {});
+        guarded(
+            createLogger('[AdSwap]', false),
+            'banner',
+            () => {
+                throw new Error('no body');
+            },
+            null,
+        );
+        assert.equal(warn.mock.callCount(), 1);
+    });
+});
+
+describe('reportError', () => {
+    /** What reached the console, without the time. */
+    function warnings(t: TestContext) {
+        const warn = t.mock.method(console, 'warn', () => {});
+        return () => warn.mock.calls.map(({ arguments: [prefix, , ...rest] }) => [prefix, ...rest]);
+    }
+
+    test('warns once for each kind of error with debug logs off', (t) => {
+        const shown = warnings(t);
+        const log = createLogger('[AdSwap]', false);
+        const first = new Error('first');
+        reportError(log, 'reload failed:', first);
+        reportError(log, 'reload failed:', new Error('second'));
+        reportError(log, 'could not check a video:', 'x');
+        assert.deepEqual(shown(), [
+            ['[AdSwap]', 'reload failed:', first],
+            ['[AdSwap]', 'could not check a video:', 'x'],
+        ]);
+    });
+
+    test('logs every one of them', (t) => {
+        warnings(t);
+        const lines: unknown[][] = [];
+        const log = (...args: unknown[]) => void lines.push(args);
+        reportError(log, 'reload failed:', 1);
+        reportError(log, 'reload failed:', 2);
+        assert.deepEqual(lines, [
+            ['reload failed:', 1],
+            ['reload failed:', 2],
+        ]);
     });
 });

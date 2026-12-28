@@ -78,13 +78,16 @@ A warning is not a failure. For example, one says that the site stream had no ad
 ## When users see a problem
 
 Ask for the debug log, as the bug report form describes. The two `Worker` messages show in the console even without
-debug logs, and are not in the copied log.
+debug logs, and are not in the copied log. The first error of each kind that AdSwap did not expect shows there too, as a
+warning that starts with `[AdSwap]`.
 
 | Symptom                                                      | Look for                                                                         |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | `could not replace Worker`                                   | Another script locked `Worker` first: only one Twitch ad blocker may be on       |
 | `could not read the player worker`                           | Twitch changed how it starts its worker: `src/page/worker-hook.ts`               |
 | Ads play, log says `ads left in`                             | Every backup had ads too: `backup <name> has ads`                                |
+| Ads play, log says `backup access refused`                   | The reason ends the line (`status 429`: too many requests)                       |
+| `master playlist: error` or `media playlist: error`          | A bug, or a new playlist format: `src/worker/hook.ts`                            |
 | Ads play, log shows no ad break                              | A new kind of ad: `unknown DATERANGE class`. Ask for a capture (`adswapCapture`) |
 | `reload: React root not found` or `reload: player not found` | Twitch changed its React player: `src/page/player.ts`                            |
 | Twitch's ad notice stays on the player                       | Changed selectors: `src/page/banner.ts`                                          |

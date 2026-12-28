@@ -2,7 +2,7 @@
 // page's `fetch` instead of in a worker. The worker's fetch hook runs on the page for it.
 
 import type { Config } from '../config.ts';
-import type { Logger } from '../log.ts';
+import { reportError, type Logger } from '../log.ts';
 import type { GqlHeaders, HeadersMessage, WorkerEvent } from '../messages.ts';
 import type { WorkerScope } from '../worker/hook.ts';
 import { takeWorkerMessage } from './worker-hook.ts';
@@ -100,7 +100,7 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
                     try {
                         if (event) onEvent(event);
                     } catch (err) {
-                        log('could not handle an event of the page playlists:', err);
+                        reportError(log, 'could not handle an event of the page playlists:', err);
                     }
                 },
                 addEventListener: (_type, listener) => listeners.push(listener),
@@ -111,7 +111,7 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
             scope = created;
             log('the page loads its playlists itself (hls.js player): hooked');
         } catch (err) {
-            log('could not hook the playlists of the page:', err);
+            reportError(log, 'could not hook the playlists of the page:', err);
         }
     }
 

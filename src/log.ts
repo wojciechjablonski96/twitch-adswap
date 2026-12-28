@@ -34,12 +34,29 @@ export function createLogger(prefix: string, enabled: boolean, sink: (line: stri
     };
 }
 
-/** Runs one setup step. If it throws, logs the error and returns `fallback`, so the steps after it still run. */
+/** What each logger has already shown with `reportError`. */
+const reported = new WeakMap<Logger, Set<string>>();
+
+/**
+ * Logs an error AdSwap did not expect: a bug, or something Twitch changed. With debug logs off it would leave no trace,
+ * so the first one of each kind (`what`) is also shown as a console warning. Not for the failures that are part of
+ * normal use, such as a backup that does not answer: those only go to the log.
+ */
+export function reportError(log: Logger, what: string, ...details: unknown[]): void {
+    log(what, ...details);
+    let shown = reported.get(log);
+    if (!shown) reported.set(log, (shown = new Set()));
+    if (shown.has(what)) return;
+    shown.add(what);
+    console.warn('[AdSwap]', logTime(), what, ...details);
+}
+
+/** Runs one setup step. If it throws, reports the error and returns `fallback`, so the steps after it still run. */
 export function guarded<T>(log: Logger, what: string, run: () => T, fallback: T): T {
     try {
         return run();
     } catch (error) {
-        log(`${what} setup failed:`, error);
+        reportError(log, `${what} setup failed:`, error);
         return fallback;
     }
 }

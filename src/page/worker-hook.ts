@@ -2,7 +2,7 @@
 // twitch.tv), read its source and run our worker code in front of it.
 
 import type { Config } from '../config.ts';
-import { logTime, recordLogLine, type Logger } from '../log.ts';
+import { logTime, recordLogLine, reportError, type Logger } from '../log.ts';
 import {
     CONFIG_GLOBAL,
     isAdSwapMessage,
@@ -78,7 +78,7 @@ export function hookWorkerConstructor(win: Pick<typeof globalThis, 'Worker'>, op
         try {
             onEvent(event);
         } catch (err) {
-            log('could not handle a worker event:', event.__adswap, err);
+            reportError(log, 'could not handle a worker event:', event.__adswap, err);
         }
     }
 

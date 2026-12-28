@@ -5,7 +5,7 @@
 // and its ad UI by itself once the ad is over. The small player can get an ad of its own: it is only mirrored while the
 // worker reports its playlist ad-free (`ad-free-player`), and mirrored again once it is.
 
-import type { Logger } from '../log.ts';
+import { reportError, type Logger } from '../log.ts';
 import type { WorkerEvent } from '../messages.ts';
 
 export const PBYP_VIDEO_SELECTOR = '.picture-by-picture-player video';
@@ -264,7 +264,7 @@ export function createPbypMirror(
     function fail(err: unknown): void {
         try {
             disarm();
-            log('picture-by-picture mirror failed:', err);
+            reportError(log, 'picture-by-picture mirror failed:', err);
         } catch {
             // Nothing more can be done.
         }
