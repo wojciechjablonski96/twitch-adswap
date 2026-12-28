@@ -16,13 +16,16 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. Each UI setup step (banner, ad UI
   hiders, display ads, separate video ads, picture-by-picture mirror, user input listener) and the GQL header
   capture (which then gives no headers) runs through `guarded`
-  ([`../log.ts`](../log.ts)): a step that throws is logged and left out, and the Worker hook is still installed. On `reload-player` it calls `handleReloadRequest` (see `player.ts`) and does not update the banner itself (the
-  picture-by-picture mirror stops, and removes its banner if it was showing). On
-  `ad-free-player` it does nothing more. On
-  every other `WorkerEvent` it logs `ad-start` / `ad-end`, updates the banner and hides or shows Twitch's ad notice
-  (`hidesTwitchAdUi`). Every event also goes to the picture-by-picture mirror (`createPbypMirror`), which sets the
-  banner to `PBYP_MIRROR_TEXT` while it shows the live and removes it when it stops. The build
+  ([`../log.ts`](../log.ts)): a step that throws is logged and left out, and the Worker hook is still installed. Worker events go to `createPageEvents` (see
+  `events.ts`); the start and the end of each break it follows are logged. The picture-by-picture mirror sets the banner
+  to `PBYP_MIRROR_TEXT` while it shows the live and removes it when it stops. The build
   replaces `__WORKER_CODE__` with the bundled worker code.
+- `events.ts`: `createPageEvents(deps: PageEventsDeps): PageEvents`: `{ onEvent, adBreaks }`, what the page does with a
+  `WorkerEvent`. `reload-player` is handed to `reload` (`handleReloadRequest`, which checks the channel itself) and
+  leaves the banner; `ad-free-player` only goes to the mirror. Every other event of a break the page follows goes to the
+  mirror (`createPbypMirror`), updates the banner and hides or shows Twitch's ad notice (`hidesTwitchAdUi`,
+  `hidesPrerollUi`). Events of a channel the page does not show are left out (see Invariants). `adBreaks()` counts the
+  `ad-start` events taken.
 - `worker-hook.ts`:
   - `interface WorkerHookOptions { config; workerCode; getHeaders; onEvent; log; later? }`: `later` defaults to
     `setTimeout`.
@@ -135,9 +138,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     any channel.
   - `handleReloadRequest(event, page: ReloadPage): void` carries out a `reload-player` event. `ReloadPage` gives the
     document, the logger, and getters for `location.href`, `document.hidden`, the times of the last `pointerdown` / `keydown` inputs
-    and the number of `ad-start` seen, plus a `setTimeout`. Without `stalledSince` it calls `reloadPlayer`, unless
+    and the number of `ad-start` taken (`adBreaks`), plus a `setTimeout`. Without `stalledSince` it calls `reloadPlayer`, unless
     the page names another channel (`namesOtherChannel`, logged as `reload for another channel left alone:`); with
-    `ifAdUi` it calls `reloadIfAdUiUp` after `AD_UI_CHECK_MS`, unless an `ad-start` came in between or the page now
+    `ifAdUi` it calls `reloadIfAdUiUp` after `AD_UI_CHECK_MS`, unless an `ad-start` was taken in between or the page now
     names another channel; with `stalledSince` it calls `reloadPlayer(doc, log, { force: true })` only if
     `shouldRecoverStall` accepts it.
   - `shouldRecoverStall(channel, stalledSince, href, userInputs, pageHidden): boolean`: true if `href` plays
@@ -152,6 +155,12 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 - The entry point installs at most once per page (`__twitchAdSwapInstalled` flag) and only on `twitch.tv` hosts.
 - A UI setup step or the GQL header capture that throws never stops the entry point: the `Worker` hook is always installed.
+- The page has one banner, one set of ad UI hiders and one mirror for all its players. Only the events of a channel the
+  page can be showing drive them (`showsChannel`, that is not `namesOtherChannel`): another channel's player (a preview,
+  one being closed) changes nothing. A break is followed from the first event taken for its channel, its `ad-start` or, when
+  the user came to the channel in the middle of it, a later one. The `ad-end` of a followed break is always taken, even if
+  the user has left the channel, but it leaves the banner, the ad UI and the mirror alone while another channel the page
+  shows is in a break.
 - Only workers created from a Twitch `blob:` URL are patched. If the blob cannot be read or the patched source cannot
   be turned into a blob URL, a warning is logged and the original worker starts unpatched.
 - The replacement `Worker` is installed with `Object.defineProperty(win, 'Worker', { configurable: false, ... })` and
@@ -226,5 +235,5 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 ## Verification
 
-- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-hooks.test.ts`, `test/capture.test.ts`,
+- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-events.test.ts`, `test/page-hooks.test.ts`, `test/capture.test.ts`,
   `test/pbyp-mirror.test.ts`, `test/player.test.ts` and `test/video-ads.test.ts`)

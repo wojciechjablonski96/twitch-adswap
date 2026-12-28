@@ -10,7 +10,7 @@ Runs once, on `twitch.tv` only. Each UI step runs in `guarded`, so one that fail
 config = DEFAULT_CONFIG + localStorage flags
 createBanner, createTwitchAdUiHider (x2), hideTwitchDisplayAds, hideSeparateVideoAds, createPbypMirror
 captureGqlHeaders -> on change: broadcastHeaders to the workers
-hookWorkerConstructor -> onEvent
+hookWorkerConstructor -> onEvent (createPageEvents)
 ```
 
 ## Worker Replacement (`worker-hook.ts`)
@@ -27,7 +27,10 @@ terminate() mid-break -> ad-end, unless another live worker still has that break
 page fetch of a live master -> installWorkerHook on the page, once -> .m3u8 requests go through it -> same onEvent
 ```
 
-## Event -> Effect
+## Event -> Effect (`events.ts`)
+
+Only for a channel the page can be showing. The `ad-end` of a break it followed is always taken, but changes nothing while
+another shown channel is in a break.
 
 | Event            | Banner       | Twitch's ad notice | Pre-roll UI          | Mirror          |
 | ---------------- | ------------ | ------------------ | -------------------- | --------------- |
@@ -62,6 +65,7 @@ A paused player is not reloaded, unless forced.
 - `player.ts` (191): React lookup, reload rules
 - `worker-hook.ts` (169): `Worker` subclass
 - `banner.ts` (119): banner, CSS that hides Twitch's ad UI
-- `main.ts` (119), `video-ads.ts` (104), `gql-headers.ts` (45), `capture.ts` (29)
+- `events.ts`: which events count, and what they do
+- `main.ts`, `video-ads.ts` (104), `gql-headers.ts` (45), `capture.ts` (29)
 
 Twitch selectors to check when its page changes: `banner.ts`, `pbyp-mirror.ts`, `player.ts`.

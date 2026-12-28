@@ -18,8 +18,9 @@ src/page/main.ts                             src/worker/main.ts
 ## Import Graph
 
 ```
-page/main    -> config log messages banner gql-headers page-playlists pbyp-mirror player video-ads worker-hook worker/hook
+page/main    -> config log banner events gql-headers page-playlists pbyp-mirror player video-ads worker-hook worker/hook
 page/worker-hook -> config log messages capture      page/video-ads -> log pbyp-mirror
+page/events  -> log messages banner
 worker/main  -> config messages hook                 worker/hook   -> config log messages backup capture playlist
 worker/backup -> config log messages playlist        scripts/canary -> config worker/backup worker/playlist
 scripts/dev  -> build -> icon zip
@@ -47,6 +48,7 @@ Editions: release, `--dev` (debug on), `--beta <n>` (version `<version>.<n>`).
 | `worker/capture.ts`, `page/capture.ts`             | `capture.test.ts`                    |
 | `page/worker-hook.ts`, `page/gql-headers.ts`       | `page-hooks.test.ts`, `page.test.ts` |
 | `page/page-playlists.ts`                           | `page-playlists.test.ts`             |
+| `page/events.ts`                                   | `page-events.test.ts`                |
 | `page/banner.ts`, `log.ts`                         | `page.test.ts`                       |
 | `page/player.ts`, `pbyp-mirror.ts`, `video-ads.ts` | same name `.test.ts`                 |
 | `scripts/{build,canary,icon,zip}.ts`               | same name `.test.ts`                 |
