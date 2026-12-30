@@ -27,7 +27,7 @@ that Twitch still answers the worker's requests as expected.
   - `build(options?: BuildOptions): Promise<BuildResult>`: bundles `src/worker/main.ts` (unminified and minified),
     then bundles `src/page/main.ts` with `__WORKER_CODE__` set to the worker code, `__DEBUG__` set to `dev` (read by
     [`../src/config.ts`](../src/config.ts)) and `__VERSION__` set to the edition's version (logged by
-    [`../src/page/main.ts`](../src/page/main.ts)).
+    [`../src/page/install.ts`](../src/page/install.ts)).
   - `userscriptHeader(pkg, ed: Edition): string`: the `// ==UserScript==` block built from `package.json`.
   - `ublockResource(code: string): string`: wraps code as a uBO resource (`/// twitch-adswap.js`, `/// alias tas.js`).
   - `extensionManifest(pkg, browser: Browser, ed: Edition)`: the Manifest V3 object of one extension.

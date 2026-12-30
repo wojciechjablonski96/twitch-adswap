@@ -9,18 +9,22 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 ## Interface
 
-- `main.ts`: page entry point. Runs only when `location.hostname` is `twitch.tv` or a subdomain and
-  `globalThis.__twitchAdSwapInstalled` is not set. Uses `DEFAULT_CONFIG` overridden by `localStorage` flags
-  ([`../config.ts`](../config.ts)): `debug` on with `debugFlagSet` (`adswapDebug = '1'`), `prerollSwap` off with
-  `prerollSwapOn` (`adswapPrerollSwap = '0'`), `capture` on with `captureFlagSet` (`adswapCapture = '1'`). Wires `captureGqlHeaders` to
-  `hookWorkerConstructor`, and starts `hideSeparateVideoAds(document, log)`. Each UI setup step (banner, ad UI
-  hiders, display ads, separate video ads, picture-by-picture mirror, user input listener) and the GQL header
-  capture (which then gives no headers) runs through `guarded`
-  ([`../log.ts`](../log.ts)): a step that throws is logged and left out, and the Worker hook is still installed. Worker events go to `createPageEvents` (see
-  `events.ts`); the start and the end of each break it follows are logged. The picture-by-picture mirror sets the banner
-  to `PBYP_MIRROR_TEXT` while it shows the live and back to the last break text when it stops (`onMirror` of
-  `createPageEvents`). The build
-  replaces `__WORKER_CODE__` with the bundled worker code.
+- `main.ts`: page entry point. It only calls `installAdSwap` with the page's `window` (`globalThis`), `document`,
+  `location`, `localStorage`, `DEFAULT_CONFIG` and the build constants. The build replaces `__WORKER_CODE__` with the
+  bundled worker code and `__VERSION__` with the version.
+- `install.ts`: `installAdSwap(deps: InstallDeps): void`. `InstallDeps` is `{ win, doc, location, storage, workerCode,
+version, defaults }`: `storage` is a function that returns `localStorage` (reading it can throw). It runs only when
+  `location.hostname` is `twitch.tv` or a subdomain and `win.__twitchAdSwapInstalled` is not set. The config is
+  `defaults` overridden by `localStorage` flags ([`../config.ts`](../config.ts)): `debug` on with `debugFlagSet`
+  (`adswapDebug = '1'`), `prerollSwap` off with `prerollSwapOn` (`adswapPrerollSwap = '0'`), `capture` on with
+  `captureFlagSet` (`adswapCapture = '1'`). It wires `captureGqlHeaders` and `hookPagePlaylists` to
+  `hookWorkerConstructor`, and starts `hideSeparateVideoAds(doc, log)`. Each UI setup step (banner, ad UI hiders,
+  display ads, separate video ads, picture-by-picture mirror, user input listener), the GQL header capture (which then
+  gives no headers) and the page playlists hook run through `guarded` ([`../log.ts`](../log.ts)): a step that throws is
+  logged and left out, and the Worker hook is still installed. Worker events go to `createPageEvents` (see
+  `events.ts`); the start and the end of each break it follows are logged, the start with `version`. The
+  picture-by-picture mirror sets the banner to `PBYP_MIRROR_TEXT` while it shows the live and back to the last break
+  text when it stops (`onMirror` of `createPageEvents`).
 - `events.ts`: `createPageEvents(deps: PageEventsDeps): PageEvents`: `{ onEvent, onMirror, adBreaks }`, what the page does with a
   `WorkerEvent`. `reload-player` is handed to `reload` (`handleReloadRequest`, which checks the channel itself) and
   leaves the banner; `ad-free-player` only goes to the mirror. Every other event of a break the page follows goes to the
@@ -55,7 +59,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
     headers of requests to `gql.twitch.tv/gql`; returns a getter for a copy of the captured headers. A request counts
     by its parsed host (`gql.twitch.tv`) and path (`/gql`), not by text in its URL. Headers are read from
     `init.headers` when present, otherwise from the `Request` input; `onChange` is called only when a captured value
-    changes. `main.ts` passes `config.sendAuthorization`.
+    changes. `install.ts` passes `config.sendAuthorization`.
   - `updateHeaders(target: GqlHeaders, headers: Headers, sendAuthorization = false): boolean`: copies the non-empty
     `GQL_HEADER_NAMES` values into `target`; returns true if any value changed. `Authorization` (the login token) is
     skipped unless `sendAuthorization` is true, so it is not held or posted to workers when no request would carry it.
@@ -167,8 +171,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 ## Invariants
 
-- The entry point installs at most once per page (`__twitchAdSwapInstalled` flag) and only on `twitch.tv` hosts.
-- A UI setup step or the GQL header capture that throws never stops the entry point: the `Worker` hook is always installed.
+- `installAdSwap` installs at most once per page (`__twitchAdSwapInstalled` flag) and only on `twitch.tv` hosts.
+- A UI setup step or the GQL header capture that throws never stops `installAdSwap`: the `Worker` hook is always installed.
 - The page has one banner, one set of ad UI hiders and one mirror for all its players. Only the events of a channel the
   page can be showing drive them (`showsChannel`, that is not `namesOtherChannel`): another channel's player (a preview,
   one being closed) changes nothing. A break is followed from the first event taken for its channel, its `ad-start` or, when
@@ -224,7 +228,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `page-playlists.ts`). Sets
   `globalThis.__twitchAdSwapInstalled`.
 - Capture-phase passive `pointerdown`, `keydown` and `pause` listeners on `document`, to tell a pause by the user
-  from a stalled player (`listenForInputs`, called by `main.ts`).
+  from a stalled player (`listenForInputs`, called by `install.ts`).
 - Synchronous `XMLHttpRequest` `GET` of the worker's `blob:` URL, and `URL.createObjectURL` for the patched worker
   source (`worker-hook.ts`). That blob URL is revoked `WORKER_BLOB_TTL_MS` (10 s) after the worker is created.
 - Posts `HeadersMessage` (`{ __adswap: 'headers', headers }`) to patched workers.
@@ -255,4 +259,5 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 - Run: `npm test` (page tests are `test/page.test.ts`, `test/page-events.test.ts`, `test/worker-page.test.ts` (the
   worker hook's real events on the page's handlers), `test/page-hooks.test.ts`, `test/capture.test.ts`,
-  `test/pbyp-mirror.test.ts`, `test/player.test.ts` and `test/video-ads.test.ts`)
+  `test/pbyp-mirror.test.ts`, `test/player.test.ts`, `test/video-ads.test.ts`, `test/banner.test.ts` (`createBanner`)
+  and `test/install.test.ts` (the wiring of `installAdSwap`))
