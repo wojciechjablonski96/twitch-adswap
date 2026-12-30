@@ -4,10 +4,10 @@ import { captureFlagSet, debugFlagSet, DEFAULT_CONFIG, prerollSwapOn } from '../
 import { createLogger, guarded, logTime } from '../log.ts';
 import { installWorkerHook } from '../worker/hook.ts';
 import { createBanner, createTwitchAdUiHider, hideTwitchDisplayAds, TWITCH_PREROLL_UI_CSS } from './banner.ts';
-import { createPageEvents } from './events.ts';
+import { createPageEvents, type PageEvents } from './events.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
 import { hookPagePlaylists, type PagePlaylists } from './page-playlists.ts';
-import { createPbypMirror, PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
+import { createPbypMirror } from './pbyp-mirror.ts';
 import { createInputLog, handleReloadRequest, namesOtherChannel, type ReloadPage } from './player.ts';
 import { hideSeparateVideoAds } from './video-ads.ts';
 import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
@@ -47,7 +47,8 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     const mirrorPbyp = guarded(
         log,
         'picture-by-picture mirror',
-        () => createPbypMirror(document, log, (on) => showBanner(on ? PBYP_MIRROR_TEXT : null)),
+        // Only called on an event, by when `pageEvents` exists.
+        () => createPbypMirror(document, log, (on) => pageEvents.onMirror(on)),
         none,
     );
 
@@ -65,7 +66,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     );
 
     const showsChannel = (channel: string) => !namesOtherChannel(channel, location.href);
-    const { onEvent, adBreaks } = createPageEvents({
+    const pageEvents: PageEvents = createPageEvents({
         log,
         showsChannel,
         mirror: mirrorPbyp,
@@ -78,6 +79,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
             else console.info('[AdSwap]', logTime(), 'ad break over on', channel);
         },
     });
+    const { onEvent, adBreaks } = pageEvents;
     const reloadPage: ReloadPage = {
         doc: document,
         log,

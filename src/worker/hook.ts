@@ -275,6 +275,8 @@ interface ChannelState {
      * ended: a later one is the reloaded player (`isReloaded`).
      */
     reloadedAfter: number | null;
+    /** Whether a master of the channel named a player type other than `picture-by-picture`: a main player's. */
+    mainTypeSeen: boolean;
     /** Counts ad breaks, to tell the players that had ads in the current one. */
     adBreak: number;
     /** Ad-free refreshes in a row from other players of the channel during the current ad break. */
@@ -432,6 +434,7 @@ export function installWorkerHook(
             pending: 0,
             stallReloads: 0,
             reloadedAfter: null,
+            mainTypeSeen: false,
             adBreak: 0,
             bystanderRefreshes: 0,
             adUiReloads: 0,
@@ -449,9 +452,11 @@ export function installWorkerHook(
         const avcMaster = buildAvcMaster(text);
         state.avcMaster = avcMaster ?? state.avcMaster;
         channels.set(channel, state);
+        const playerType = tokenPlayerType(url);
+        state.mainTypeSeen ||= playerType !== null && playerType !== 'picture-by-picture';
         const master: MasterPlaylist = {
             id: ++masterCount,
-            playerType: tokenPlayerType(url),
+            playerType,
             variants: info.variants,
             hadAds: null,
             lastFetch: state.fetches,
@@ -491,6 +496,31 @@ export function installWorkerHook(
     }
 
     /**
+     * True for the small picture-by-picture player: its token says so, or names no type while the channel has a main
+     * player whose token does. With no type known at all, every player passes for the main one.
+     */
+    function isSmall(state: ChannelState, master: MasterPlaylist): boolean {
+        return master.playerType === 'picture-by-picture' || (master.playerType === null && state.mainTypeSeen);
+    }
+
+    /** The channel and the player a notice of a break is about. */
+    function about(state: ChannelState, master: MasterPlaylist): { channel: string; small?: true } {
+        return { channel: state.info.channel, ...(isSmall(state, master) && { small: true as const }) };
+    }
+
+    /**
+     * Whether a backup `master` moves to becomes the break's one (`swappedPlayer`). Not the small player's while a main
+     * one is shown a pre-roll whole: that one only leaves it through `checkDuringPreroll`, as a pre-roll swap.
+     */
+    function setsBreakBackup(state: ChannelState, master: MasterPlaylist): boolean {
+        if (!state.info.inAd) return false;
+        if (!isSmall(state, master)) return true;
+        return !state.masters.some(
+            (m) => !isSmall(state, m) && m.adsShown && !m.adCut && m.adBreak === state.adBreak && isPlaying(state, m),
+        );
+    }
+
+    /**
      * `stripAds`, but a playlist left without segments keeps the last live one, so the player does not give up. With
      * no live segment to keep (a fresh player whose playlist is all ads, as on a pre-roll), or once the player has had
      * no new live segment for `MAX_HOLD_MS`, the playlist is served as is (`ad-shown`): no source is ad-free, and the
@@ -509,7 +539,7 @@ export function installWorkerHook(
             master.heldSince ??= Date.now();
         }
         if (hasSegments(out) && !(hasOld && Date.now() - master.heldSince! >= MAX_HOLD_MS)) {
-            notify({ __adswap: 'ad-stripped', channel: state.info.channel });
+            notify({ __adswap: 'ad-stripped', ...about(state, master) });
             master.serving += ' (ads stripped)';
             return out;
         }
@@ -524,14 +554,14 @@ export function installWorkerHook(
                         ? `player #${master.id}: no ad-free source for ${MAX_HOLD_MS / 1000} s: ad left in`
                         : 'only ads and no live segment to keep: ad left in',
                 );
-                notify({ __adswap: 'ad-shown', channel: state.info.channel });
+                notify({ __adswap: 'ad-shown', ...about(state, master) });
             }
             master.serving = 'ads left in';
             master.adsShown = true;
             master.adsLeftIn.now = true;
             return text;
         }
-        notify({ __adswap: 'ad-stripped', channel: state.info.channel });
+        notify({ __adswap: 'ad-stripped', ...about(state, master) });
         master.serving += ' (ads stripped, last live segment kept)';
         return `${out.trimEnd()}\n${master.lastLiveSegment}`;
     }
@@ -839,7 +869,7 @@ export function installWorkerHook(
             }
             master.borrowed = other;
             master.serving = `playlist of player #${other.id} ${variant.height}p`;
-            notify({ __adswap: 'ad-swapped', channel: state.info.channel, playerType: 'another player' });
+            notify({ __adswap: 'ad-swapped', ...about(state, master), playerType: 'another player' });
             return text;
         }
         master.borrowed = null;
@@ -981,7 +1011,7 @@ export function installWorkerHook(
             state.breakStartedAt = Date.now();
             // The backups are checked when the break starts: the first probe comes `PROBE_MS` after.
             state.probedAt = state.breakStartedAt;
-            notify({ __adswap: 'ad-start', channel: info.channel });
+            notify({ __adswap: 'ad-start', ...about(state, master) });
             log(`break started by player #${master.id}`);
             // Only the pre-roll of a player reloaded for Twitch's ad UI must not lead to another such reload: the page
             // may not have reloaded it at all.
@@ -1052,14 +1082,14 @@ export function installWorkerHook(
                 master.backup = swapped;
                 master.backupHeight = backup.height;
                 master.serving = describe(swapped, backup.height);
-                if (state.info.inAd) state.swappedPlayer ??= swapped;
+                if (setsBreakBackup(state, master)) state.swappedPlayer ??= swapped;
                 if (hasAds(backup.text, config.adMarkers)) {
                     return (
                         (await searchAdFree(state, master, wanted, swapped, liveAt, deadline)) ??
                         strip(state, master, backup.text)
                     );
                 }
-                notify({ __adswap: 'ad-swapped', channel: info.channel, playerType: swapped });
+                notify({ __adswap: 'ad-swapped', ...about(state, master), playerType: swapped });
                 return backup.text;
             }
             if (master.backup) {
@@ -1156,13 +1186,13 @@ export function installWorkerHook(
     /** Puts `master` on the ad-free backup `clean`, which the player then stays on; `preroll` in a pre-roll shown whole. */
     function swapTo(state: ChannelState, master: MasterPlaylist, clean: CleanPlaylist, preroll = false): string {
         // The search can answer once the break is over: the next one does not start on this backup.
-        if (state.info.inAd) state.swappedPlayer = clean.playerType;
+        if (setsBreakBackup(state, master)) state.swappedPlayer = clean.playerType;
         master.backup = clean.playerType;
         master.backupHeight = clean.height;
         master.serving = describe(clean.playerType, clean.height);
         notify({
             __adswap: 'ad-swapped',
-            channel: state.info.channel,
+            ...about(state, master),
             playerType: clean.playerType,
             ...(preroll && { preroll: true as const }),
         });
