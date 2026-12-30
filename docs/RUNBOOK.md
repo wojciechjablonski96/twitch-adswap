@@ -91,3 +91,11 @@ warning that starts with `[AdSwap]`.
 | Ads play, log shows no ad break                              | A new kind of ad: `unknown DATERANGE class`. Ask for a capture (`adswapCapture`) |
 | `reload: React root not found` or `reload: player not found` | Twitch changed its React player: `src/page/player.ts`                            |
 | Twitch's ad notice stays on the player                       | Changed selectors: `src/page/banner.ts`                                          |
+
+### Ask for a capture
+
+Ask for a capture only when the debug log does not show the cause, such as `unknown DATERANGE class`. The user sets
+`localStorage.adswapCapture = '1'`, reloads, and after an ad runs `copy(JSON.stringify(__adswapCapture))`.
+
+**A capture holds signed playlist and segment URLs.** Anyone who has them can fetch the stream until the signature
+expires. Never paste a capture in a public issue or pull request. Ask for it in private.

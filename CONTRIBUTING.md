@@ -9,6 +9,9 @@ Use the bug report form. The most useful part is the debug log of the moment the
 to get it without tokens or URLs. Say how you use AdSwap (userscript, uBlock Origin or browser extension)
 and in which browser: Twitch does not behave the same everywhere.
 
+Do not paste a capture (`__adswapCapture`) in a public issue. It holds signed playlist URLs, so anyone who has it can
+fetch the stream until the signature expires.
+
 ## Changing the code
 
 Set-up, commands, layout and how to try a build in the browser are in the

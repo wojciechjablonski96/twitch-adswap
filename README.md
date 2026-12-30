@@ -189,7 +189,7 @@ localStorage.adswapCapture = '1';
 ```
 
 After an ad, `copy(JSON.stringify(__adswapCapture))` in the console copies them (in Chrome and
-Firefox), to attach to an issue. They hold the stream's segment URLs, with no login data.
+Firefox). They hold signed playlist and segment URLs, with no login data: do not paste them in a public issue.
 `localStorage.removeItem('adswapCapture')` turns it off.
 
 ## Limitations
