@@ -4,10 +4,10 @@ import { captureFlagSet, debugFlagSet, DEFAULT_CONFIG, prerollSwapOn } from '../
 import { createLogger, guarded, logTime } from '../log.ts';
 import { installWorkerHook } from '../worker/hook.ts';
 import { createBanner, createTwitchAdUiHider, hideTwitchDisplayAds, TWITCH_PREROLL_UI_CSS } from './banner.ts';
-import { createPageEvents } from './events.ts';
+import { createPageEvents, type PageEvents } from './events.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
 import { hookPagePlaylists, type PagePlaylists } from './page-playlists.ts';
-import { createPbypMirror, PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
+import { createPbypMirror } from './pbyp-mirror.ts';
 import { createInputLog, handleReloadRequest, listenForInputs, namesOtherChannel, type ReloadPage } from './player.ts';
 import { hideSeparateVideoAds } from './video-ads.ts';
 import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
@@ -29,7 +29,12 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         capture: DEFAULT_CONFIG.capture || captureFlagSet(() => localStorage),
     };
     const log = createLogger('[AdSwap]', config.debug);
-    if (config.capture) console.info('[AdSwap]', logTime(), 'capturing playlists around ad breaks in __adswapCapture');
+    if (config.capture)
+        console.info(
+            '[AdSwap]',
+            logTime(),
+            'capturing playlists around ad breaks in __adswapCapture (signed URLs: do not share it publicly)',
+        );
     // Each UI step is guarded: one that fails is left out, and the Worker hook below is still installed.
     const none = () => {};
     const showBanner: (text: string | null) => void = config.showBanner
@@ -47,7 +52,8 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     const mirrorPbyp = guarded(
         log,
         'picture-by-picture mirror',
-        () => createPbypMirror(document, log, (on) => showBanner(on ? PBYP_MIRROR_TEXT : null)),
+        // Only called on an event, by when `pageEvents` exists.
+        () => createPbypMirror(document, log, (on) => pageEvents.onMirror(on)),
         none,
     );
 
@@ -56,7 +62,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
     guarded(log, 'user input listener', () => listenForInputs(document, inputs), undefined);
 
     const showsChannel = (channel: string) => !namesOtherChannel(channel, location.href);
-    const { onEvent, adBreaks } = createPageEvents({
+    const pageEvents: PageEvents = createPageEvents({
         log,
         showsChannel,
         mirror: mirrorPbyp,
@@ -69,6 +75,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
             else console.info('[AdSwap]', logTime(), 'ad break over on', channel);
         },
     });
+    const { onEvent, adBreaks } = pageEvents;
     const reloadPage: ReloadPage = {
         doc: document,
         log,
@@ -86,10 +93,14 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         log,
         'GQL header capture',
         () =>
-            captureGqlHeaders(globalThis, (headers) => {
-                workerHook?.broadcastHeaders(headers);
-                pagePlaylists?.sendHeaders(headers);
-            }),
+            captureGqlHeaders(
+                globalThis,
+                (headers) => {
+                    workerHook?.broadcastHeaders(headers);
+                    pagePlaylists?.sendHeaders(headers);
+                },
+                config.sendAuthorization,
+            ),
         () => ({}),
     );
 

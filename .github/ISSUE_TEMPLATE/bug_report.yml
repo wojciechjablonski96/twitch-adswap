@@ -14,8 +14,8 @@ body:
         - label: I use the latest release of AdSwap.
           required: true
         - label: >-
-            AdSwap runs only once: either as a userscript or with uBlock Origin, not both, and no other Twitch
-            ad blocking script or extension is on.
+            AdSwap runs only once: as a userscript, with uBlock Origin, or as a browser extension, not two of
+            them, and no other Twitch ad blocking script or extension is on.
           required: true
         - label: I searched the existing issues.
           required: true
@@ -24,7 +24,8 @@ body:
     attributes:
       label: AdSwap version
       description: >-
-        Shown by your userscript manager, or in the console as `[AdSwap vX.Y.Z] ad detected` during an ad break.
+        Shown by your userscript manager or on the extensions page, or in the console as
+        `[AdSwap vX.Y.Z] ad detected` during an ad break.
       placeholder: 1.2.2
     validations:
       required: true
@@ -37,13 +38,15 @@ body:
         - Userscript in Tampermonkey
         - Userscript in another manager (say which below)
         - uBlock Origin scriptlet
+        - Chrome extension
+        - Firefox extension
     validations:
       required: true
   - type: input
     id: manager
     attributes:
-      label: Userscript manager or uBlock Origin version
-      placeholder: Violentmonkey 2.31.0
+      label: Userscript manager, uBlock Origin or extension version
+      placeholder: Violentmonkey 2.31.0, or AdSwap 1.10.1 for an extension
     validations:
       required: true
   - type: input

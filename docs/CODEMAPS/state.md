@@ -10,11 +10,12 @@ In memory only. Nothing is saved: `localStorage` is only read.
 channels: Map<channel, ChannelState>
   ChannelState    one per channel, outlives reloads
     info: StreamInfo { variants, backupVariants, lastGoodPlayer, inAd }
+    players: mainTypeSeen (to tell the small player)
     break:   adBreak, breakStartedAt, breakEndedAt, swappedPlayer, bystanderRefreshes, adFreePlayer
     quality: avcMaster, useAvcMaster, restoredAt, failedRestores
     stall:   lastFetch, watchdog, pending, stallReloads
     masters: MasterPlaylist[]
-  MasterPlaylist  one per player (each master fetch)
+  MasterPlaylist  one per player (each master fetch), with its token's playerType
     source:  backup, backupHeight, borrowed, sequence
     ads:     hadAds, adBreak, adsShown, adCut, noAdFreeAt
     hold:    lastLiveSegment, heldSince, holding
@@ -28,15 +29,16 @@ Players not seen for 30 min are dropped by `forgetGone`.
 
 All carry `__adswap`, and are stopped before Twitch's listeners.
 
-| Direction      | Type                                            | Payload                               |
-| -------------- | ----------------------------------------------- | ------------------------------------- |
-| page -> worker | `headers`                                       | `GqlHeaders`                          |
-| worker -> page | `ad-start`, `ad-stripped`, `ad-shown`, `ad-end` | `channel`                             |
-| worker -> page | `ad-swapped`                                    | `channel`, `playerType`, `preroll?`   |
-| worker -> page | `ad-free-player`                                | `channel`, `available`                |
-| worker -> page | `reload-player`                                 | `channel`, `stalledSince?`, `ifAdUi?` |
-| worker -> page | `log` (debug)                                   | `line`                                |
-| worker -> page | `capture`                                       | `CapturedPlaylist`                    |
+| Direction      | Type                                  | Payload                                       |
+| -------------- | ------------------------------------- | --------------------------------------------- |
+| page -> worker | `headers`                             | `GqlHeaders`                                  |
+| worker -> page | `ad-start`, `ad-stripped`, `ad-shown` | `channel`, `small?`                           |
+| worker -> page | `ad-end`                              | `channel`                                     |
+| worker -> page | `ad-swapped`                          | `channel`, `playerType`, `preroll?`, `small?` |
+| worker -> page | `ad-free-player`                      | `channel`, `available`                        |
+| worker -> page | `reload-player`                       | `channel`, `stalledSince?`, `ifAdUi?`         |
+| worker -> page | `log` (debug)                         | `line`                                        |
+| worker -> page | `capture`                             | `CapturedPlaylist`                            |
 
 A new `WorkerEvent` must also be added to `WORKER_EVENT_TYPES`, or the page drops it.
 

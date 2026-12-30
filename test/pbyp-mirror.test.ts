@@ -410,6 +410,7 @@ describe('createPbypMirror', () => {
     test('stops some time after the end of the break if the small player stays open', async () => {
         const page = new FakePage();
         page.onEvent(event('ad-end'));
+        page.onEvent(adFree(true));
         page.onEvent(event('ad-shown'));
         await settle();
         page.onEvent(event('ad-end'));
@@ -464,6 +465,22 @@ describe('createPbypMirror', () => {
         page.onEvent(adFree(true));
         await settle();
         assert.ok(page.overlay!.isConnected);
+    });
+
+    test('forgets an ad-free small player when the break ends: the mirror up stays, a later one is not shown', async () => {
+        const page = new FakePage();
+        page.onEvent(event('ad-shown'));
+        await settle();
+        page.onEvent(event('ad-end'));
+        assert.ok(page.overlay!.isConnected);
+        mock.timers.tick(15_250);
+        assert.equal(page.overlay!.isConnected, false);
+        // The next break, its `ad-start` missed.
+        page.onEvent(event('ad-shown'));
+        await settle();
+        mock.timers.tick(1000);
+        await settle();
+        assert.equal(page.main.next.length, 1);
     });
 
     test('drops a capture when the small player gets an ad while Web Audio starts', async () => {

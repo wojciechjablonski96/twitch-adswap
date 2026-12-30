@@ -126,6 +126,10 @@ source and sets the configuration global before it runs.
   do. Bystander refreshes do not touch `lastFetch` or the stall watchdog, except those of a main player (its token's type is
   known and not `picture-by-picture`) loaded since a reload was asked for in the break (`isReloaded`): it is the player the
   watchdog looks after, and reloading it again could bring a pre-roll.
+- While a main player is shown a pre-roll whole (`adsShown` without `adCut`, still playing), a backup the small player
+  moves to is not kept as `swappedPlayer` (`setsBreakBackup`): the main one would leave its pre-roll through the normal
+  swap, with no `preroll` flag, and the page would leave Twitch's pre-roll UI up. It only leaves it through
+  `checkDuringPreroll`.
 - A backup found once the break is over (a slow search, the player having moved to another channel) is not kept as
   `swappedPlayer`: the next break does not start on it.
 - Once a backup is swapped in during a break (`swappedPlayer`, and `MasterPlaylist.backup` for that player), later ad
@@ -153,9 +157,12 @@ source and sets the configuration global before it runs.
   answer (`playlist of player #<id> answered with an error`). The master is then dropped, marked `unanswered`: it may be
   gone, or the error a passing one. It is put back in `masters` when its own player fetches a media playlist again,
   unless a reload was asked for it (`reloadAsked`). A playlist with no segment is not used, but its master stays. In
-  each case the next source is tried. A playlist whose ads are over (`adsOver`) counts as ad-free: it is served without the ad segments
-  Twitch still keeps in it. Once the break is over, a borrowing player goes back to its own playlist, with no reload. A
-  break does not end while another playing master had ads in it (`otherPlayerHasAds`).
+  each case the next source is tried. A player loses its `borrowed` playlist when that one is not fetched or answers
+  with an error, or once every other playlist was tried and none could be used. Not when the wait for the refresh
+  ends first (`deadline`): it is tried again on the next one. A playlist whose ads are over (`adsOver`) counts as
+  ad-free: it is served without the ad segments Twitch still keeps in it. Once the break is over, a borrowing player goes
+  back to its own playlist, with no reload. A break does not end while another playing master had ads in it
+  (`otherPlayerHasAds`).
 - A new source, and another quality of the same one (each has addresses of its own), is lined up by the date of its live
   segments (`#EXT-X-PROGRAM-DATE-TIME`): with "Auto" quality this happens with no ad at all, and numbering its last segment
   after the last one served played the same 2 to 4 s twice. The old rule is kept when no date matches, or when the new
@@ -220,7 +227,11 @@ source and sets the configuration global before it runs.
   and is re-armed: the player waits on the hook, it is not stalled.
 - Ad-break events are emitted in order: `ad-start` once per break, then `ad-swapped` or `ad-stripped` on each ad
   refresh (or `ad-shown`, once each time its ads start to be left in), then `ad-end` once the playlist of a player that had ads in the break has no ad markers or `adsOver` says its ads
-  are over, or after `BYSTANDER_REFRESHES` (see above). When `adsOver` ends the break, the playlist is still served as
+  are over, or after `BYSTANDER_REFRESHES` (see above). `ad-start`, `ad-swapped`, `ad-stripped` and `ad-shown` carry
+  `small: true` when they are about the small picture-by-picture player (`isSmall`: the token's player type is
+  `picture-by-picture`, or unknown while a master of the channel named another type, `ChannelState.mainTypeSeen`; with
+  no type known at all, every player passes for the main one). The page's banner, ad UI and mirror follow the main
+  player only. When `adsOver` ends the break, the playlist is still served as
   is: `renumber` numbers its old ad segments before the live ones the player gets next. During a break, after each media playlist request, `ad-free-player` is sent when
   whether the small player (a playing master, `isPlaying`, with `hadAds` false and the token's player type
   `picture-by-picture` or unknown: not a main player just reloaded) is ad-free changes (`ChannelState.adFreePlayer`, false at
