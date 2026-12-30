@@ -4,6 +4,7 @@
 import type { Logger } from '../log.ts';
 import type { WorkerEvent } from '../messages.ts';
 import { bannerText, hidesPrerollUi, hidesTwitchAdUi } from './banner.ts';
+import { PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
 
 type ReloadRequest = Extract<WorkerEvent, { __adswap: 'reload-player' }>;
 
@@ -24,6 +25,8 @@ export interface PageEventsDeps {
 
 export interface PageEvents {
     onEvent: (event: WorkerEvent) => void;
+    /** The mirror started (true) or stopped (false) showing the live over the ad: the banner says so meanwhile. */
+    onMirror: (on: boolean) => void;
     /** Ad breaks seen, so a check of Twitch's ad UI left over from one break is dropped once the next one starts. */
     adBreaks: () => number;
 }
@@ -33,6 +36,10 @@ export function createPageEvents(deps: PageEventsDeps): PageEvents {
     let adBreaks = 0;
     /** Channels in a break the page was told of while it could show them. */
     const inBreak = new Set<string>();
+    /** The last `ad-free-player` of each channel in its current break, kept even while the page does not show it. */
+    const adFree = new Map<string, boolean>();
+    /** The banner text of the last break event, to show again once the mirror stops. */
+    let breakText: string | null = null;
 
     /** Whether the page follows this event of a break. Keeps `inBreak` and the count of breaks up to date. */
     function follows({ __adswap: type, channel }: WorkerEvent): boolean {
@@ -49,20 +56,31 @@ export function createPageEvents(deps: PageEventsDeps): PageEvents {
             inBreak.add(channel);
             // Not a late event: it may come from another player of the channel, once the break is over.
             if (type === 'ad-start') adBreaks++;
+            // Joined in the middle: the mirror may have missed, or still hold, what was said of the small player.
+            else mirror({ __adswap: 'ad-free-player', channel, available: adFree.get(channel) ?? false });
             onBreak(channel, true);
         }
         return true;
     }
 
     function onEvent(event: WorkerEvent): void {
+        // The worker only sends changes, from "not ad-free" at the start of each break.
+        if (event.__adswap === 'ad-free-player') adFree.set(event.channel, event.available);
+        if (event.__adswap === 'ad-start' || event.__adswap === 'ad-end') adFree.delete(event.channel);
         if (event.__adswap === 'ad-free-player' || event.__adswap === 'reload-player') {
             if (showsChannel(event.channel)) mirror(event);
             if (event.__adswap === 'reload-player') reload(event);
             return;
         }
         if (!follows(event)) return;
+        const small = 'small' in event && event.small === true;
+        // The banner, the ad UI and the mirror are the main player's. The start of a break counts whoever starts it.
+        if (small && event.__adswap !== 'ad-start') return;
         mirror(event);
-        showBanner(bannerText(event));
+        if (!small) {
+            breakText = bannerText(event);
+            showBanner(breakText);
+        }
         const hide = hidesTwitchAdUi(event);
         if (hide !== null) hideTwitchAdUi(hide);
         const hidePreroll = hidesPrerollUi(event);
@@ -70,5 +88,9 @@ export function createPageEvents(deps: PageEventsDeps): PageEvents {
         if (hidePreroll !== null) hidePrerollUi(hidePreroll);
     }
 
-    return { onEvent, adBreaks: () => adBreaks };
+    function onMirror(on: boolean): void {
+        showBanner(on ? PBYP_MIRROR_TEXT : breakText);
+    }
+
+    return { onEvent, onMirror, adBreaks: () => adBreaks };
 }

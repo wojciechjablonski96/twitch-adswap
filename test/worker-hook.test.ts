@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, mock, test, type TestContext } from 'node:test';
 import { DEFAULT_CONFIG, type Config } from '../src/config.ts';
+import type { WorkerEvent } from '../src/messages.ts';
 import {
     BYSTANDER_REFRESHES,
     GONE_MS,
@@ -2532,4 +2533,103 @@ test("another player's playlist is lent without its side-by-side ad", async () =
     await text(scope, 'https://weaver/pbyp360.m3u8');
     scope.twitch.mainHasAds = true;
     assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+});
+
+describe('notices about the small picture-by-picture player', () => {
+    const tokenUrl = (type: string) =>
+        USHER_URL.replace('token=orig', `token=${encodeURIComponent(JSON.stringify({ player_type: type }))}`);
+    const SMALL_MEDIA_URL = 'https://weaver/small360.m3u8';
+    const ALL_ADS = AD_PLAYLIST.replace('#EXTINF:2.000,live', '#EXTINF:2.000,Amazon');
+
+    /** A main player and a small one, whose master URLs are given, and the notices posted. */
+    async function players(overrides: Parameters<typeof fakeScope>[0], mainUrl: string, smallUrl: string) {
+        const scope = fakeScope(overrides);
+        const small = { playlist: CLEAN_PLAYLIST };
+        const twitchFetch = scope.fetch;
+        scope.fetch = async (input, init) => {
+            const url = String(input);
+            if (url === smallUrl) {
+                return new Response(
+                    '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360\n' + `${SMALL_MEDIA_URL}\n`,
+                );
+            }
+            if (url === SMALL_MEDIA_URL) return new Response(small.playlist);
+            return twitchFetch(input, init);
+        };
+        const notices: WorkerEvent[] = [];
+        const post = scope.postMessage.bind(scope);
+        scope.postMessage = (message) => {
+            post(message);
+            const event = message as WorkerEvent;
+            if (/^ad-(start|swapped|stripped|shown)$/.test(event.__adswap)) notices.push(event);
+        };
+        installWorkerHook(scope, DEFAULT_CONFIG);
+        await text(scope, mainUrl);
+        await text(scope, smallUrl);
+        const about = () => notices.splice(0).map((e) => `${e.__adswap}${'small' in e ? ' small' : ''}`);
+        return { scope, small, about };
+    }
+
+    test('carry `small`, those about the main player do not', async () => {
+        const run = await players({ backupHasAds: true }, tokenUrl('site'), tokenUrl('picture-by-picture'));
+        await text(run.scope, MAIN_MEDIA_URL);
+        assert.deepEqual(run.about(), ['ad-start', 'ad-stripped']);
+        run.small.playlist = AD_PLAYLIST;
+        await text(run.scope, SMALL_MEDIA_URL);
+        assert.deepEqual(run.about(), ['ad-stripped small']);
+        run.small.playlist = ALL_ADS;
+        await text(run.scope, SMALL_MEDIA_URL);
+        assert.ok(run.about().every((notice) => notice.endsWith(' small')));
+    });
+
+    test('include the start of a break and a swap', async () => {
+        const run = await players({}, tokenUrl('site'), tokenUrl('picture-by-picture'));
+        run.small.playlist = AD_PLAYLIST;
+        await text(run.scope, SMALL_MEDIA_URL);
+        assert.deepEqual(run.about(), ['ad-start small', 'ad-swapped small']);
+    });
+
+    test('include a player of unknown type beside a main one', async () => {
+        const run = await players({}, tokenUrl('site'), USHER_URL.replace('sig=orig', 'sig=small'));
+        run.small.playlist = AD_PLAYLIST;
+        await text(run.scope, SMALL_MEDIA_URL);
+        assert.deepEqual(run.about(), ['ad-start small', 'ad-swapped small']);
+    });
+
+    test('leave out a player of unknown type when no main player is known', async () => {
+        const run = await players({}, USHER_URL, USHER_URL.replace('sig=orig', 'sig=other'));
+        await text(run.scope, MAIN_MEDIA_URL);
+        assert.deepEqual(run.about(), ['ad-start', 'ad-swapped']);
+    });
+
+    test('a swap for it leaves a main player shown a pre-roll whole to the pre-roll checks', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-30T10:00:00Z') });
+        const run = await players(
+            { mainPlaylist: ALL_ADS, backupHasAds: true },
+            tokenUrl('site'),
+            tokenUrl('picture-by-picture'),
+        );
+        await text(run.scope, MAIN_MEDIA_URL);
+        await text(run.scope, SMALL_MEDIA_URL);
+        run.about();
+
+        run.scope.twitch.backupHasAds = false;
+        run.small.playlist = AD_PLAYLIST;
+        await text(run.scope, SMALL_MEDIA_URL);
+        assert.deepEqual(run.about(), ['ad-swapped small']);
+        // Its later refreshes, on its own backup, must not hand that backup to the main player either.
+        await text(run.scope, SMALL_MEDIA_URL);
+        run.about();
+
+        assert.equal(await text(run.scope, MAIN_MEDIA_URL), ALL_ADS);
+        assert.deepEqual(run.about(), []);
+        t.mock.timers.tick(PROBE_MS);
+        await text(run.scope, MAIN_MEDIA_URL);
+        assert.deepEqual(run.scope.lastEvent, {
+            __adswap: 'ad-swapped',
+            channel: 'somechannel',
+            playerType: 'site',
+            preroll: true,
+        });
+    });
 });

@@ -20,13 +20,22 @@ export interface HeadersMessage {
     headers: GqlHeaders;
 }
 
+/**
+ * The player a notice of a break is about. `small` is set for the small picture-by-picture player: the page's banner,
+ * ad UI and mirror are those of the main player.
+ */
+interface NoticeAbout {
+    channel: string;
+    small?: true;
+}
+
 /** Worker → page */
 export type WorkerEvent =
-    | { __adswap: 'ad-start'; channel: string }
-    | { __adswap: 'ad-swapped'; channel: string; playerType: string; preroll?: true }
-    | { __adswap: 'ad-stripped'; channel: string }
+    | ({ __adswap: 'ad-start' } & NoticeAbout)
+    | ({ __adswap: 'ad-swapped'; playerType: string; preroll?: true } & NoticeAbout)
+    | ({ __adswap: 'ad-stripped' } & NoticeAbout)
     /** No ad-free source: the player is served the ad. */
-    | { __adswap: 'ad-shown'; channel: string }
+    | ({ __adswap: 'ad-shown' } & NoticeAbout)
     | { __adswap: 'ad-end'; channel: string }
     /**
      * During a break, whether another player of the channel (the small picture-by-picture one) plays an ad-free

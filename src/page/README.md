@@ -18,14 +18,19 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   capture (which then gives no headers) runs through `guarded`
   ([`../log.ts`](../log.ts)): a step that throws is logged and left out, and the Worker hook is still installed. Worker events go to `createPageEvents` (see
   `events.ts`); the start and the end of each break it follows are logged. The picture-by-picture mirror sets the banner
-  to `PBYP_MIRROR_TEXT` while it shows the live and removes it when it stops. The build
+  to `PBYP_MIRROR_TEXT` while it shows the live and back to the last break text when it stops (`onMirror` of
+  `createPageEvents`). The build
   replaces `__WORKER_CODE__` with the bundled worker code.
-- `events.ts`: `createPageEvents(deps: PageEventsDeps): PageEvents`: `{ onEvent, adBreaks }`, what the page does with a
+- `events.ts`: `createPageEvents(deps: PageEventsDeps): PageEvents`: `{ onEvent, onMirror, adBreaks }`, what the page does with a
   `WorkerEvent`. `reload-player` is handed to `reload` (`handleReloadRequest`, which checks the channel itself) and
   leaves the banner; `ad-free-player` only goes to the mirror. Every other event of a break the page follows goes to the
   mirror (`createPbypMirror`), updates the banner and hides or shows Twitch's ad notice (`hidesTwitchAdUi`,
-  `hidesPrerollUi`). Events of a channel the page does not show are left out (see Invariants). `adBreaks()` counts the
-  `ad-start` events taken.
+  `hidesPrerollUi`). Events of a channel the page does not show are left out (see Invariants). A notice with `small`
+  (about the small picture-by-picture player) changes nothing, except that a small `ad-start` still starts the break:
+  it goes to the mirror and the ad UI hiders, not to the banner. `onMirror(on)` sets the banner to `PBYP_MIRROR_TEXT`,
+  or back to the text of the last break event (removed after `ad-end`). The last `ad-free-player` of each channel is
+  kept, even while the page does not show it, until the next `ad-start` or `ad-end`: a break followed without its
+  `ad-start` gives it to the mirror (`available: false` if none came). `adBreaks()` counts the `ad-start` events taken.
 - `worker-hook.ts`:
   - `interface WorkerHookOptions { config; workerCode; getHeaders; onEvent; log; later? }`: `later` defaults to
     `setTimeout`.
@@ -80,7 +85,7 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   small picture-by-picture player (`PBYP_VIDEO_SELECTOR`) in the chat column. Its video is shown over the main one.
   - `pbypMirrorAction(event)`: `start` on `ad-shown`, `stop` on `ad-start` / `ad-swapped` / `ad-stripped` /
     `reload-player`, `end` on `ad-end`, `clean` / `ads` on `ad-free-player` with `available` true / false.
-    The small player is mirrored only after a `clean` (forgotten on `ad-start`): an `ads` removes the mirror and keeps it
+    The small player is mirrored only after a `clean` (forgotten on `ad-start` and `ad-end`; a mirror already up stays): an `ads` removes the mirror and keeps it
     armed, and the next `clean` mirrors it again, so the small player's own ad is never shown over the main one.
   - `createPbypMirror(doc, log, onMirror?)`: returns the event handler. Once started it checks the page every 250 ms:
     when the small player plays (not paused, `videoWidth` > 0, `readyState` >= 2) it inserts a `<video>` with its
@@ -212,7 +217,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   source (`worker-hook.ts`). That blob URL is revoked `WORKER_BLOB_TTL_MS` (10 s) after the worker is created.
 - Posts `HeadersMessage` (`{ __adswap: 'headers', headers }`) to patched workers.
 - DOM: appends a styled `div` to `.video-player__container, .video-player` during ad breaks and removes it on
-  `ad-end` (`banner.ts`), and when the picture-by-picture mirror stops, which a `reload-player` does too.
+  `ad-end` (`banner.ts`). When the picture-by-picture mirror stops, which a `reload-player` makes it do too, it goes
+  back to the text of the last break event.
 - DOM: a `<style>` added at startup hides Twitch's display ads on the player for good (`hideTwitchDisplayAds`).
 - DOM and media: separate ad `<video>` elements get `data-adswap-ad-video` and an inline `display: none !important`,
   and are muted and paused, every 500 ms for the life of the page (`video-ads.ts`). Logged once per video
@@ -235,5 +241,6 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 
 ## Verification
 
-- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-events.test.ts`, `test/page-hooks.test.ts`, `test/capture.test.ts`,
+- Run: `npm test` (page tests are `test/page.test.ts`, `test/page-events.test.ts`, `test/worker-page.test.ts` (the
+  worker hook's real events on the page's handlers), `test/page-hooks.test.ts`, `test/capture.test.ts`,
   `test/pbyp-mirror.test.ts`, `test/player.test.ts` and `test/video-ads.test.ts`)

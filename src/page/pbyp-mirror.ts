@@ -77,7 +77,7 @@ export function createPbypMirror(
     let endBy = Number.POSITIVE_INFINITY;
     let mirror: Mirror | null = null;
     let starting = false;
-    /** Whether the worker reports the small player's playlist ad-free. */
+    /** Whether the worker reports the small player's playlist ad-free, in the current break. */
     let clean = false;
     let audio: AudioContext | null = null;
     const gains = new WeakMap<HTMLVideoElement, GainNode>();
@@ -320,6 +320,8 @@ export function createPbypMirror(
         }
         if (action === 'stop') return disarm();
         if (action === 'end') {
+            // Only the next break's reports say anything of the small player. A mirror already up stays.
+            clean = false;
             if (timer !== null) endBy = Date.now() + END_GRACE_MS;
             return;
         }
