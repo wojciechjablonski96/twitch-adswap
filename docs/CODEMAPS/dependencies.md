@@ -24,7 +24,7 @@ No runtime packages. Dev only: `esbuild`, `typescript`, `prettier`, `@types/node
 
 ## CI and Delivery
 
-- GitHub Actions: `ci.yml` (check, sonar, then release and beta: npm code only runs in jobs with no write access and no secret), `canary.yml` (daily)
+- GitHub Actions: `ci.yml` (check, then sonar, release and beta side by side: npm code only runs in jobs with no write access and no secret), `canary.yml` (daily)
 - release-please: version, changelog, release pull request
-- SonarQube, self-hosted: skipped without `SONAR_TOKEN`
+- SonarQube, self-hosted: skipped without `SONAR_TOKEN`. Releases and betas do not wait for it
 - Channels: GitHub Releases, Greasy Fork, Chrome Web Store, Firefox Add-ons. See [the runbook](../RUNBOOK.md)
