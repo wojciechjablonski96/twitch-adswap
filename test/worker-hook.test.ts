@@ -1316,10 +1316,20 @@ describe('picture-by-picture player during an ad break', () => {
 
     async function withPbyp(hookConfig = config) {
         const scope = fakeScope();
-        const pbyp = { hasAds: false, hangs: false, status: 200, playlist: null as string | null };
+        const pbyp = { hasAds: false, hangs: false, status: 200, playlist: null as string | null, delay: 0 };
+        // What the media playlist of the other players answers, once set.
+        const others = { playlist: null as string | null, hangs: false };
         const twitchFetch = scope.fetch;
-        scope.fetch = (input, init) => {
+        scope.fetch = async (input, init) => {
             const url = String(input);
+            if (url === PBYP_MEDIA_URL && pbyp.delay > 0)
+                await new Promise<void>((resolve) => void scope.setTimeout(resolve, pbyp.delay));
+            if (url.includes('weaver/extra') && others.hangs)
+                return new Promise((_, reject) =>
+                    init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)),
+                );
+            if (url.includes('weaver/extra') && others.playlist !== null)
+                return Promise.resolve(new Response(others.playlist));
             if (url === PBYP_USHER_URL) return Promise.resolve(new Response(PBYP_MASTER));
             // Other players of the channel, loaded but not (yet) fetching.
             const extra = /sig=extra(\d+)/.exec(url)?.[1];
@@ -1341,8 +1351,49 @@ describe('picture-by-picture player during an ad break', () => {
         await text(scope, USHER_URL);
         await text(scope, MAIN_MEDIA_URL);
         await text(scope, PBYP_USHER_URL);
-        return Object.assign(scope, { pbyp });
+        return Object.assign(scope, { pbyp, others });
     }
+
+    /**
+     * The main player on the small player's playlist, then a refresh on which that one answers late (as
+     * `pbyp` then says) and the request for a third player's playlist is cut short by the wait for the refresh.
+     */
+    async function cutShortOnBorrowed(t: TestContext, answer: Partial<{ status: number; playlist: string }>) {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const scope = await withPbyp();
+        await text(scope, PBYP_MEDIA_URL);
+        await text(scope, USHER_URL.replace('sig=orig', 'sig=extra1'));
+        scope.others.playlist = CLEAN_PLAYLIST;
+        await text(scope, 'https://weaver/extra1.m3u8');
+        scope.twitch.backupHasAds = true;
+        assert.equal(await text(scope, MAIN_MEDIA_URL), CLEAN_PLAYLIST);
+        Object.assign(scope.pbyp, { delay: 4000, ...answer });
+        scope.others.hangs = true;
+        let playlist: string | undefined;
+        void text(scope, MAIN_MEDIA_URL).then((out) => (playlist = out));
+        for (let waited = 0; playlist === undefined && waited <= BACKUP_WAIT_MS; waited += 500) {
+            for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+            t.mock.timers.tick(500);
+            scope.advance(500);
+        }
+        assert.ok(playlist !== undefined, 'the main player got no playlist');
+        // Then the small player answers in time, and a backup is ad-free too.
+        const own = CLEAN_PLAYLIST.replace('clean.ts', 'pbyp.ts');
+        Object.assign(scope.pbyp, { delay: 0, status: 200, playlist: own });
+        scope.others.hangs = false;
+        scope.twitch.backupHasAds = false;
+        return text(scope, MAIN_MEDIA_URL);
+    }
+
+    test('a player stays on a borrowed playlist when the wait ends before every playlist was tried', async (t) => {
+        const out = await cutShortOnBorrowed(t, { playlist: '#EXTM3U\n' });
+        assert.ok(hasSegment(out, 'https://pbyp.ts'), out);
+    });
+
+    test('it does not stay on a borrowed playlist that answered with an error before the wait ended', async (t) => {
+        const out = await cutShortOnBorrowed(t, { status: 503 });
+        assert.ok(hasSegment(out, 'https://clean.ts'), out);
+    });
 
     test('its ad-free refreshes do not end the break of the main player', async () => {
         const scope = await withPbyp();
