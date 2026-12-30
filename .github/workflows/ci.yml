@@ -83,8 +83,11 @@ jobs:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
 
   # release-please keeps a release PR open (version bump + CHANGELOG.md) from the conventional
-  # commits on main. Merging it tags the version and creates the GitHub release; the next two jobs
-  # then build the scripts and the extension packages and attach them.
+  # commits on main. Merging it tags the version and creates the GitHub release as a draft (`draft` in
+  # release-please-config.json), which only people with write access see: the install links still give the previous
+  # release. The next two jobs build the scripts and the extension packages, attach them, and only then publish it.
+  # GitHub makes the tag of a draft only when it is published, so `force-tag-creation` has release-please make it at
+  # once: release-build checks it out, and release-please looks for it to find the previous release.
   release:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -142,6 +145,13 @@ jobs:
         run: >-
           gh release upload "$TAG" dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js
           dist/twitch-adswap-chrome.zip dist/twitch-adswap-firefox.zip --clobber
+      # Last, and only when every file is attached: from here on the install links give this release.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag_name }}
+        run: gh release edit "$TAG" --draft=false --latest
 
   # The beta channel: every commit on main is built as version <package version>.<run number> and
   # put in the "beta" pre-release, whose tag is moved to that commit. GitHub never counts a
