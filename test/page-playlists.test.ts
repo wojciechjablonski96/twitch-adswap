@@ -4,7 +4,7 @@ import { DEFAULT_CONFIG } from '../src/config.ts';
 import type { WorkerEvent } from '../src/messages.ts';
 import { captureGqlHeaders } from '../src/page/gql-headers.ts';
 import { hookPagePlaylists, PAGE_PLAYER_MS, type PagePlaylistsOptions } from '../src/page/page-playlists.ts';
-import { installWorkerHook } from '../src/worker/hook.ts';
+import { GONE_MS, installWorkerHook } from '../src/worker/hook.ts';
 import { AD_PLAYLIST, CLEAN_PLAYLIST, fakeScope, MAIN_MEDIA_URL, USHER_URL, type FakeTwitch } from './fixtures.ts';
 
 describe('hookPagePlaylists', () => {
@@ -199,6 +199,44 @@ describe('hookPagePlaylists', () => {
         now++;
         fromWorker({ __adswap: 'ad-start', channel: 'somechannel' });
         assert.equal(passed.length, 1);
+    });
+
+    /** A page on a live, with a second channel whose master names another media playlist. */
+    async function twoChannels() {
+        const clock = { now: 0 };
+        const next = USHER_URL.replace('somechannel', 'next');
+        const { fetch } = fakeScope();
+        const page = setup({}, installWorkerHook, {
+            now: () => clock.now,
+            twitchFetch: async (input, init) =>
+                input === next ? new Response('#EXTM3U\nhttps://weaver/next.m3u8\n') : fetch(input, init),
+        });
+        const passed: WorkerEvent[] = [];
+        const fromWorker = page.hook.workerEvents((event) => passed.push(event));
+        const workerStall = () => fromWorker({ __adswap: 'reload-player', channel: 'next', stalledSince: 1 });
+        await page.text(USHER_URL);
+        return { ...page, clock, passed, workerStall, loadNext: () => page.text(next) };
+    }
+
+    test('the media playlists of a live long gone are forgotten when another is loaded', async () => {
+        const { text, clock, passed, workerStall, loadNext } = await twoChannels();
+        clock.now = GONE_MS;
+        await loadNext();
+        await text(MAIN_MEDIA_URL);
+        workerStall();
+        assert.equal(passed.length, 1);
+    });
+
+    test('all the media playlists of a live still played are kept, whichever one is asked for', async () => {
+        const { text, clock, passed, workerStall, loadNext } = await twoChannels();
+        clock.now = GONE_MS - 1;
+        await text(MAIN_MEDIA_URL);
+        clock.now += GONE_MS - 1;
+        await loadNext();
+        // A change of quality, to one not asked for since the master was loaded.
+        await text('https://weaver/main480.m3u8');
+        workerStall();
+        assert.equal(passed.length, 0);
     });
 
     test("the end of a worker's break is passed on if its start was, and only then", async () => {

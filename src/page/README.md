@@ -51,13 +51,17 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `isCapturedPlaylist(data)` checks the shape of what the worker sent. `worker-hook.ts` records each `capture` message
   this way; it is not a `WorkerEvent`, so `onEvent` never sees it.
 - `gql-headers.ts`:
-  - `captureGqlHeaders(win, onChange): () => GqlHeaders`: wraps `win.fetch` to record headers of requests to
-    `gql.twitch.tv/gql`; returns a getter for a copy of the captured headers. Headers are read from `init.headers`
-    when present, otherwise from the `Request` input; `onChange` is called only when a captured value changes.
-  - `updateHeaders(target: GqlHeaders, headers: Headers): boolean`: copies the non-empty `GQL_HEADER_NAMES` values
-    into `target`; returns true if any value changed. A header missing from a request is left as it was, because not
-    every GQL request carries every header: captured values are updated but never removed (for example
-    `Authorization` stays after a logout until the page is reloaded).
+  - `captureGqlHeaders(win, onChange, sendAuthorization = false): () => GqlHeaders`: wraps `win.fetch` to record
+    headers of requests to `gql.twitch.tv/gql`; returns a getter for a copy of the captured headers. A request counts
+    by its parsed host (`gql.twitch.tv`) and path (`/gql`), not by text in its URL. Headers are read from
+    `init.headers` when present, otherwise from the `Request` input; `onChange` is called only when a captured value
+    changes. `main.ts` passes `config.sendAuthorization`.
+  - `updateHeaders(target: GqlHeaders, headers: Headers, sendAuthorization = false): boolean`: copies the non-empty
+    `GQL_HEADER_NAMES` values into `target`; returns true if any value changed. `Authorization` (the login token) is
+    skipped unless `sendAuthorization` is true, so it is not held or posted to workers when no request would carry it.
+    A header missing from a request is left as it was, because not every GQL request carries every header: captured
+    values are updated but never removed (for example `Authorization`, when captured, stays after a logout until the
+    page is reloaded).
 - `banner.ts`:
   - `bannerText(event: NoticeEvent): string | null`: banner text per event; `null` for `ad-end` and
     `reload-player`.
@@ -193,6 +197,9 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   `captureGqlHeaders`, or the made-up device of a backup token would be taken for the viewer's. A `Response` the hook
   made gets the URL it was asked for: hls.js reads it. A request aborted meanwhile is rejected, its signal being in `init` or in a `Request`. An error thrown by
   `onEvent` is logged.
+- `hookPagePlaylists` remembers the media playlist URLs of the live masters the page loads. A new master forgets
+  those of the masters gone for `GONE_MS` ([`../worker/hook.ts`](../worker/hook.ts), 30 min): neither loaded nor asked
+  for one of their media playlists since. All the URLs of a master are kept together.
 - While the page loads the media playlists of a live (one in the last `PAGE_PLAYER_MS`, 30 s), the main player is the hls.js one and the workers only have the small
   picture-by-picture player: their events are left out (`workerEvents`), or its stall would reload the main player. An `ad-end` is still passed on if
   the start of its break was.

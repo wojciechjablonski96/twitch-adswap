@@ -4,7 +4,7 @@
 import type { Config } from '../config.ts';
 import { reportError, type Logger } from '../log.ts';
 import type { GqlHeaders, HeadersMessage, WorkerEvent } from '../messages.ts';
-import type { WorkerScope } from '../worker/hook.ts';
+import { GONE_MS, type WorkerScope } from '../worker/hook.ts';
 import { takeWorkerMessage } from './worker-hook.ts';
 
 export interface PagePlaylistsOptions {
@@ -71,8 +71,11 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
     let tried = false;
     let scope: WorkerScope | null = null;
     const now = options.now ?? Date.now;
-    /** The media playlists of the lives whose master the page loaded. */
-    const liveMedia = new Set<string>();
+    /**
+     * The media playlists of the lives whose master the page loaded. All those of one master share its entry: a change
+     * of quality asks for one not asked for yet. `seenAt`: when the master was loaded or one of them last asked for.
+     */
+    const liveMedia = new Map<string, { seenAt: number }>();
     let lastLiveMedia = -Infinity;
 
     function sendHeaders(headers: GqlHeaders): void {
@@ -82,8 +85,12 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
 
     async function rememberLive(master: Response): Promise<void> {
         try {
-            for (const line of (await master.text()).split('\n')) {
-                if (line.trim() && !line.startsWith('#')) liveMedia.add(line.trim());
+            const lines = (await master.text()).split('\n');
+            const entry = { seenAt: now() };
+            // Those of the lives gone for `GONE_MS` are forgotten, as the hook forgets their players.
+            for (const [url, { seenAt }] of liveMedia) if (entry.seenAt - seenAt >= GONE_MS) liveMedia.delete(url);
+            for (const line of lines) {
+                if (line.trim() && !line.startsWith('#')) liveMedia.set(line.trim(), entry);
             }
         } catch {
             // The player reads the same answer, and reports it.
@@ -125,7 +132,8 @@ export function hookPagePlaylists(win: Pick<typeof globalThis, 'fetch'>, options
         }
         if (!scope || !PLAYLIST_RE.test(url)) return pageFetch.call(this, input, init);
         // A master alone can be a prefetch for the player of a worker.
-        if (liveMedia.has(url.trim())) lastLiveMedia = now();
+        const live = liveMedia.get(url.trim());
+        if (live) lastLiveMedia = live.seenAt = now();
         const isMaster = LIVE_MASTER_RE.test(url);
         // hls.js gives its signal in a `Request`; one in `init` comes first, as for the browser's fetch.
         const signal = init?.signal ?? (input instanceof Request ? input.signal : null);
