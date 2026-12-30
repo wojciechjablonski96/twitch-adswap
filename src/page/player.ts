@@ -2,6 +2,7 @@
 
 import { reportError, type Logger } from '../log.ts';
 import type { WorkerEvent } from '../messages.ts';
+import { MAIN_VIDEO_SELECTOR } from './pbyp-mirror.ts';
 
 /** Twitch's React internals have no types. */
 type Node = Record<string, any>;
@@ -86,13 +87,6 @@ export function reloadIfAdUiUp(doc: Document, log: Logger): boolean {
     return reloadPlayer(doc, log);
 }
 
-/** Whether the page at `href` shows `channel`: its page, popout, or the embed player with `?channel=`. */
-export function playsChannel(channel: string, href: string): boolean {
-    const url = new URL(href);
-    const ch = channel.toLowerCase();
-    return url.searchParams.get('channel')?.toLowerCase() === ch || url.pathname.toLowerCase().split('/').includes(ch);
-}
-
 /** First path segments of Twitch pages that are not a channel, where the mini-player can keep playing one. */
 const NOT_CHANNEL_PATHS = new Set([
     'directory',
@@ -115,27 +109,42 @@ const NOT_CHANNEL_PATHS = new Set([
     'p',
 ]);
 
+/** Path segments that come before the channel: `/popout/`, moderator, embed, and the dashboard's `/u/`. */
+const CHANNEL_PREFIXES = new Set(['popout', 'moderator', 'embed', 'u']);
+
+/** The channel the path of `url` names, in lower case, or undefined when it names none. */
+function pathChannel(url: URL): string | undefined {
+    const segments = url.pathname.toLowerCase().split('/').filter(Boolean);
+    // More than one can come first: `/popout/u/<login>`.
+    const named = segments.find((segment) => !CHANNEL_PREFIXES.has(segment));
+    return named === undefined || NOT_CHANNEL_PATHS.has(named) ? undefined : named;
+}
+
+/** Whether the page at `href` shows `channel`: a `channel` query parameter, or a path that names it. */
+export function playsChannel(channel: string, href: string): boolean {
+    const url = new URL(href);
+    const ch = channel.toLowerCase();
+    return url.searchParams.get('channel')?.toLowerCase() === ch || pathChannel(url) === ch;
+}
+
 /**
- * Whether the address `href` names a channel other than `channel`: a `channel` query parameter, a popout, moderator
- * or embed path, or a channel page (a first path segment that is not one of `NOT_CHANNEL_PATHS`). The front page and
- * the other pages name none: their player can show any channel.
+ * Whether the address `href` names a channel other than `channel`: a `channel` query parameter, a popout, moderator,
+ * embed or dashboard path, or a channel page (a first path segment that is not one of `NOT_CHANNEL_PATHS`). The front
+ * page and the other pages name none: their player can show any channel.
  */
 export function namesOtherChannel(channel: string, href: string): boolean {
     const url = new URL(href);
     const ch = channel.toLowerCase();
     const param = url.searchParams.get('channel');
     if (param) return param.toLowerCase() !== ch;
-    const segments = url.pathname.toLowerCase().split('/').filter(Boolean);
-    const [first, second] = segments;
-    if (first === undefined || NOT_CHANNEL_PATHS.has(first)) return false;
-    const named = ['popout', 'moderator', 'embed'].includes(first) ? second : first;
+    const named = pathChannel(url);
     return named !== undefined && named !== ch;
 }
 
 /** How long `createInputLog` keeps an input: longer than all the reloads the worker asks for one stall. */
 export const USER_INPUT_KEPT_MS = 60_000;
 
-/** The inputs that may have paused the player. */
+/** The inputs that paused the player, or may have. */
 export interface InputLog {
     record: (event: Event) => void;
     /** `Date.now()` times of the last inputs, oldest first. */
@@ -151,21 +160,44 @@ function isTextField(target: EventTarget | null): boolean {
     return el?.tagName === 'INPUT' && !NOT_TEXT_INPUTS.has(el.type ?? '');
 }
 
+/** `HTMLMediaElement.HAVE_FUTURE_DATA`: the video has data to go on playing. */
+const HAVE_FUTURE_DATA = 3;
+
+/**
+ * Whether a `pause` event is the main video stopping while it could go on: someone paused it, maybe with no input on
+ * the page (a media key, a headset, the picture-in-picture window). A stuck player reports itself paused too, but it
+ * has run out of data or ended.
+ */
+function pausedWhilePlayable(target: EventTarget | null): boolean {
+    const video = target as Partial<HTMLVideoElement> | null;
+    if (!video?.matches?.(MAIN_VIDEO_SELECTOR)) return false;
+    return video.ended === false && (video.readyState ?? 0) >= HAVE_FUTURE_DATA;
+}
+
 /**
  * Keeps the user's inputs of the last `USER_INPUT_KEPT_MS`: the one that paused the player may be followed by others
  * before the worker finds the player silent. Keys typed in a text field (the chat) are left out: they pause nothing.
+ * So are the pauses that `pausedWhilePlayable` does not put down to someone.
  */
 export function createInputLog(now: () => number = Date.now): InputLog {
     const times: number[] = [];
     return {
         record(event) {
             if (event.type === 'keydown' && isTextField(event.target)) return;
+            if (event.type === 'pause' && !pausedWhilePlayable(event.target)) return;
             const at = now();
             times.push(at);
             while (at - times[0]! > USER_INPUT_KEPT_MS) times.shift();
         },
         times: () => times,
     };
+}
+
+/** Feeds `inputs` with what can pause the player. Media events do not bubble: they are caught on their way down. */
+export function listenForInputs(doc: Document, inputs: InputLog): void {
+    for (const type of ['pointerdown', 'keydown', 'pause']) {
+        doc.addEventListener(type, inputs.record, { capture: true, passive: true });
+    }
 }
 
 /** A user input this close to the player's last playlist fetch means the user paused it: no recovery reload. */
@@ -196,7 +228,7 @@ export interface ReloadPage {
     log: Logger;
     href: () => string;
     hidden: () => boolean;
-    /** `Date.now()` times of the last pointer and key inputs (`createInputLog`). */
+    /** `Date.now()` times of the last pointer and key inputs, and pauses (`createInputLog`). */
     userInputs: () => readonly number[];
     /** Number of ad breaks seen so far. */
     adBreaks: () => number;
