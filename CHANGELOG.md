@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.10.2](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.10.1...v1.10.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* capture GQL headers only from gql.twitch.tv and forget old media playlists ([#225](https://github.com/wojciechjablonski96/twitch-adswap/issues/225)) ([e1535e5](https://github.com/wojciechjablonski96/twitch-adswap/commit/e1535e5306334e76a258d2fe6d522ab2ebfdecca)), refs [#212](https://github.com/wojciechjablonski96/twitch-adswap/issues/212) [#215](https://github.com/wojciechjablonski96/twitch-adswap/issues/215)
+* keep a borrowed playlist when the wait ends first ([#226](https://github.com/wojciechjablonski96/twitch-adswap/issues/226)) ([140090c](https://github.com/wojciechjablonski96/twitch-adswap/commit/140090cbe2eaeb86a0a4d09208876fc90ebae7bd)), refs [#214](https://github.com/wojciechjablonski96/twitch-adswap/issues/214)
+* keep a media-key pause during a break, and read the channel of dashboard pages ([#227](https://github.com/wojciechjablonski96/twitch-adswap/issues/227)) ([459722b](https://github.com/wojciechjablonski96/twitch-adswap/commit/459722ba4d6f07eef6494c8299343c539f69069d)), refs [#209](https://github.com/wojciechjablonski96/twitch-adswap/issues/209) [#213](https://github.com/wojciechjablonski96/twitch-adswap/issues/213)
+* keep the small player's ads from driving the main player's banner, ad UI and mirror ([#228](https://github.com/wojciechjablonski96/twitch-adswap/issues/228)) ([0c7f9f4](https://github.com/wojciechjablonski96/twitch-adswap/commit/0c7f9f438b14bc736b26a95bc232d37d8fc8081a)), refs [#207](https://github.com/wojciechjablonski96/twitch-adswap/issues/207) [#208](https://github.com/wojciechjablonski96/twitch-adswap/issues/208) [#210](https://github.com/wojciechjablonski96/twitch-adswap/issues/210) [#211](https://github.com/wojciechjablonski96/twitch-adswap/issues/211) [#222](https://github.com/wojciechjablonski96/twitch-adswap/issues/222)
+
 ## [1.10.1](https://github.com/wojciechjablonski96/twitch-adswap/compare/v1.10.0...v1.10.1) (2026-12-28)
 
 
