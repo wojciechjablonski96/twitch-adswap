@@ -7,9 +7,9 @@ is in the [Releasing section of the README](../README.md#releasing).
 
 1. Try the beta first: every push to `main` puts a build in the
    [`beta` pre-release](https://github.com/wojciechjablonski96/twitch-adswap/releases/tag/beta).
-2. Merge the release pull request that release-please keeps open. CI tags `v<version>`, creates the GitHub release and
-   attaches four files.
-3. Check that the release has all four: `twitch-adswap.user.js`, `twitch-adswap-ublock.js`,
+2. Merge the release pull request that release-please keeps open. CI tags `v<version>`, creates the GitHub release as a
+   draft, attaches four files and then publishes it. Until then the install links give the previous release.
+3. Check that the release is published, is marked `Latest` and has all four: `twitch-adswap.user.js`, `twitch-adswap-ublock.js`,
    `twitch-adswap-chrome.zip` and `twitch-adswap-firefox.zip`.
 4. Update each channel:
 
@@ -30,18 +30,27 @@ git archive --format=zip --prefix=twitch-adswap-<version>/ -o twitch-adswap-<ver
 
 Build instructions for the reviewer: Node 24, `npm ci`, `npm run build`; the add-on is in `dist/extension-firefox/`.
 
-### A release without its files
+### A release left as a draft
 
-The install links point to the latest release, so they fail until the files are there. Build them from the tag and
-attach them:
+When the build or the upload fails, the release stays a draft. Nothing is broken for users: the install links still
+give the previous release. Only people with write access see the draft, on the
+[releases page](https://github.com/wojciechjablonski96/twitch-adswap/releases).
+
+First try **Re-run failed jobs** on the CI run. Do not re-run all jobs: release-please has already made the release, so
+it would report none and the build would be skipped.
+
+If that does not work, build the files from the tag, attach them, then publish the release:
 
 ```sh
 git fetch origin tag v<version>
 git switch --detach v<version>
 npm ci && npm run build
 gh release upload v<version> dist/twitch-adswap.user.js dist/twitch-adswap-ublock.js \
-  dist/twitch-adswap-chrome.zip dist/twitch-adswap-firefox.zip
+  dist/twitch-adswap-chrome.zip dist/twitch-adswap-firefox.zip --clobber
+gh release edit v<version> --draft=false --latest
 ```
+
+Do not delete the draft or its tag: release-please finds the previous release by them.
 
 ## Rollback
 

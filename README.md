@@ -298,8 +298,8 @@ from [Conventional Commits](https://www.conventionalcommits.org/):
   don't release anything.
 - After each push to `main`, release-please opens or updates a "release" pull request that bumps
   the version in `package.json` and adds the changes to [`CHANGELOG.md`](CHANGELOG.md).
-- Merging that pull request tags `v<version>` and creates the GitHub release; CI attaches both
-  scripts to it. Installed userscripts update from there.
+- Merging that pull request tags `v<version>` and creates the GitHub release as a draft. CI attaches both
+  scripts to it, then publishes it. Installed userscripts update from there.
 - After each push to `main`, CI also builds the beta channel
   (`node scripts/build.ts --beta <run number>`, version `<package version>.<run number>`) and
   puts it in the `beta` pre-release, whose tag it moves to that commit. GitHub never treats a pre-release as the
