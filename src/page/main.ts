@@ -29,7 +29,12 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         capture: DEFAULT_CONFIG.capture || captureFlagSet(() => localStorage),
     };
     const log = createLogger('[AdSwap]', config.debug);
-    if (config.capture) console.info('[AdSwap]', logTime(), 'capturing playlists around ad breaks in __adswapCapture');
+    if (config.capture)
+        console.info(
+            '[AdSwap]',
+            logTime(),
+            'capturing playlists around ad breaks in __adswapCapture (signed URLs: do not share it publicly)',
+        );
     // Each UI step is guarded: one that fails is left out, and the Worker hook below is still installed.
     const none = () => {};
     const showBanner: (text: string | null) => void = config.showBanner
