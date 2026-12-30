@@ -9,7 +9,8 @@ Runs once, on `twitch.tv` only. Each UI step runs in `guarded`, so one that fail
 ```
 config = DEFAULT_CONFIG + localStorage flags
 createBanner, createTwitchAdUiHider (x2), hideTwitchDisplayAds, hideSeparateVideoAds, createPbypMirror
-captureGqlHeaders -> on change: broadcastHeaders to the workers
+captureGqlHeaders (gql.twitch.tv/gql only; Authorization only with sendAuthorization)
+  -> on change: broadcastHeaders to the workers
 hookWorkerConstructor -> onEvent (createPageEvents)
 ```
 

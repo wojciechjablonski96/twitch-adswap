@@ -95,10 +95,14 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
         log,
         'GQL header capture',
         () =>
-            captureGqlHeaders(globalThis, (headers) => {
-                workerHook?.broadcastHeaders(headers);
-                pagePlaylists?.sendHeaders(headers);
-            }),
+            captureGqlHeaders(
+                globalThis,
+                (headers) => {
+                    workerHook?.broadcastHeaders(headers);
+                    pagePlaylists?.sendHeaders(headers);
+                },
+                config.sendAuthorization,
+            ),
         () => ({}),
     );
 
