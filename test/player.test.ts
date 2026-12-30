@@ -7,6 +7,9 @@ import {
     reloadPlayer,
     shouldRecoverStall,
     createInputLog,
+    listenForInputs,
+    namesOtherChannel,
+    playsChannel,
     USER_INPUT_KEPT_MS,
     type ReloadPage,
 } from '../src/page/player.ts';
@@ -162,6 +165,82 @@ describe('createInputLog', () => {
         inputs.record(typed({ tagName: 'INPUT', type: 'range' }));
         inputs.record({ type: 'pointerdown', target: { tagName: 'TEXTAREA' } } as unknown as Event);
         assert.deepEqual(inputs.times(), [1000, 1000]);
+    });
+});
+
+describe('listenForInputs', () => {
+    /** A page with the input log listening on it, and a video that fires its `pause`. */
+    function listen() {
+        const listeners = new Map<string, (event: Event) => void>();
+        const doc = {
+            addEventListener(type: string, listener: (event: Event) => void, options: AddEventListenerOptions) {
+                // Media events do not bubble: only a capture listener on the document gets them.
+                assert.equal(options.capture, true);
+                listeners.set(type, listener);
+            },
+        } as unknown as Document;
+        const inputs = createInputLog(() => 100_000);
+        listenForInputs(doc, inputs);
+        const pause = ({ main = true, readyState = 4, ended = false } = {}) => {
+            const target = {
+                tagName: 'VIDEO',
+                matches: (selector: string) => main && selector === '.video-player__container video',
+                readyState,
+                ended,
+            };
+            listeners.get('pause')?.({ type: 'pause', target } as unknown as Event);
+        };
+        const recovers = () =>
+            shouldRecoverStall('somechannel', 100_000, 'https://www.twitch.tv/somechannel', inputs.times(), false);
+        return { listeners, pause, recovers };
+    }
+
+    test('listens to the pointer, the keys and the pauses', () => {
+        assert.deepEqual([...listen().listeners.keys()], ['pointerdown', 'keydown', 'pause']);
+    });
+
+    test('a pause with no page input (media key, picture-in-picture window) is left alone', () => {
+        const { pause, recovers } = listen();
+        pause();
+        assert.equal(recovers(), false);
+    });
+
+    test('a player that ran out of data or ended reports itself paused too: it is still recovered', () => {
+        const { pause, recovers } = listen();
+        pause({ readyState: 2 });
+        pause({ readyState: 0 });
+        pause({ ended: true });
+        assert.equal(recovers(), true);
+    });
+
+    test('the pause of another video (an ad, the small player) says nothing about the player', () => {
+        const { pause, recovers } = listen();
+        pause({ main: false });
+        assert.equal(recovers(), true);
+    });
+});
+
+describe('the channel of an address', () => {
+    const dashboard = [
+        'https://dashboard.twitch.tv/u/SomeChannel/stream-manager',
+        'https://dashboard.twitch.tv/popout/u/somechannel/stream-manager/activity-feed',
+    ];
+
+    test('a dashboard page names the channel after "u"', () => {
+        for (const href of dashboard) {
+            assert.equal(namesOtherChannel('somechannel', href), false, href);
+            assert.equal(namesOtherChannel('other', href), true, href);
+            assert.equal(playsChannel('somechannel', href), true, href);
+            assert.equal(playsChannel('other', href), false, href);
+        }
+    });
+
+    test('the other segments of a path name no channel', () => {
+        assert.equal(playsChannel('u', dashboard[0]!), false);
+        assert.equal(playsChannel('stream-manager', dashboard[0]!), false);
+        assert.equal(playsChannel('chat', 'https://www.twitch.tv/popout/somechannel/chat'), false);
+        assert.equal(playsChannel('somechannel', 'https://www.twitch.tv/moderator/somechannel'), true);
+        assert.equal(playsChannel('somechannel', 'https://www.twitch.tv/somechannel/videos'), true);
     });
 });
 

@@ -129,15 +129,15 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   - `reloadIfAdUiUp(doc: Document, log: Logger): boolean` (called `AD_UI_CHECK_MS` = 5 s after an ad cut short):
     calls `reloadPlayer(doc, log)` only if Twitch's ad label (`[data-a-target="video-ad-label"]`) is still in the page,
     hidden by CSS or not, and logs either way. Returns true if a reload started.
-  - `playsChannel(channel, href): boolean`: true if `href` names `channel` (its `channel` query parameter or a path
-    segment, case ignored).
+  - `playsChannel(channel, href): boolean`: true if `href` names `channel` (its `channel` query parameter, or the
+    channel of its path, read as in `namesOtherChannel`, case ignored).
   - `namesOtherChannel(channel, href): boolean`: true if `href` names a channel other than `channel`: its `channel`
-    query parameter, the second segment of a `/popout/`, `/moderator/` or `/embed/` path, or the first path segment
-    of a channel page. The front page and the pages in `NOT_CHANNEL_PATHS` (`/directory`, `/following`, `/search`,
+    query parameter, else the channel of its path: the first segment after any `popout`, `moderator`, `embed` and `u`
+    (the dashboard's `/u/<login>/...` and `/popout/u/<login>/...`), so the first segment of a channel page. The front page and the pages in `NOT_CHANNEL_PATHS` (`/directory`, `/following`, `/search`,
     `/team`, ...) name no channel: the front page carousel, a team page's player and the mini-player there can show
     any channel.
   - `handleReloadRequest(event, page: ReloadPage): void` carries out a `reload-player` event. `ReloadPage` gives the
-    document, the logger, and getters for `location.href`, `document.hidden`, the times of the last `pointerdown` / `keydown` inputs
+    document, the logger, and getters for `location.href`, `document.hidden`, the times of the last `pointerdown` / `keydown` inputs and pauses
     and the number of `ad-start` taken (`adBreaks`), plus a `setTimeout`. Without `stalledSince` it calls `reloadPlayer`, unless
     the page names another channel (`namesOtherChannel`, logged as `reload for another channel left alone:`); with
     `ifAdUi` it calls `reloadIfAdUiUp` after `AD_UI_CHECK_MS`, unless an `ad-start` was taken in between or the page now
@@ -146,10 +146,15 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
   - `shouldRecoverStall(channel, stalledSince, href, userInputs, pageHidden): boolean`: true if `href` plays
     `channel` (`playsChannel`), `pageHidden` is false (in a background
     tab the player stops by itself, and a fresh one stops again after one playlist: reloading it would loop) and
-    none of `userInputs` is between 1 s before and 3 s after `stalledSince` (a user input then means the user paused
-    the player, whatever they did later).
+    none of `userInputs` is between 1 s before and 3 s after `stalledSince` (a user input or pause then means the
+    user paused the player, whatever they did later).
   - `createInputLog(now?): InputLog`: `record(event)` keeps the time of an input for `USER_INPUT_KEPT_MS` (60 s), and
-    `times()` gives them. Keys typed in a text field (the chat) are left out: they do not pause the player.
+    `times()` gives them. Keys typed in a text field (the chat) are left out: they do not pause the player. A `pause`
+    event is kept only from the main video (`MAIN_VIDEO_SELECTOR`), not ended, with data to go on (`readyState` >= 3):
+    that pause needs no page input (media key, headset, picture-in-picture window). A stuck player reports itself
+    paused too, but has run out of data or ended. A pause while the video buffers is not kept.
+  - `listenForInputs(doc, inputs)`: capture-phase passive `pointerdown`, `keydown` and `pause` listeners on `doc`
+    (media events do not bubble).
 
 ## Invariants
 
@@ -206,8 +211,8 @@ a banner on the player during ad breaks. When the worker asks for it, it reloads
 - Replaces `globalThis.Worker` (non-configurable) and wraps `globalThis.fetch` twice (`gql-headers.ts`,
   `page-playlists.ts`). Sets
   `globalThis.__twitchAdSwapInstalled`.
-- Capture-phase passive `pointerdown` and `keydown` listeners on `document`, to tell a pause by the user from a
-  stalled player (`main.ts`).
+- Capture-phase passive `pointerdown`, `keydown` and `pause` listeners on `document`, to tell a pause by the user
+  from a stalled player (`listenForInputs`, called by `main.ts`).
 - Synchronous `XMLHttpRequest` `GET` of the worker's `blob:` URL, and `URL.createObjectURL` for the patched worker
   source (`worker-hook.ts`). That blob URL is revoked `WORKER_BLOB_TTL_MS` (10 s) after the worker is created.
 - Posts `HeadersMessage` (`{ __adswap: 'headers', headers }`) to patched workers.

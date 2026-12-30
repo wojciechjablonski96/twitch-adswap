@@ -8,7 +8,7 @@ import { createPageEvents } from './events.ts';
 import { captureGqlHeaders } from './gql-headers.ts';
 import { hookPagePlaylists, type PagePlaylists } from './page-playlists.ts';
 import { createPbypMirror, PBYP_MIRROR_TEXT } from './pbyp-mirror.ts';
-import { createInputLog, handleReloadRequest, namesOtherChannel, type ReloadPage } from './player.ts';
+import { createInputLog, handleReloadRequest, listenForInputs, namesOtherChannel, type ReloadPage } from './player.ts';
 import { hideSeparateVideoAds } from './video-ads.ts';
 import { hookWorkerConstructor, type WorkerHook } from './worker-hook.ts';
 
@@ -53,16 +53,7 @@ if (/(^|\.)twitch\.tv$/.test(location.hostname) && !flags.__twitchAdSwapInstalle
 
     // Tells a pause by the user from a stuck player, which reports itself paused too.
     const inputs = createInputLog();
-    guarded(
-        log,
-        'user input listener',
-        () => {
-            for (const type of ['pointerdown', 'keydown']) {
-                document.addEventListener(type, inputs.record, { capture: true, passive: true });
-            }
-        },
-        undefined,
-    );
+    guarded(log, 'user input listener', () => listenForInputs(document, inputs), undefined);
 
     const showsChannel = (channel: string) => !namesOtherChannel(channel, location.href);
     const { onEvent, adBreaks } = createPageEvents({

@@ -9,6 +9,7 @@ Runs once, on `twitch.tv` only. Each UI step runs in `guarded`, so one that fail
 ```
 config = DEFAULT_CONFIG + localStorage flags
 createBanner, createTwitchAdUiHider (x2), hideTwitchDisplayAds, hideSeparateVideoAds, createPbypMirror
+listenForInputs -> pointer, key and video pause times, for stall reloads
 captureGqlHeaders -> on change: broadcastHeaders to the workers
 hookWorkerConstructor -> onEvent (createPageEvents)
 ```
@@ -52,7 +53,8 @@ handleReloadRequest
   else         -> reloadPlayer: #root -> React fiber -> setSrc({ refreshAccessToken }) + play()
 ```
 
-A paused player is not reloaded, unless forced.
+A paused player is not reloaded, unless forced. A stall reload is forced, but skipped after a user input or a pause
+of a video that had data to play.
 
 ## Timers
 
@@ -62,7 +64,7 @@ A paused player is not reloaded, unless forced.
 ## Key Files
 
 - `pbyp-mirror.ts` (331 lines): small player's video over the main one, sound through Web Audio
-- `player.ts` (191): React lookup, reload rules
+- `player.ts` (258): React lookup, reload rules
 - `worker-hook.ts` (169): `Worker` subclass
 - `banner.ts` (119): banner, CSS that hides Twitch's ad UI
 - `events.ts`: which events count, and what they do
