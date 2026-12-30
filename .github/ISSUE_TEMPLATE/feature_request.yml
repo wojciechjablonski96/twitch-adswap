@@ -21,4 +21,6 @@ body:
       options:
         - Userscript
         - uBlock Origin scriptlet
-        - Both / not relevant
+        - Chrome extension
+        - Firefox extension
+        - More than one, or not relevant
