@@ -790,7 +790,7 @@ export function installWorkerHook(
      * player type gets ads (as on the pre-roll of a fresh player). The playlist of a player that is gone (the one
      * before a reload) is ad-free too, as long as it lives. One whose ads are over (`adsOver`) is used without the ad
      * segments Twitch still keeps in it. The one already borrowed comes first, to stay on it. None is asked for once
-     * `deadline` (a `Date.now()` time) is past.
+     * `deadline` (a `Date.now()` time) is past: the borrow is then kept, unless the borrowed one itself failed.
      */
     async function fromAdFreePlayer(
         state: ChannelState,
@@ -803,7 +803,7 @@ export function installWorkerHook(
             const variant = pickVariant(other.variants, wanted);
             if (!variant) continue;
             const left = deadline - Date.now();
-            if (left <= 0) break;
+            if (left <= 0) return null;
             let text: string | null;
             try {
                 text = await withTimeout(
@@ -816,16 +816,18 @@ export function installWorkerHook(
                 );
             } catch (err) {
                 // Cut short by the deadline, not by its own limit: it may still be there.
-                if (left < BACKUP_TIMEOUT_MS && Date.now() >= deadline) break;
+                if (left < BACKUP_TIMEOUT_MS && Date.now() >= deadline) return null;
                 // No answer in time, or a network error: given up until its own player fetches a playlist again.
                 log(`playlist of player #${other.id} not fetched:`, err);
                 giveUp(state, other);
+                if (other === master.borrowed) master.borrowed = null;
                 continue;
             }
             if (text === null) {
                 // Its player is gone, or the error is a passing one: its own next fetch tells.
                 log(`playlist of player #${other.id} answered with an error`);
                 giveUp(state, other);
+                if (other === master.borrowed) master.borrowed = null;
                 continue;
             }
             // Nothing to play, and no ad marker either. Its player stays: it may just be starting.

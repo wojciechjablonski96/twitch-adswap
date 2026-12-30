@@ -153,9 +153,12 @@ source and sets the configuration global before it runs.
   answer (`playlist of player #<id> answered with an error`). The master is then dropped, marked `unanswered`: it may be
   gone, or the error a passing one. It is put back in `masters` when its own player fetches a media playlist again,
   unless a reload was asked for it (`reloadAsked`). A playlist with no segment is not used, but its master stays. In
-  each case the next source is tried. A playlist whose ads are over (`adsOver`) counts as ad-free: it is served without the ad segments
-  Twitch still keeps in it. Once the break is over, a borrowing player goes back to its own playlist, with no reload. A
-  break does not end while another playing master had ads in it (`otherPlayerHasAds`).
+  each case the next source is tried. A player loses its `borrowed` playlist when that one is not fetched or answers
+  with an error, or once every other playlist was tried and none could be used. Not when the wait for the refresh
+  ends first (`deadline`): it is tried again on the next one. A playlist whose ads are over (`adsOver`) counts as
+  ad-free: it is served without the ad segments Twitch still keeps in it. Once the break is over, a borrowing player goes
+  back to its own playlist, with no reload. A break does not end while another playing master had ads in it
+  (`otherPlayerHasAds`).
 - A new source, and another quality of the same one (each has addresses of its own), is lined up by the date of its live
   segments (`#EXT-X-PROGRAM-DATE-TIME`): with "Auto" quality this happens with no ad at all, and numbering its last segment
   after the last one served played the same 2 to 4 s twice. The old rule is kept when no date matches, or when the new
