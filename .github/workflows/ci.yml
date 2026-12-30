@@ -54,6 +54,8 @@ jobs:
   # A job of its own, with no npm code: code that runs in a job can reach the secrets of its later steps.
   # On a pull request the action passes the PR key, branch and base, and the server comments on
   # the PR. Secrets are not passed to pull requests from forks: the analysis is skipped there.
+  # No other job needs this one. The server is self-hosted: when it is down, the job fails and the run is red, but the
+  # release and the beta are still made.
   sonar:
     needs: check
     runs-on: ubuntu-latest
@@ -84,7 +86,7 @@ jobs:
   # commits on main. Merging it tags the version and creates the GitHub release; the next two jobs
   # then build the scripts and the extension packages and attach them.
   release:
-    needs: [check, sonar]
+    needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -146,7 +148,7 @@ jobs:
   # pre-release as the latest release, so the official userscript does not see it; the beta
   # userscript updates from it.
   beta-build:
-    needs: [check, sonar]
+    needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:

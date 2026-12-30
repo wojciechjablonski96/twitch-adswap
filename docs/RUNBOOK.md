@@ -43,6 +43,18 @@ gh release upload v<version> dist/twitch-adswap.user.js dist/twitch-adswap-ubloc
   dist/twitch-adswap-chrome.zip dist/twitch-adswap-firefox.zip
 ```
 
+### When SonarQube is down
+
+The `sonar` job of CI sends the analysis to the self-hosted SonarQube server. It fails when the server is down or the
+`SONAR_TOKEN` secret has expired, and the CI run is red.
+
+The release and the beta only need the `check` job (format, types, tests, build), so they are still made. Nothing has
+to be done for them. Fix the server or the token, then run the failed job again to get the analysis.
+
+Pull requests are not so lucky. The `Protect main` ruleset requires the `SonarQube Code Analysis` check, which the
+server posts on the pull request. While the server is down, no pull request can be merged, unless that check is taken
+off the ruleset for a moment. Put it back afterwards.
+
 ## Rollback
 
 Installed userscripts and extensions only move to a higher version, so deleting a release does not bring users back to the old one. Roll

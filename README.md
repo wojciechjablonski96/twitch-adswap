@@ -230,7 +230,8 @@ npm run canary        # live check of Twitch's APIs and playlists (needs network
 
 `npm run dev` uses the port in the `PORT` environment variable, if it is set.
 
-CI runs `format:check`, `typecheck`, `test:coverage` and `build`, then the SonarQube analysis.
+CI runs `format:check`, `typecheck`, `test:coverage` and `build`, then the SonarQube analysis. Releases and betas
+only wait for the first four.
 
 ```sh
 # before pushing, the closest local equivalent of CI:
@@ -321,6 +322,9 @@ CI sends every push to `main` and every pull request to the self-hosted SonarQub
 test coverage. On a pull request the server posts its analysis and quality gate on the PR. The
 analysis needs the `SONAR_TOKEN` and `SONAR_HOST_URL` secrets and is skipped without them; the
 project settings are in [`sonar-project.properties`](sonar-project.properties).
+
+The release and the beta do not wait for the analysis. When the server is down the CI run is red, but both are still
+made.
 
 ## System Overview
 
