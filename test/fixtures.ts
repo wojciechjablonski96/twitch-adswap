@@ -232,3 +232,60 @@ export function fakeScope(overrides: Partial<FakeTwitch> = {}): FakeScope {
 export async function text(scope: WorkerScope, url: string): Promise<string> {
     return (await scope.fetch(url)).text();
 }
+
+/** A player worker on the page: keeps what is posted to it, and `receive` sends the page a message from it. */
+export class FakeWorker extends EventTarget {
+    static readonly created: FakeWorker[] = [];
+    readonly posted: unknown[] = [];
+    terminated = false;
+    failPost = false;
+
+    readonly url: string | URL;
+
+    constructor(url: string | URL) {
+        super();
+        this.url = url;
+        FakeWorker.created.push(this);
+    }
+
+    postMessage(message: unknown): void {
+        if (this.failPost) throw new Error('worker is gone');
+        this.posted.push(message);
+    }
+
+    terminate(): void {
+        this.terminated = true;
+    }
+
+    receive(data: unknown): boolean {
+        const event = new MessageEvent('message', { data });
+        let reachedTwitch = false;
+        this.addEventListener('message', () => (reachedTwitch = true));
+        this.dispatchEvent(event);
+        return reachedTwitch;
+    }
+}
+
+/** As much of a `<video>` as the mirror uses. */
+export function fakeVideo() {
+    const video = {
+        paused: false,
+        videoWidth: 640,
+        readyState: 4,
+        muted: false,
+        volume: 1,
+        style: { cssText: '' },
+        isConnected: true,
+        overlays: [] as { isConnected: boolean }[],
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        after(overlay: { isConnected: boolean }) {
+            overlay.isConnected = true;
+            video.overlays.push(overlay);
+        },
+        remove: () => void (video.isConnected = false),
+        play: () => Promise.resolve(),
+        captureStream: () => ({ getTracks: () => [] }),
+    };
+    return video;
+}

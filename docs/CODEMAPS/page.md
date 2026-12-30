@@ -2,7 +2,9 @@
 
 # Page (`src/page/`)
 
-## Startup (`main.ts`)
+## Startup (`main.ts` -> `install.ts`)
+
+`main.ts` calls `installAdSwap` with the real `window`, `document`, `location` and `localStorage`.
 
 Runs once, on `twitch.tv` only. Each UI step runs in `guarded`, so one that fails does not stop the `Worker` hook.
 
@@ -71,6 +73,7 @@ of a video that had data to play.
 - `worker-hook.ts` (169): `Worker` subclass
 - `banner.ts` (119): banner, CSS that hides Twitch's ad UI
 - `events.ts`: which events count, and what they do
+- `install.ts`: the wiring of the page parts
 - `main.ts`, `video-ads.ts` (104), `gql-headers.ts` (45), `capture.ts` (29)
 
 Twitch selectors to check when its page changes: `banner.ts`, `pbyp-mirror.ts`, `player.ts`.

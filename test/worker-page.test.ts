@@ -18,6 +18,7 @@ import {
     AD_PLAYLIST,
     CLEAN_PLAYLIST,
     fakeScope,
+    fakeVideo,
     MAIN_MEDIA_URL,
     text,
     USHER_URL,
@@ -38,31 +39,7 @@ const SMALL_MASTER =
 
 const ADS_PLAY = bannerText({ __adswap: 'ad-shown', channel: 'somechannel' });
 
-/** As much of a `<video>` as the mirror uses. */
-function fakeVideo() {
-    const video = {
-        paused: false,
-        videoWidth: 640,
-        readyState: 4,
-        muted: false,
-        volume: 1,
-        style: { cssText: '' },
-        isConnected: true,
-        overlays: [] as { isConnected: boolean }[],
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        after(overlay: { isConnected: boolean }) {
-            overlay.isConnected = true;
-            video.overlays.push(overlay);
-        },
-        remove: () => void (video.isConnected = false),
-        play: () => Promise.resolve(),
-        captureStream: () => ({ getTracks: () => [] }),
-    };
-    return video;
-}
-
-/** The worker hook and the page's handlers, wired as `page/main.ts` does. */
+/** The worker hook and the page's handlers, wired as `page/install.ts` does. */
 function setup(overrides: Partial<FakeTwitch>) {
     const scope = fakeScope(overrides);
     const small = { playlist: CLEAN_PLAYLIST };

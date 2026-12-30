@@ -39,7 +39,7 @@ configuration, the logger, and the message protocol between page and worker.
     it, and shows the first one of each `what` per `Logger` as a `console.warn`, with debug logs on or off. A failure
     that is part of normal use (a backup that does not answer) only goes to the log.
   - `guarded(log, what, run, fallback)`: runs `run`. If it throws, reports `<what> setup failed:` with the error
-    (`reportError`) and returns `fallback`. The page runs each UI setup step through it (see [`page/main.ts`](./page/main.ts)).
+    (`reportError`) and returns `fallback`. The page runs each UI setup step through it (see [`page/install.ts`](./page/install.ts)).
 - `messages.ts`:
   - `CONFIG_GLOBAL = '__ADSWAP_CONFIG__'`: global the worker reads its config from.
   - `GQL_HEADER_NAMES`: `Client-Integrity`, `X-Device-Id`, `Client-Version`, `Client-Session-Id`, `Authorization`.

@@ -4,6 +4,7 @@ import { DEFAULT_CONFIG } from '../src/config.ts';
 import { captureGqlHeaders } from '../src/page/gql-headers.ts';
 import { hookWorkerConstructor, WORKER_BLOB_TTL_MS, type WorkerHookOptions } from '../src/page/worker-hook.ts';
 import type { GqlHeaders, WorkerEvent } from '../src/messages.ts';
+import { FakeWorker } from './fixtures.ts';
 
 const GQL_URL = 'https://gql.twitch.tv/gql';
 
@@ -94,38 +95,6 @@ describe('captureGqlHeaders', () => {
         assert.deepEqual(getHeaders(), { Authorization: 'OAuth secret' });
     });
 });
-
-class FakeWorker extends EventTarget {
-    static readonly created: FakeWorker[] = [];
-    readonly posted: unknown[] = [];
-    terminated = false;
-    failPost = false;
-
-    readonly url: string | URL;
-
-    constructor(url: string | URL) {
-        super();
-        this.url = url;
-        FakeWorker.created.push(this);
-    }
-
-    postMessage(message: unknown): void {
-        if (this.failPost) throw new Error('worker is gone');
-        this.posted.push(message);
-    }
-
-    terminate(): void {
-        this.terminated = true;
-    }
-
-    receive(data: unknown): boolean {
-        const event = new MessageEvent('message', { data });
-        let reachedTwitch = false;
-        this.addEventListener('message', () => (reachedTwitch = true));
-        this.dispatchEvent(event);
-        return reachedTwitch;
-    }
-}
 
 describe('hookWorkerConstructor', () => {
     const TWITCH_BLOB = 'blob:https://www.twitch.tv/uuid';
