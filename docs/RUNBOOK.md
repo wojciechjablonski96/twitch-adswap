@@ -52,6 +52,18 @@ gh release edit v<version> --draft=false --latest
 
 Do not delete the draft or its tag: release-please finds the previous release by them.
 
+### When SonarQube is down
+
+The `sonar` job of CI sends the analysis to the self-hosted SonarQube server. It fails when the server is down or the
+`SONAR_TOKEN` secret has expired, and the CI run is red.
+
+The release and the beta only need the `check` job (format, types, tests, build), so they are still made. Nothing has
+to be done for them. Fix the server or the token, then run the failed job again to get the analysis.
+
+Pull requests are not so lucky. The `Protect main` ruleset requires the `SonarQube Code Analysis` check, which the
+server posts on the pull request. While the server is down, no pull request can be merged, unless that check is taken
+off the ruleset for a moment. Put it back afterwards.
+
 ## Rollback
 
 Installed userscripts and extensions only move to a higher version, so deleting a release does not bring users back to the old one. Roll
@@ -100,3 +112,11 @@ warning that starts with `[AdSwap]`.
 | Ads play, log shows no ad break                              | A new kind of ad: `unknown DATERANGE class`. Ask for a capture (`adswapCapture`) |
 | `reload: React root not found` or `reload: player not found` | Twitch changed its React player: `src/page/player.ts`                            |
 | Twitch's ad notice stays on the player                       | Changed selectors: `src/page/banner.ts`                                          |
+
+### Ask for a capture
+
+Ask for a capture only when the debug log does not show the cause, such as `unknown DATERANGE class`. The user sets
+`localStorage.adswapCapture = '1'`, reloads, and after an ad runs `copy(JSON.stringify(__adswapCapture))`.
+
+**A capture holds signed playlist and segment URLs.** Anyone who has them can fetch the stream until the signature
+expires. Never paste a capture in a public issue or pull request. Ask for it in private.

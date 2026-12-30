@@ -9,7 +9,8 @@ Runs once, on `twitch.tv` only. Each UI step runs in `guarded`, so one that fail
 ```
 config = DEFAULT_CONFIG + localStorage flags
 createBanner, createTwitchAdUiHider (x2), hideTwitchDisplayAds, hideSeparateVideoAds, createPbypMirror
-captureGqlHeaders -> on change: broadcastHeaders to the workers
+captureGqlHeaders (gql.twitch.tv/gql only; Authorization only with sendAuthorization)
+  -> on change: broadcastHeaders to the workers
 hookWorkerConstructor -> onEvent (createPageEvents)
 ```
 
@@ -25,11 +26,13 @@ terminate() mid-break -> ad-end, unless another live worker still has that break
 
 ```
 page fetch of a live master -> installWorkerHook on the page, once -> .m3u8 requests go through it -> same onEvent
+media URLs of a master not seen for GONE_MS are forgotten on the next master
 ```
 
 ## Event -> Effect (`events.ts`)
 
-Only for a channel the page can be showing. The `ad-end` of a break it followed is always taken, but changes nothing while
+Only for a channel the page can be showing. A notice with `small` (the small picture-by-picture player) is left out,
+except `ad-start`, which does all but the banner. When the mirror stops, the banner goes back to the last break text. The `ad-end` of a break it followed is always taken, but changes nothing while
 another shown channel is in a break.
 
 | Event            | Banner       | Twitch's ad notice | Pre-roll UI          | Mirror          |

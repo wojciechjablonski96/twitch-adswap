@@ -73,7 +73,8 @@ The whys are in `src/worker/README.md` (Invariants). Do not "simplify" these awa
 - One `test/<area>.test.ts` per area, flat in `test/`.
 - A fix comes with a test that fails without it.
 - To debug in the browser, set `localStorage.adswapDebug = '1'` (log also kept in `globalThis.__adswapLog`) and
-  `localStorage.adswapCapture = '1'` (playlists around ad breaks in `globalThis.__adswapCapture`), then reload.
+  `localStorage.adswapCapture = '1'` (playlists around ad breaks in `globalThis.__adswapCapture`, which holds signed
+  URLs: never paste it publicly), then reload.
   `localStorage.adswapPrerollSwap = '0'` turns off moving to a backup in the middle of a pre-roll.
 
 ## Conventions

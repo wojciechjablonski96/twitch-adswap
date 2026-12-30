@@ -8,7 +8,7 @@ import type { GqlHeaders, WorkerEvent } from '../src/messages.ts';
 const GQL_URL = 'https://gql.twitch.tv/gql';
 
 describe('captureGqlHeaders', () => {
-    function setup() {
+    function setup(sendAuthorization?: boolean) {
         const seen: string[] = [];
         const changes: GqlHeaders[] = [];
         const win = {
@@ -17,7 +17,7 @@ describe('captureGqlHeaders', () => {
                 return new Response('ok');
             }) as typeof fetch,
         };
-        const getHeaders = captureGqlHeaders(win, (headers) => changes.push(headers));
+        const getHeaders = captureGqlHeaders(win, (headers) => changes.push(headers), sendAuthorization);
         return { win, seen, changes, getHeaders };
     }
 
@@ -44,6 +44,54 @@ describe('captureGqlHeaders', () => {
         await win.fetch(GQL_URL, { headers: { 'bad header name': 'x' } });
         assert.deepEqual(changes, []);
         assert.equal(seen.length, 2);
+    });
+
+    test('takes headers only from requests to gql.twitch.tv/gql, by host and path', async () => {
+        const { win, seen, changes } = setup();
+        const others = [
+            'https://example.com/?next=https://gql.twitch.tv/gql',
+            'https://example.com/gql.twitch.tv/gql',
+            'https://gql.twitch.tv.example.com/gql',
+            'https://gql.twitch.tv@example.com/gql',
+            'https://gql.twitch.tv/gqlx',
+            'https://gql.twitch.tv/other?to=gql.twitch.tv/gql',
+            '/gql.twitch.tv/gql', // relative: a path of the page's own host
+            'https://[gql.twitch.tv/gql', // not a URL
+        ];
+        for (const url of others) await win.fetch(url, { headers: { 'Client-Integrity': 'x' } });
+        assert.deepEqual(changes, []);
+        assert.deepEqual(seen, others);
+    });
+
+    test('recognizes a GQL request whatever form its URL has', async () => {
+        const inputs = [
+            `${GQL_URL}?a=1`,
+            '//gql.twitch.tv/gql',
+            'HTTPS://GQL.TWITCH.TV:443/gql',
+            new URL(GQL_URL),
+            new Request(GQL_URL),
+        ];
+        for (const input of inputs) {
+            const { win, getHeaders } = setup();
+            await win.fetch(input, { headers: { 'Client-Integrity': 'a' } });
+            assert.deepEqual(getHeaders(), { 'Client-Integrity': 'a' }, String(input));
+        }
+    });
+
+    test('leaves the login token alone unless sendAuthorization is on', async () => {
+        const { win, changes, getHeaders } = setup();
+        await win.fetch(GQL_URL, { headers: { Authorization: 'OAuth secret' } });
+        assert.deepEqual(changes, []);
+        await win.fetch(GQL_URL, { headers: { Authorization: 'OAuth secret', 'X-Device-Id': 'b' } });
+        assert.deepEqual(changes, [{ 'X-Device-Id': 'b' }]);
+        assert.deepEqual(getHeaders(), { 'X-Device-Id': 'b' });
+    });
+
+    test('captures the login token with sendAuthorization on', async () => {
+        const { win, changes, getHeaders } = setup(true);
+        await win.fetch(GQL_URL, { headers: { Authorization: 'OAuth secret' } });
+        assert.deepEqual(changes, [{ Authorization: 'OAuth secret' }]);
+        assert.deepEqual(getHeaders(), { Authorization: 'OAuth secret' });
     });
 });
 

@@ -20,7 +20,7 @@ src/page/main.ts                             src/worker/main.ts
 ```
 page/main    -> config log banner events gql-headers page-playlists pbyp-mirror player video-ads worker-hook worker/hook
 page/worker-hook -> config log messages capture      page/video-ads -> log pbyp-mirror
-page/events  -> log messages banner
+page/events  -> log messages banner pbyp-mirror
 worker/main  -> config messages hook                 worker/hook   -> config log messages backup capture playlist
 worker/backup -> config log messages playlist        scripts/canary -> config worker/backup worker/playlist
 scripts/dev  -> build -> icon zip
@@ -49,6 +49,7 @@ Editions: release, `--dev` (debug on), `--beta <n>` (version `<version>.<n>`).
 | `page/worker-hook.ts`, `page/gql-headers.ts`       | `page-hooks.test.ts`, `page.test.ts` |
 | `page/page-playlists.ts`                           | `page-playlists.test.ts`             |
 | `page/events.ts`                                   | `page-events.test.ts`                |
+| worker hook's events on the page's handlers        | `worker-page.test.ts`                |
 | `page/banner.ts`, `log.ts`                         | `page.test.ts`                       |
 | `page/player.ts`, `pbyp-mirror.ts`, `video-ads.ts` | same name `.test.ts`                 |
 | `scripts/{build,canary,icon,zip}.ts`               | same name `.test.ts`                 |
