@@ -25,6 +25,7 @@ terminate() mid-break -> ad-end, unless another live worker still has that break
 
 ```
 page fetch of a live master -> installWorkerHook on the page, once -> .m3u8 requests go through it -> same onEvent
+media URLs of a master not seen for GONE_MS are forgotten on the next master
 ```
 
 ## Event -> Effect (`events.ts`)
